@@ -10,7 +10,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import slugify
 
 from . import HamConfigEntry
-from .entity import DEV_UPDATES, DEV_UTILITIES, NAME, HamEntity, OptionEntity, WatchdogOptionEntity
+from .entity import DEV_OS, DEV_OTHER, DEV_UTILITIES, NAME, HamEntity, OptionEntity, WatchdogOptionEntity
 from .manager import Manager
 from .settings import SWITCHES, WATCHDOG_SWITCHES, device_enabled
 from .watchdog import Watchdog
@@ -21,9 +21,10 @@ async def async_setup_entry(
 ) -> None:
     mgr = entry.runtime_data
     entities: list[SwitchEntity] = []
-    if mgr.updates_module:
+    for upd in mgr.active_updaters:
+        dev = DEV_OS if upd.kind == "os" else DEV_OTHER
         entities.append(
-            HamSwitch(mgr, DEV_UPDATES, "auto_update", "Auto update", "auto_update", "mdi:update")
+            HamSwitch(mgr, dev, f"auto_{upd.kind}", "Auto update", f"{upd.kind}_auto_update", "mdi:update")
         )
     if mgr.reboot_module:
         entities.append(

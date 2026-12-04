@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "ha_auto_maintenance"
 NAME = "HA Auto Maintenance"
-VERSION = "0.1.0b6"
+VERSION = "0.2.0b1"
 
 SIGNAL_UPDATE = f"{DOMAIN}_update"
 STORAGE_VERSION = 1
@@ -24,42 +24,67 @@ REBOOT_GIVE_UP_HOUR = 5
 REBOOT_RETRY_MINUTES = 15
 
 # ---- option keys -------------------------------------------------------
+# main device (shared)
 CONF_NOTIFY = "notify_progress"
 CONF_KEEP_SUMMARY = "keep_summary"
 CONF_NOTIFY_WATCHDOGS = "notify_watchdogs"
-
-CONF_MOD_UPDATES = "mod_updates"
-CONF_MOD_REBOOT = "mod_reboot"
-CONF_MOD_WATCHDOGS = "mod_watchdogs"
-
-CONF_UPD_DAY = "upd_day"
-CONF_UPD_START = "upd_start"
-CONF_UPD_STOP = "upd_stop"
-CONF_UPD_RETRY_NIGHTS = "upd_retry_nights"
-CONF_UPD_CORE = "upd_core"
-CONF_UPD_CORE_BACKUP = "upd_core_backup"
-CONF_UPD_OS = "upd_os"
-CONF_UPD_AGE_SYSTEM = "upd_min_age_system"
-CONF_UPD_ADDONS = "upd_addons"
-CONF_UPD_HACS = "upd_hacs"
-CONF_UPD_FIRMWARE = "upd_firmware"
-CONF_UPD_AGE_APPS = "upd_min_age_apps"
-CONF_UPD_EXCLUDE = "upd_exclude"
-CONF_UPD_TIMEOUT = "upd_timeout"
-CONF_UPD_PAUSE = "upd_pause"
-CONF_UPD_WAIT_INPROGRESS = "upd_wait_inprogress"
-CONF_UPD_REBOOT = "upd_reboot"
-CONF_UPD_MAX_RESUMES = "upd_max_resumes"
-
-CONF_UPD_AGE_FIRMWARE = "upd_min_age_firmware"
-CONF_UPD_ADDON_BACKUP = "upd_addon_backup"
 CONF_HEALTH_CHECK = "health_check"
 CONF_HEALTH_WAIT = "health_wait"
+CONF_MAX_RESUMES = "max_resumes"
+CONF_EMAIL_PROBLEMS = "email_problems"
+CONF_EMAIL_SUMMARY = "email_summary"
+CONF_EMAIL_WD_REBOOT = "email_wd_reboot"
+CONF_EMAIL_UPS = "email_ups"
+
+# gear
+CONF_EXCLUDE = "exclude"
 CONF_HEALTH_ENTITIES = "health_entities"
 CONF_UPS_ENTITY = "ups_entity"
 CONF_UPS_STATES = "ups_states"
-CONF_WD_HOST_REBOOT_HOURS = "wd_host_reboot_hours"
+CONF_EMAIL_TO = "email_to"
+CONF_SMTP_HOST = "smtp_host"
+CONF_SMTP_PORT = "smtp_port"
+CONF_SMTP_SECURITY = "smtp_security"
+CONF_SMTP_USER = "smtp_user"
+CONF_SMTP_PASSWORD = "smtp_password"
+CONF_EMAIL_FROM = "email_from"
+CONF_LOCATION_NAME = "location_name"
+CONF_NOTIFY_SERVICE = "notify_service"
 
+# modules
+CONF_MOD_OS = "mod_os"
+CONF_MOD_OTHER = "mod_other"
+CONF_MOD_REBOOT = "mod_reboot"
+CONF_MOD_WATCHDOGS = "mod_watchdogs"
+
+# both update devices use "<kind>_<key>" (kind = os / other)
+UPD_OS = "os"
+UPD_OTHER = "other"
+K_DAY = "day"
+K_START = "start"
+K_STOP = "stop"
+K_RETRY = "retry_nights"
+K_CATCHUP = "catchup"
+# OS Updates
+CONF_OS_CORE = "os_core"
+CONF_OS_CORE_BACKUP = "os_core_backup"
+CONF_OS_OS = "os_os"
+CONF_OS_AGE = "os_age"
+# Other Updates
+CONF_OTHER_ADDONS = "other_addons"
+CONF_OTHER_ADDON_BACKUP = "other_addon_backup"
+CONF_OTHER_ADDON_AGE = "other_addon_age"
+CONF_OTHER_HACS = "other_hacs"
+CONF_OTHER_HACS_AGE = "other_hacs_age"
+CONF_OTHER_INT_MODE = "other_int_mode"  # {integration domain: off/night/anytime}
+CONF_OTHER_INT_AGE = "other_int_age"  # {integration domain: days}
+CONF_OTHER_ANYTIME_DAYS = "other_anytime_days"
+CONF_OTHER_TIMEOUT = "other_timeout"
+CONF_OTHER_PAUSE = "other_pause"
+CONF_OTHER_REBOOT = "other_reboot"
+
+# utilities
+CONF_WD_HOST_REBOOT_HOURS = "wd_host_reboot_hours"
 CONF_RB_DAY = "rb_day"
 CONF_RB_TIME = "rb_time"
 CONF_RB_TYPE = "rb_type"
@@ -68,38 +93,74 @@ CONF_RB_SKIP_DAYS = "rb_skip_days"
 REBOOT_HOST = "host"
 REBOOT_HA = "ha"
 
+MODE_OFF = "off"
+MODE_NIGHT = "night"
+MODE_ANYTIME = "anytime"
+INT_MODES = [MODE_OFF, MODE_NIGHT, MODE_ANYTIME]
+MODE_LABELS = {MODE_OFF: "Off", MODE_NIGHT: "Night window", MODE_ANYTIME: "Any time"}
+
+SUMMARY_OFF = "off"
+SUMMARY_PROBLEMS = "problems"
+SUMMARY_EVERY = "every"
+SUMMARY_LABELS = {SUMMARY_OFF: "Off", SUMMARY_PROBLEMS: "Problems only", SUMMARY_EVERY: "Every run"}
+
+SMTP_STARTTLS = "starttls"
+SMTP_SSL = "ssl"
+SMTP_NONE = "none"
+
 DEFAULT_OPTIONS: dict = {
     CONF_NOTIFY: True,
     CONF_KEEP_SUMMARY: True,
     CONF_NOTIFY_WATCHDOGS: True,
-    CONF_MOD_UPDATES: True,
-    CONF_MOD_REBOOT: True,
-    CONF_MOD_WATCHDOGS: True,
-    CONF_UPD_DAY: 26,
-    CONF_UPD_START: "01:00:00",
-    CONF_UPD_STOP: "06:00:00",
-    CONF_UPD_RETRY_NIGHTS: 1,
-    CONF_UPD_CORE: True,
-    CONF_UPD_CORE_BACKUP: True,
-    CONF_UPD_OS: True,
-    CONF_UPD_AGE_SYSTEM: 3,
-    CONF_UPD_ADDONS: True,
-    CONF_UPD_HACS: True,
-    CONF_UPD_FIRMWARE: True,
-    CONF_UPD_AGE_APPS: 0,
-    CONF_UPD_EXCLUDE: [],
-    CONF_UPD_TIMEOUT: 30,
-    CONF_UPD_PAUSE: 30,
-    CONF_UPD_WAIT_INPROGRESS: True,
-    CONF_UPD_REBOOT: True,
-    CONF_UPD_MAX_RESUMES: 3,
-    CONF_UPD_AGE_FIRMWARE: 0,
-    CONF_UPD_ADDON_BACKUP: True,
     CONF_HEALTH_CHECK: True,
     CONF_HEALTH_WAIT: 5,
+    CONF_MAX_RESUMES: 3,
+    CONF_EMAIL_PROBLEMS: True,
+    CONF_EMAIL_SUMMARY: SUMMARY_PROBLEMS,
+    CONF_EMAIL_WD_REBOOT: True,
+    CONF_EMAIL_UPS: False,
+    CONF_EXCLUDE: [],
     CONF_HEALTH_ENTITIES: [],
     CONF_UPS_ENTITY: "",
     CONF_UPS_STATES: [],
+    CONF_EMAIL_TO: "",
+    CONF_SMTP_HOST: "",
+    CONF_SMTP_PORT: 587,
+    CONF_SMTP_SECURITY: SMTP_STARTTLS,
+    CONF_SMTP_USER: "",
+    CONF_SMTP_PASSWORD: "",
+    CONF_EMAIL_FROM: "",
+    CONF_LOCATION_NAME: "",
+    CONF_NOTIFY_SERVICE: "",
+    CONF_MOD_OS: True,
+    CONF_MOD_OTHER: True,
+    CONF_MOD_REBOOT: True,
+    CONF_MOD_WATCHDOGS: True,
+    "os_day": 26,
+    "os_start": "01:00:00",
+    "os_stop": "03:00:00",
+    "os_retry_nights": 1,
+    "os_catchup": 2,
+    CONF_OS_CORE: True,
+    CONF_OS_CORE_BACKUP: True,
+    CONF_OS_OS: True,
+    CONF_OS_AGE: 3,
+    "other_day": 26,
+    "other_start": "02:00:00",
+    "other_stop": "06:00:00",
+    "other_retry_nights": 1,
+    "other_catchup": 2,
+    CONF_OTHER_ADDONS: True,
+    CONF_OTHER_ADDON_BACKUP: True,
+    CONF_OTHER_ADDON_AGE: 0,
+    CONF_OTHER_HACS: True,
+    CONF_OTHER_HACS_AGE: 0,
+    CONF_OTHER_INT_MODE: {},
+    CONF_OTHER_INT_AGE: {},
+    CONF_OTHER_ANYTIME_DAYS: 5,
+    CONF_OTHER_TIMEOUT: 30,
+    CONF_OTHER_PAUSE: 30,
+    CONF_OTHER_REBOOT: True,
     CONF_WD_HOST_REBOOT_HOURS: 12,
     CONF_RB_DAY: 13,
     CONF_RB_TIME: "02:00:00",
@@ -133,10 +194,12 @@ GROUP_CORE = "core"
 GROUP_OS = "os"
 GROUP_ADDON = "addon"
 GROUP_HACS = "hacs"
-GROUP_FIRMWARE = "firmware"
-GROUP_ORDER = [GROUP_CORE, GROUP_OS, GROUP_ADDON, GROUP_HACS, GROUP_FIRMWARE]
+GROUP_INTEGRATION = "integration"
+GROUP_ORDER = [GROUP_CORE, GROUP_OS, GROUP_ADDON, GROUP_HACS, GROUP_INTEGRATION]
 SYSTEM_GROUPS = {GROUP_CORE, GROUP_OS}
-APP_GROUPS = {GROUP_ADDON, GROUP_HACS, GROUP_FIRMWARE}
+PHASE1_GROUPS = {GROUP_ADDON, GROUP_HACS}
+# integrations whose devices form their own network (one OTA at a time each)
+NETWORK_PLATFORMS = ("mqtt", "zha", "zwave_js")
 
 # ---- item results ------------------------------------------------------
 R_INSTALLING = "installing"
@@ -159,6 +222,7 @@ ISSUE_SELF_UPDATE = "integration_update_waiting"
 ISSUE_NOT_HAOS = "not_haos"
 ISSUE_REBOOT_NEAR_UPDATES = "reboot_near_updates"
 ISSUE_HEALTH_FAILED = "health_check_failed"
+ISSUE_EMAIL_FAILED = "email_failed"
 
 HISTORY_LENGTH = 12
 # watchdog "back online" notification is removed after this many seconds

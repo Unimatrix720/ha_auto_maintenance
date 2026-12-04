@@ -1,6 +1,6 @@
 # HA Auto Maintenance 0.2.0b1 — Plan
 
-**Status:** Plan for review – **not built**. Builds on 0.1.0b6.
+**Status:** Built as 0.2.0b1 (Dec 4 2026). Builds on 0.1.0b6.
 **Version:** 0.2.0b1 (first pre-release of the 0.2 line). Self-update automation stays v1.3 unless noted.
 
 ---

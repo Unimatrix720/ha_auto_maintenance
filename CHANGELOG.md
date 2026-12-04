@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.2.0b1 – OS / Other Updates, integration control, lanes, email
+
+**Devices**
+- *Updates* is split into **OS Updates** (Core, OS) and **Other Updates** (add-ons, HACS, integrations), each with its own schedule, Auto update switch, Run now / Stop, status + history, next run and pending + preview. They never run at the same time (same night: OS first).
+- Shared run settings (health check, health wait, resume attempts), notifications and email settings are on the main device.
+
+**Other Updates**
+- **One dropdown per integration** with update entities: Off / Night window / Any time (default Night window), plus **one release age per integration**. New integrations are added automatically.
+- **Phase 1** add-ons and HACS one at a time with nothing else running, then one reboot; **phase 2** device firmware in **lanes** – one per Zigbee2MQTT bridge, ZHA coordinator and Z-Wave JS controller, plus one for everything else – one item at a time per lane, lanes in parallel.
+- **Any time – Keep going for** (default 5 days): *Any time* items continue around the clock after stop-by.
+
+**Release age and catch-up**
+- Release age counted **per version** within an integration (devices on the same version share the clock).
+- **Catch-up** (default 2× age, 0 = never) installs an item that has waited that long even if the newest version is too new.
+
+**Reliability**
+- **Refresh before calling it failed**: if an install finishes but the entity still shows an update, it's refreshed and re-checked for up to 5 minutes.
+- **Watchdogs** hold off only for Core / OS / add-on / HACS installs and OTAs **on their own network** (limited to the item timeout); other networks' watchdogs keep working.
+- Planned restarts (Core, OS, phase-1 reboot) don't count towards *Maximum resume attempts*.
+
+**Alerts**
+- **Email** (built-in SMTP: to, server, port, STARTTLS/SSL, login, from, location name) and/or any **notify service**. **Email – Send test** button. Settings: *Problems*, *Run summary* (Off / Problems only / Every run), *Watchdog host reboot*, *UPS on battery during a run*. *Alerts are not being sent* Repair.
+
+**Upgrade from 0.1.x**
+- Settings, history and switches move automatically (see README → Moving from 0.1.x). Entity IDs of update entities change; old entities and the *Updates* device are removed.
+
 ## 0.1.0b6 – UPS picker, health checkpoints, HACS fix
 
 - **UPS moved to the gear** (Configure → UPS): the normal entity picker (type to search, any entity) plus an optional *Counts as on battery when the state is* list. The dropdown on the main device is removed (its entity is cleaned up).

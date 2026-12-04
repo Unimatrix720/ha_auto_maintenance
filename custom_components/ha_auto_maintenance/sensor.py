@@ -14,8 +14,10 @@ from homeassistant.util import slugify
 
 from . import HamConfigEntry
 from .const import DOMAIN, VERSION
-from .entity import DEV_CORE, DEV_UPDATES, DEV_UTILITIES, NAME, HamEntity
+from .const import UPD_OS
+from .entity import DEV_CORE, DEV_OS, DEV_OTHER, DEV_UTILITIES, NAME, HamEntity
 from .manager import Manager
+from .updates import Updater
 from .watchdog import Watchdog
 
 
@@ -26,8 +28,8 @@ async def async_setup_entry(
     entities: list[SensorEntity] = [StatusSensor(mgr)]
     if mgr.watchdog_module:
         entities.append(WatchdogsSummarySensor(mgr))
-    if mgr.updates_module:
-        entities += [UpdateStatusSensor(mgr), NextUpdateSensor(mgr), PendingSensor(mgr)]
+    for upd in mgr.active_updaters:
+        entities += [UpdateStatusSensor(mgr, upd), NextUpdateSensor(mgr, upd), PendingSensor(mgr, upd)]
     if mgr.reboot_module:
         entities += [NextRebootSensor(mgr), LastRebootSensor(mgr)]
     async_add_entities(entities)
@@ -59,7 +61,7 @@ class StatusSensor(_Sensor):
             return f"Watchdog: {down[0].name} {down[0].status.lower()}"[:255]
         if down:
             return f"Watchdogs: {len(down)} down"
-        if self.mgr.busy() or self.mgr.updater.active:
+        if self.mgr.busy() or self.mgr.any_run_active:
             return "Updating"
         if self._issues():
             return "Attention needed"
@@ -76,8 +78,11 @@ class StatusSensor(_Sensor):
             "integration_update_available": self.mgr.own_update_available,
             "old_yaml_automations_on": self.mgr.old_yaml,
             "repairs": self._issues(),
+            "email_configured": self.mgr.notifier.configured,
+            "last_email_error": self.mgr.notifier.last_error,
             "modules": {
-                "auto_update": self.mgr.updates_module,
+                "os_updates": self.mgr.module_on("os"),
+                "other_updates": self.mgr.module_on("other"),
                 "maintenance_reboot": self.mgr.reboot_module,
                 "watchdogs": self.mgr.watchdog_module,
             },
@@ -88,27 +93,35 @@ class StatusSensor(_Sensor):
         }
 
 
-class UpdateStatusSensor(_Sensor):
+class _UpdSensor(_Sensor):
+    """Sensor belonging to one update device (OS / Other)."""
+
+    def __init__(self, mgr: Manager, upd: Updater, key: str, name: str) -> None:
+        dev = DEV_OS if upd.kind == UPD_OS else DEV_OTHER
+        super().__init__(mgr, dev, f"{upd.kind}_{key}", name, f"{upd.kind}_{key}")
+        self.upd = upd
+
+
+class UpdateStatusSensor(_UpdSensor):
     _attr_icon = "mdi:update"
 
-    def __init__(self, mgr: Manager) -> None:
-        super().__init__(mgr, DEV_UPDATES, "update_status", "Update status", "update_status")
+    def __init__(self, mgr: Manager, upd: Updater) -> None:
+        super().__init__(mgr, upd, "status", "Status")
 
     @property
     def native_value(self) -> str:
-        return self.mgr.updater.status
+        return self.upd.status
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        run = self.mgr.store.data.get("run") or {}
+        run = self.upd.run or {}
         counts: dict[str, int] = {}
         for res in (run.get("results") or {}).values():
             counts[res.get("result", "?")] = counts.get(res.get("result", "?"), 0) + 1
         return {
-            "current_item": self.mgr.updater.current,
+            "now": dict(self.upd.lanes),
             "last_run_state": run.get("state"),
             "last_run_kind": run.get("kind"),
-            "last_run_month": run.get("month"),
             "last_run_started": run.get("started"),
             "last_run_finished": run.get("finished"),
             "last_run_reason": run.get("reason"),
@@ -117,46 +130,43 @@ class UpdateStatusSensor(_Sensor):
             "last_run_items": {
                 res.get("name", eid): res.get("result") for eid, res in (run.get("results") or {}).items()
             },
-            "history": list(reversed(self.mgr.store.data.get("history", []))),
+            "history": list(reversed(self.upd.history)),
         }
 
 
-class NextUpdateSensor(_Sensor):
+class NextUpdateSensor(_UpdSensor):
     _attr_device_class = SensorDeviceClass.TIMESTAMP
     _attr_icon = "mdi:calendar-clock"
 
-    def __init__(self, mgr: Manager) -> None:
-        super().__init__(mgr, DEV_UPDATES, "next_update", "Next update run", "next_update")
+    def __init__(self, mgr: Manager, upd: Updater) -> None:
+        super().__init__(mgr, upd, "next_run", "Next run")
 
     @property
     def native_value(self) -> datetime | None:
-        if not self.mgr.updates_enabled:
+        if not self.upd.enabled:
             return None
-        return self.mgr.updater.next_run()
+        return self.upd.next_run()
 
 
-class PendingSensor(_Sensor):
+class PendingSensor(_UpdSensor):
     _attr_icon = "mdi:package-up"
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_native_unit_of_measurement = "updates"
 
-    def __init__(self, mgr: Manager) -> None:
-        super().__init__(mgr, DEV_UPDATES, "pending_updates", "Pending updates", "pending_updates")
+    def __init__(self, mgr: Manager, upd: Updater) -> None:
+        super().__init__(mgr, upd, "pending", "Pending updates")
 
     @property
     def native_value(self) -> int:
         """Updates the next run will install."""
-        return len([i for i in self.mgr.updater.preview() if i["plan"] == "will install"])
+        return len([i for i in self.upd.preview() if i["plan"].startswith("will install")])
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        preview = self.mgr.updater.preview()
+        preview = self.upd.preview()
         return {
-            "preview": [
-                {"name": i["name"], "type": i["group"], "version": i["version"], "plan": i["plan"]}
-                for i in preview
-            ],
-            "waiting_or_skipped": len([i for i in preview if i["plan"] != "will install"]),
+            "preview": preview,
+            "waiting_or_skipped": len([i for i in preview if not i["plan"].startswith("will install")]),
         }
 
 

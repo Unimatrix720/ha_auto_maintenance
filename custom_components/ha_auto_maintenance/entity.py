@@ -9,13 +9,12 @@ from homeassistant.helpers.entity import Entity, EntityCategory
 from .const import DOMAIN, NAME, SIGNAL_UPDATE, VERSION
 from .manager import Manager
 
-DEV_CORE = "core"
-DEV_UPDATES = "updates"
-DEV_UTILITIES = "utilities"
+from .settings import DEV_CORE, DEV_OS, DEV_OTHER, DEV_UTILITIES
 
 DEVICE_NAMES = {
     DEV_CORE: NAME,
-    DEV_UPDATES: f"{NAME} – Updates",
+    DEV_OS: f"{NAME} – OS Updates",
+    DEV_OTHER: f"{NAME} – Other Updates",
     DEV_UTILITIES: f"{NAME} – Utilities",
 }
 
@@ -46,6 +45,7 @@ class HamEntity(Entity):
                  device_name: str | None = None) -> None:
         self.mgr = manager
         self._attr_unique_id = f"{manager.entry.entry_id}_{key}"
+        manager.created_unique_ids.add(self._attr_unique_id)
         self._attr_name = name
         self._attr_device_info = device_info(manager.entry.entry_id, device, device_name)
         # Preferred entity ID (users can still rename it)

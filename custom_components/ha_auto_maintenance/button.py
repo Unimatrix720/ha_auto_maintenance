@@ -7,17 +7,22 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import HamConfigEntry
-from .entity import DEV_UPDATES, DEV_UTILITIES, HamEntity
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.entity import EntityCategory
+
+from .const import UPD_OS
+from .entity import DEV_CORE, DEV_OS, DEV_OTHER, DEV_UTILITIES, HamEntity
 from .manager import Manager
+from .updates import Updater
 
 
 async def async_setup_entry(
     hass: HomeAssistant, entry: HamConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
     mgr = entry.runtime_data
-    entities: list[ButtonEntity] = []
-    if mgr.updates_module:
-        entities += [RunUpdatesButton(mgr), StopUpdatesButton(mgr)]
+    entities: list[ButtonEntity] = [TestEmailButton(mgr)]
+    for upd in mgr.active_updaters:
+        entities += [RunButton(mgr, upd), StopButton(mgr, upd)]
     if mgr.reboot_module:
         entities.append(RebootNowButton(mgr))
     async_add_entities(entities)
@@ -27,25 +32,47 @@ class _Button(HamEntity, ButtonEntity):
     _domain = "button"
 
 
-class RunUpdatesButton(_Button):
+class RunButton(_Button):
     _attr_icon = "mdi:play"
 
-    def __init__(self, mgr: Manager) -> None:
-        super().__init__(mgr, DEV_UPDATES, "run_updates_now", "Run updates now", "run_updates_now")
+    def __init__(self, mgr: Manager, upd: Updater) -> None:
+        dev = DEV_OS if upd.kind == UPD_OS else DEV_OTHER
+        super().__init__(mgr, dev, f"{upd.kind}_run_now", "Run now", f"{upd.kind}_run_now")
+        self.upd = upd
 
     async def async_press(self) -> None:
-        if not self.mgr.updater.start(kind="manual"):
-            self.mgr.tracker.log("Run updates now pressed, but a run is already going")
+        if not self.upd.start(kind="manual"):
+            self.mgr.tracker.log(f"{self.upd.title}: Run now pressed, but a run is already going")
 
 
-class StopUpdatesButton(_Button):
+class StopButton(_Button):
     _attr_icon = "mdi:stop"
 
-    def __init__(self, mgr: Manager) -> None:
-        super().__init__(mgr, DEV_UPDATES, "stop_updates", "Stop updates", "stop_updates")
+    def __init__(self, mgr: Manager, upd: Updater) -> None:
+        dev = DEV_OS if upd.kind == UPD_OS else DEV_OTHER
+        super().__init__(mgr, dev, f"{upd.kind}_stop", "Stop", f"{upd.kind}_stop")
+        self.upd = upd
 
     async def async_press(self) -> None:
-        self.mgr.updater.request_stop()
+        self.upd.request_stop()
+
+
+class TestEmailButton(_Button):
+    _attr_icon = "mdi:email-check-outline"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, mgr: Manager) -> None:
+        super().__init__(mgr, DEV_CORE, "send_test_email", "Email – Send test", "send_test_email")
+
+    async def async_press(self) -> None:
+        if not self.mgr.notifier.configured:
+            raise HomeAssistantError("Set up Email or a Notify service under Configure first.")
+        ok = await self.mgr.notifier.async_send(
+            "Test email", "This is a test from HA Auto Maintenance. If you can read this, alerts will reach you."
+        )
+        if not ok:
+            raise HomeAssistantError(f"Not sent: {self.mgr.notifier.last_error}")
+        self.mgr.async_notify_entities()
 
 
 class RebootNowButton(_Button):

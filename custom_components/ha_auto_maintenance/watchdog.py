@@ -206,7 +206,7 @@ class Watchdog:
                 f"Restarting **{addon}** if it isn't back within {self.cfg[WD_DOWN_FOR]} min."
             )
         elif self.status == ST_WAITING:
-            msg = f"⚠️ **{self.name}** is down{since_txt}. Holding off while updates are installing."
+            msg = f"⚠️ **{self.name}** is down{since_txt}. Holding off while updates are installing on this network."
         elif self.status == ST_RESTARTING:
             msg = f"🔄 **{self.name}** is down{since_txt}. Restarting **{addon}** (restart {restarts} of {limit} this hour)."
         elif self.status == ST_COOLDOWN:
@@ -270,7 +270,7 @@ class Watchdog:
             self._set(ST_DOWN)
             self._schedule(grace_left)
             return
-        if self.mgr.busy():
+        if self.mgr.busy_for_watchdog(self.entity_id):
             self._set(ST_WAITING)
             self._schedule(BUSY_RECHECK)
             return
@@ -319,6 +319,11 @@ class Watchdog:
                 translation_key=ISSUE_WATCHDOG_LIMIT,
                 translation_placeholders={"name": self.name, "addon": self.addon},
             )
+            self.mgr.alert_problem(
+                f"Watchdog {self.name} gave up",
+                f"{self.entity_id} is still down after {self.cfg[WD_MAX_PER_HOUR]} restarts of the "
+                f"{self.addon} add-on in an hour. The watchdog has stopped trying.",
+            )
         if self.cfg.get(WD_ESCALATE):
             rec = self._rec
             if (
@@ -332,6 +337,7 @@ class Watchdog:
                 self.mgr.store.data["last_reboot"] = now
                 await self.mgr.store.flush()
                 self.mgr.tracker.log(f"Watchdog {self.name}: rebooting the host", self.entity_id)
+                await self.mgr.async_alert_watchdog_reboot(self.name)
                 if supervisor.is_supervised(self.hass):
                     await supervisor.reboot_host(self.hass)
                 else:

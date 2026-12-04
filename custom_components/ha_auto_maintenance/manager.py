@@ -23,9 +23,22 @@ from homeassistant.util import dt as dt_util
 from . import supervisor
 from .const import (
     CONF_HEALTH_ENTITIES,
+    CONF_EMAIL_PROBLEMS,
+    CONF_EMAIL_SUMMARY,
+    CONF_EMAIL_UPS,
+    CONF_EMAIL_WD_REBOOT,
+    CONF_MOD_OS,
+    CONF_MOD_OTHER,
     CONF_MOD_REBOOT,
-    CONF_MOD_UPDATES,
     CONF_MOD_WATCHDOGS,
+    CONF_OTHER_INT_AGE,
+    CONF_OTHER_INT_MODE,
+    CONF_OTHER_TIMEOUT,
+    MODE_NIGHT,
+    SUMMARY_EVERY,
+    SUMMARY_OFF,
+    UPD_OS,
+    UPD_OTHER,
     CONF_UPS_ENTITY,
     CONF_UPS_STATES,
     CONF_WD_HOST_REBOOT_HOURS,
@@ -45,7 +58,17 @@ from .const import (
 )
 from .maintenance import MaintenanceReboot
 from .tracker import Tracker
-from .updates import Updater, is_truthy_progress, reboot_near_updates
+from .notifier import Notifier
+from .updates import (
+    R_FAILED,
+    R_TIMED_OUT,
+    R_TOO_NEW,
+    S_DONE,
+    Updater,
+    is_truthy_progress,
+    lane_of,
+    reboot_near_updates,
+)
 from .watchdog import Watchdog
 
 _LOGGER = logging.getLogger(__name__)
@@ -60,7 +83,7 @@ class HamStore:
 
     async def async_load(self) -> None:
         self.data = await self._store.async_load() or {}
-        for key, default in (("seen", {}), ("switches", {}), ("watchdogs", {}), ("fail_streak", {})):
+        for key, default in (("seen_v", {}), ("waiting_since", {}), ("switches", {}), ("watchdogs", {}), ("fail_streak", {})):
             self.data.setdefault(key, default)
 
     @callback
@@ -80,8 +103,17 @@ class Manager:
         self.options: dict = {**DEFAULT_OPTIONS, **entry.options}
         self.store = HamStore(hass)
         self.tracker = Tracker(hass, self.options)
-        self.updater = Updater(hass, self)
+        self.updaters: dict[str, Updater] = {
+            UPD_OS: Updater(hass, self, UPD_OS),
+            UPD_OTHER: Updater(hass, self, UPD_OTHER),
+        }
         self.reboot = MaintenanceReboot(hass, self)
+        self.notifier = Notifier(hass, self)
+        self.integration_names: dict[str, str] = {}
+        self.integration_entities: set[str] = set()  # domains with settings entities
+        self._network_busy_since: dict[str, object] = {}
+        self.platforms_ready = False
+        self.created_unique_ids: set[str] = set()
         self.watchdogs: dict[str, Watchdog] = {}
         self.started_at = None
         self.old_yaml: list[str] = []
@@ -106,7 +138,7 @@ class Manager:
                 if sub.subentry_type == SUBENTRY_WATCHDOG
             )
         )
-        return (opts[CONF_MOD_UPDATES], opts[CONF_MOD_REBOOT], opts[CONF_MOD_WATCHDOGS], dogs)
+        return (opts[CONF_MOD_OS], opts[CONF_MOD_OTHER], opts[CONF_MOD_REBOOT], opts[CONF_MOD_WATCHDOGS], dogs)
 
     @callback
     def async_apply_live(self) -> bool:
@@ -115,8 +147,9 @@ class Manager:
             return False
         self.options.clear()
         self.options.update({**DEFAULT_OPTIONS, **self.entry.options})
-        if self.updates_module:
-            self.updater.reschedule()
+        for kind, upd in self.updaters.items():
+            if self.module_on(kind):
+                upd.reschedule()
         if self.reboot_module:
             self.reboot.reschedule()
         for sub_id, wd in self.watchdogs.items():
@@ -140,7 +173,7 @@ class Manager:
                 translation_key=ISSUE_REBOOT_NEAR_UPDATES,
                 translation_placeholders={
                     "rb_day": str(self.options["rb_day"]),
-                    "upd_day": str(self.options["upd_day"]),
+                    "upd_day": f"{self.options['os_day']} / {self.options['other_day']}",
                 },
             )
         else:
@@ -154,6 +187,13 @@ class Manager:
         )
 
     @callback
+    def async_set_integration_option(self, key: str, domain: str, value) -> None:
+        """Save one per-integration setting (mode / age dicts)."""
+        current = dict(self.options.get(key) or {})
+        current[domain] = value
+        self.async_set_option(key, current)
+
+    @callback
     def async_set_watchdog_option(self, subentry_id: str, key: str, value) -> None:
         """Save one watchdog setting (from its device page)."""
         sub = self.entry.subentries[subentry_id]
@@ -162,9 +202,16 @@ class Manager:
         )
 
     # ----------------------------------------------------------- modules
+    def module_on(self, kind: str) -> bool:
+        return bool(self.options[CONF_MOD_OS if kind == UPD_OS else CONF_MOD_OTHER])
+
     @property
     def updates_module(self) -> bool:
-        return bool(self.options[CONF_MOD_UPDATES])
+        return self.module_on(UPD_OS) or self.module_on(UPD_OTHER)
+
+    @property
+    def active_updaters(self) -> list[Updater]:
+        return [u for k, u in self.updaters.items() if self.module_on(k)]
 
     @property
     def reboot_module(self) -> bool:
@@ -188,10 +235,6 @@ class Manager:
         self.async_notify_entities()
 
     @property
-    def updates_enabled(self) -> bool:
-        return self.updates_module and self.switch_on("auto_update")
-
-    @property
     def reboot_enabled(self) -> bool:
         return self.reboot_module and self.switch_on("maintenance_reboot")
 
@@ -202,8 +245,15 @@ class Manager:
     # -------------------------------------------------------------- setup
     async def async_setup(self) -> None:
         await self.store.async_load()
-        if self.updates_module:
-            self.updater.async_start()
+        from .migrate import migrate_store
+
+        if migrate_store(self.store.data):
+            await self.store.flush()
+        for upd in self.active_updaters:
+            upd.async_start()
+        await self._async_load_integration_names()
+        if self.module_on(UPD_OTHER):
+            self.integration_entities = set(self.integration_domains())
         if self.reboot_module:
             self.reboot.async_start()
         if self.watchdog_module:
@@ -244,19 +294,22 @@ class Manager:
             )
         elif self.updates_module:
             # e.g. a reload while a run was waiting to resume
-            run = self.store.data.get("run")
-            if run and run.get("state") in ("running", "rebooting") and not self.updater.active:
-                self.hass.async_create_task(self.updater.async_on_started())
+            for upd in self.active_updaters:
+                run = upd.run
+                if run and run.get("state") in ("running", "rebooting") and not upd.active:
+                    self.hass.async_create_task(upd.async_on_started())
 
     async def _delayed_start(self) -> None:
         self._hourly(None)
-        await self.updater.async_on_started()
+        for upd in self.active_updaters:
+            await upd.async_on_started()
 
     async def async_unload(self) -> None:
         for unsub in self._unsubs:
             unsub()
         self._unsubs.clear()
-        await self.updater.async_stop()
+        for upd in self.updaters.values():
+            await upd.async_stop()
         await self.reboot.async_stop()
         for wd in self.watchdogs.values():
             wd.async_stop()
@@ -276,12 +329,123 @@ class Manager:
 
     def busy(self) -> bool:
         """Is anything actually installing right now? (always live)"""
-        if self.updater.installing:
+        if any(u.installing_groups for u in self.updaters.values()):
             return True
         return any(
             is_truthy_progress(s.attributes.get("in_progress"))
             for s in self.hass.states.async_all("update")
         )
+
+    @property
+    def any_run_active(self) -> bool:
+        return any(u.active for u in self.updaters.values())
+
+    def partner_busy(self, kind: str) -> list[str]:
+        partner = self.updaters[UPD_OTHER if kind == UPD_OS else UPD_OS]
+        return ["the other update device"] if partner.installing_groups else []
+
+    def busy_for_watchdog(self, entity_id: str) -> bool:
+        """Should a watchdog for `entity_id` hold off right now?
+
+        Yes while Core / OS / an add-on / HACS item is installing (they restart
+        what is being watched), or while an OTA is running on the watchdog's
+        own Zigbee / Z-Wave network – but only up to the item timeout, so a
+        stuck "in progress" flag can't switch a watchdog off for days.
+        """
+        for upd in self.updaters.values():
+            if upd.installing_groups & {"core", "os", "addon", "hacs"}:
+                return True
+        lane, _ = lane_of(self.hass, entity_id)
+        if lane == "other":
+            return False
+        busy = [
+            s.entity_id for s in self.hass.states.async_all("update")
+            if is_truthy_progress(s.attributes.get("in_progress")) and lane_of(self.hass, s.entity_id)[0] == lane
+        ]
+        now = dt_util.utcnow()
+        if not busy:
+            self._network_busy_since.pop(lane, None)
+            return False
+        since = self._network_busy_since.setdefault(lane, now)
+        return (now - since) < timedelta(minutes=int(self.options[CONF_OTHER_TIMEOUT]))
+
+    # ------------------------------------------------------- integrations
+    async def _async_load_integration_names(self) -> None:
+        from homeassistant.loader import async_get_integration
+
+        domains = self.updaters[UPD_OTHER].integration_domains() | set((self.options.get(CONF_OTHER_INT_MODE) or {}).keys())
+        for domain in domains:
+            if domain in self.integration_names:
+                continue
+            try:
+                self.integration_names[domain] = (await async_get_integration(self.hass, domain)).name
+            except Exception:  # noqa: BLE001
+                self.integration_names[domain] = domain
+
+    def integration_name(self, domain: str) -> str:
+        return self.integration_names.get(domain) or domain.replace("_", " ").title()
+
+    def integration_domains(self) -> list[str]:
+        """Integrations that get a dropdown + age on Other Updates."""
+        found = set(self.updaters[UPD_OTHER].integration_domains())
+        found |= set((self.options.get(CONF_OTHER_INT_MODE) or {}).keys())
+        return sorted(found, key=lambda d: self.integration_name(d).lower())
+
+    @callback
+    def _check_new_integrations(self) -> None:
+        """A new integration with update entities appeared: save its
+        defaults and reload once so its dropdown + age are created."""
+        if not self.module_on(UPD_OTHER) or not self.platforms_ready:
+            return
+        new = self.updaters[UPD_OTHER].integration_domains() - self.integration_entities
+        if not new:
+            return
+        modes = dict(self.options.get(CONF_OTHER_INT_MODE) or {})
+        ages = dict(self.options.get(CONF_OTHER_INT_AGE) or {})
+        for d in new:
+            modes.setdefault(d, MODE_NIGHT)
+            ages.setdefault(d, 0)
+        self.tracker.log(f"New integration(s) with updates: {', '.join(sorted(new))}")
+        self.hass.config_entries.async_update_entry(
+            self.entry, options={**self.entry.options, CONF_OTHER_INT_MODE: modes, CONF_OTHER_INT_AGE: ages}
+        )
+        self.integration_entities |= new  # avoid repeating before the reload
+        self.hass.config_entries.async_schedule_reload(self.entry.entry_id)
+
+    # ------------------------------------------------------------- alerts
+    def alert_ups(self, title: str) -> None:
+        if self.options.get(CONF_EMAIL_UPS):
+            self.notifier.send(f"{title} postponed – on UPS battery",
+                               "The house was running on UPS battery when updates were due, so they were postponed.")
+
+    def alert_problem(self, subject: str, body: str) -> None:
+        if self.options.get(CONF_EMAIL_PROBLEMS):
+            self.notifier.send(subject, body)
+
+    async def async_alert_watchdog_reboot(self, name: str) -> None:
+        """Sent (awaited) before the reboot so it gets out first."""
+        if self.options.get(CONF_EMAIL_WD_REBOOT) and self.notifier.configured:
+            await self.notifier.async_send(
+                f"Watchdog {name} rebooted the host",
+                f"Watchdog {name} hit its restart limit and rebooted the host.",
+            )
+
+    def alert_run_end(self, upd: Updater, run: dict) -> None:
+        """One email at the end of a run, per the summary / problems settings."""
+        results = run.get("results", {}).values()
+        failed = [r for r in results if r.get("result") in (R_FAILED, R_TIMED_OUT)]
+        waiting = [r for r in results if r.get("result") == R_TOO_NEW]
+        problem = run.get("state") != S_DONE or bool(failed)
+        mode = self.options.get(CONF_EMAIL_SUMMARY, SUMMARY_OFF)
+        send = (problem and (self.options.get(CONF_EMAIL_PROBLEMS) or mode != SUMMARY_OFF)) or (
+            mode == SUMMARY_EVERY
+        ) or (mode != SUMMARY_OFF and bool(waiting) and any(r.get("catchup") for r in results))
+        if not send:
+            return
+        device = upd.title.split("– ")[-1]
+        subject = f"{device}: {run.get('reason')}"
+        body = upd.summary_text(run, run.get("reason", "")).replace("**", "")
+        self.notifier.send(subject, body)
 
     def watchdogs_not_ok(self) -> list:
         """Watchdogs that are switched on and not OK."""
@@ -405,7 +569,9 @@ class Manager:
     # ------------------------------------------------------------- hourly
     @callback
     def _hourly(self, _now) -> None:
-        self.updater.record_seen()
+        for upd in self.active_updaters:
+            upd.record_seen()
+        self._check_new_integrations()
         self._check_old_yaml()
         self._check_self_update()
         self.async_notify_entities()
@@ -449,7 +615,13 @@ class Manager:
         self.own_update_available = bool(state and state.state == STATE_ON)
         if self.own_update_available:
             latest = state.attributes.get("latest_version") or ""
-            if self.updater.age_days(found, latest) >= SELF_UPDATE_WAIT_DAYS:
+            seen = self.store.data.setdefault("self_seen", {})
+            if latest not in seen:
+                seen.clear()
+                seen[latest] = dt_util.utcnow().isoformat()
+                self.store.save()
+            first = dt_util.parse_datetime(seen[latest])
+            if first and dt_util.utcnow() - first >= timedelta(days=SELF_UPDATE_WAIT_DAYS):
                 ir.async_create_issue(
                     self.hass,
                     DOMAIN,

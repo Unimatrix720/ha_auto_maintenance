@@ -9,33 +9,31 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .const import (
+    CONF_EMAIL_PROBLEMS,
+    CONF_EMAIL_UPS,
+    CONF_EMAIL_WD_REBOOT,
+    CONF_HEALTH_CHECK,
+    CONF_HEALTH_WAIT,
     CONF_KEEP_SUMMARY,
+    CONF_MAX_RESUMES,
     CONF_NOTIFY,
     CONF_NOTIFY_WATCHDOGS,
+    CONF_OS_AGE,
+    CONF_OS_CORE,
+    CONF_OS_CORE_BACKUP,
+    CONF_OS_OS,
+    CONF_OTHER_ADDON_AGE,
+    CONF_OTHER_ADDON_BACKUP,
+    CONF_OTHER_ADDONS,
+    CONF_OTHER_ANYTIME_DAYS,
+    CONF_OTHER_HACS,
+    CONF_OTHER_HACS_AGE,
+    CONF_OTHER_PAUSE,
+    CONF_OTHER_REBOOT,
+    CONF_OTHER_TIMEOUT,
     CONF_RB_DAY,
     CONF_RB_SKIP_DAYS,
     CONF_RB_TIME,
-    CONF_RB_TYPE,
-    CONF_UPD_ADDONS,
-    CONF_UPD_AGE_APPS,
-    CONF_UPD_AGE_SYSTEM,
-    CONF_UPD_CORE,
-    CONF_UPD_CORE_BACKUP,
-    CONF_UPD_DAY,
-    CONF_UPD_FIRMWARE,
-    CONF_UPD_HACS,
-    CONF_UPD_MAX_RESUMES,
-    CONF_UPD_OS,
-    CONF_UPD_PAUSE,
-    CONF_UPD_REBOOT,
-    CONF_UPD_RETRY_NIGHTS,
-    CONF_UPD_START,
-    CONF_UPD_STOP,
-    CONF_UPD_TIMEOUT,
-    CONF_HEALTH_CHECK,
-    CONF_HEALTH_WAIT,
-    CONF_UPD_ADDON_BACKUP,
-    CONF_UPD_AGE_FIRMWARE,
     CONF_WD_HOST_REBOOT_HOURS,
     WD_COOLDOWN,
     WD_DOWN_FOR,
@@ -44,10 +42,11 @@ from .const import (
 )
 
 DEV_CORE = "core"
-DEV_UPDATES = "updates"
+DEV_OS = "os_updates"
+DEV_OTHER = "other_updates"
 DEV_UTILITIES = "utilities"
 # module each device belongs to (None = always there)
-DEVICE_MODULE = {DEV_CORE: None, DEV_UPDATES: "updates", DEV_UTILITIES: "reboot"}
+DEVICE_MODULE = {DEV_CORE: None, DEV_OS: "os", DEV_OTHER: "other", DEV_UTILITIES: "reboot"}
 
 
 @dataclass(frozen=True)
@@ -83,43 +82,69 @@ class TimeSetting:
     module: str | None = None
 
 
+def _schedule(kind: str, dev: str) -> tuple[list, list]:
+    """Schedule settings for an update device."""
+    numbers = [
+        NumberSetting(f"{kind}_day", dev, "Schedule – Day of month", f"{kind}_day", "mdi:calendar", 1, 28),
+        NumberSetting(f"{kind}_retry_nights", dev, "Schedule – Retry nights", f"{kind}_retry_nights", "mdi:calendar-refresh", 0, 3, "nights"),
+        NumberSetting(f"{kind}_catchup", dev, "Catch-up (× age)", f"{kind}_catchup", "mdi:timer-play-outline", 0, 10),
+    ]
+    times = [
+        TimeSetting(f"{kind}_start", dev, "Schedule – Start time", f"{kind}_start", "mdi:clock-start"),
+        TimeSetting(f"{kind}_stop", dev, "Schedule – Stop-by time", f"{kind}_stop", "mdi:clock-end"),
+    ]
+    return numbers, times
+
+
+_OS_NUM, _OS_TIME = _schedule("os", DEV_OS)
+_OTHER_NUM, _OTHER_TIME = _schedule("other", DEV_OTHER)
+
 NUMBERS = [
-    NumberSetting(CONF_UPD_DAY, DEV_UPDATES, "Schedule – Day of month", "update_day", "mdi:calendar", 1, 28),
-    NumberSetting(CONF_UPD_RETRY_NIGHTS, DEV_UPDATES, "Schedule – Retry nights", "update_retry_nights", "mdi:calendar-refresh", 0, 3, "nights"),
-    NumberSetting(CONF_UPD_AGE_SYSTEM, DEV_UPDATES, "System – Minimum release age", "update_min_age_system", "mdi:timer-sand", 0, 30, "days"),
-    NumberSetting(CONF_UPD_AGE_APPS, DEV_UPDATES, "Apps – Minimum release age", "update_min_age_apps", "mdi:timer-sand", 0, 30, "days"),
-    NumberSetting(CONF_UPD_AGE_FIRMWARE, DEV_UPDATES, "Apps – Firmware minimum release age", "update_min_age_firmware", "mdi:timer-sand", 0, 60, "days"),
-    NumberSetting(CONF_HEALTH_WAIT, DEV_UPDATES, "Health – Wait time", "update_health_wait", "mdi:heart-pulse", 1, 30, "min"),
-    NumberSetting(CONF_UPD_TIMEOUT, DEV_UPDATES, "Apps – Timeout per item", "update_timeout", "mdi:timer-alert-outline", 5, 240, "min"),
-    NumberSetting(CONF_UPD_PAUSE, DEV_UPDATES, "Apps – Pause between items", "update_pause", "mdi:pause-circle-outline", 0, 600, "s"),
-    NumberSetting(CONF_UPD_MAX_RESUMES, DEV_UPDATES, "Finish – Maximum resume attempts", "update_max_resumes", "mdi:restore", 0, 10),
+    # main
+    NumberSetting(CONF_HEALTH_WAIT, DEV_CORE, "Runs – Health wait time", "health_wait", "mdi:heart-pulse", 1, 30, "min", module="updates"),
+    NumberSetting(CONF_MAX_RESUMES, DEV_CORE, "Runs – Maximum resume attempts", "max_resumes", "mdi:restore", 0, 10, module="updates"),
+    # OS Updates
+    *_OS_NUM,
+    NumberSetting(CONF_OS_AGE, DEV_OS, "Minimum release age", "os_age", "mdi:timer-sand", 0, 60, "days"),
+    # Other Updates
+    *_OTHER_NUM,
+    NumberSetting(CONF_OTHER_ADDON_AGE, DEV_OTHER, "Add-ons – Minimum release age", "other_addon_age", "mdi:timer-sand", 0, 60, "days"),
+    NumberSetting(CONF_OTHER_HACS_AGE, DEV_OTHER, "HACS – Minimum release age", "other_hacs_age", "mdi:timer-sand", 0, 60, "days"),
+    NumberSetting(CONF_OTHER_ANYTIME_DAYS, DEV_OTHER, "Any time – Keep going for", "other_anytime_days", "mdi:calendar-clock", 1, 14, "days"),
+    NumberSetting(CONF_OTHER_TIMEOUT, DEV_OTHER, "Timeout per item", "other_timeout", "mdi:timer-alert-outline", 5, 240, "min"),
+    NumberSetting(CONF_OTHER_PAUSE, DEV_OTHER, "Pause between items", "other_pause", "mdi:pause-circle-outline", 0, 600, "s"),
+    # Utilities
     NumberSetting(CONF_RB_DAY, DEV_UTILITIES, "Reboot – Day of month", "reboot_day", "mdi:calendar", 1, 28),
     NumberSetting(CONF_RB_SKIP_DAYS, DEV_UTILITIES, "Reboot – Skip if rebooted within", "reboot_skip_days", "mdi:debug-step-over", 0, 27, "days"),
     NumberSetting(CONF_WD_HOST_REBOOT_HOURS, DEV_UTILITIES, "Watchdogs – Host reboot at most every", "watchdog_host_reboot_hours", "mdi:timer-cog-outline", 1, 168, "h", module="watchdogs"),
 ]
 
 SWITCHES = [
-    SwitchSetting(CONF_UPD_CORE, DEV_UPDATES, "System – Update Core", "update_core", "mdi:home-assistant"),
-    SwitchSetting(CONF_UPD_CORE_BACKUP, DEV_UPDATES, "System – Back up before Core", "update_core_backup", "mdi:backup-restore"),
-    SwitchSetting(CONF_UPD_OS, DEV_UPDATES, "System – Update OS", "update_os", "mdi:chip"),
-    SwitchSetting(CONF_UPD_ADDONS, DEV_UPDATES, "Apps – Update add-ons", "update_addons", "mdi:puzzle"),
-    SwitchSetting(CONF_UPD_HACS, DEV_UPDATES, "Apps – Update HACS", "update_hacs", "mdi:package-variant"),
-    SwitchSetting(CONF_UPD_FIRMWARE, DEV_UPDATES, "Apps – Update firmware", "update_firmware", "mdi:memory"),
-    SwitchSetting(CONF_UPD_ADDON_BACKUP, DEV_UPDATES, "Apps – Back up add-ons first", "update_addon_backup", "mdi:backup-restore"),
-    SwitchSetting(CONF_HEALTH_CHECK, DEV_UPDATES, "Health – Check after each update", "update_health_check", "mdi:heart-pulse"),
-    SwitchSetting(CONF_UPD_REBOOT, DEV_UPDATES, "Finish – Reboot at end", "update_reboot", "mdi:restart"),
+    # main
+    SwitchSetting(CONF_HEALTH_CHECK, DEV_CORE, "Runs – Health check after each update", "health_check", "mdi:heart-pulse", module="updates"),
     SwitchSetting(CONF_NOTIFY, DEV_CORE, "Notifications – Progress", "notify_progress", "mdi:bell-ring-outline"),
     SwitchSetting(CONF_KEEP_SUMMARY, DEV_CORE, "Notifications – Keep summary", "keep_summary", "mdi:text-box-check-outline"),
     SwitchSetting(CONF_NOTIFY_WATCHDOGS, DEV_CORE, "Notifications – Watchdogs", "notify_watchdogs", "mdi:dog-service", module="watchdogs"),
+    SwitchSetting(CONF_EMAIL_PROBLEMS, DEV_CORE, "Email – Problems", "email_problems", "mdi:email-alert-outline"),
+    SwitchSetting(CONF_EMAIL_WD_REBOOT, DEV_CORE, "Email – Watchdog host reboot", "email_wd_reboot", "mdi:email-outline", module="watchdogs"),
+    SwitchSetting(CONF_EMAIL_UPS, DEV_CORE, "Email – UPS on battery during a run", "email_ups", "mdi:email-outline", module="updates"),
+    # OS Updates
+    SwitchSetting(CONF_OS_CORE, DEV_OS, "Update Core", "os_core", "mdi:home-assistant"),
+    SwitchSetting(CONF_OS_CORE_BACKUP, DEV_OS, "Back up before Core", "os_core_backup", "mdi:backup-restore"),
+    SwitchSetting(CONF_OS_OS, DEV_OS, "Update OS", "os_os", "mdi:chip"),
+    # Other Updates
+    SwitchSetting(CONF_OTHER_ADDONS, DEV_OTHER, "Add-ons – Update", "other_addons", "mdi:puzzle"),
+    SwitchSetting(CONF_OTHER_ADDON_BACKUP, DEV_OTHER, "Add-ons – Back up first", "other_addon_backup", "mdi:backup-restore"),
+    SwitchSetting(CONF_OTHER_HACS, DEV_OTHER, "HACS – Update", "other_hacs", "mdi:package-variant"),
+    SwitchSetting(CONF_OTHER_REBOOT, DEV_OTHER, "Reboot after add-ons / HACS", "other_reboot", "mdi:restart"),
 ]
 
 TIMES = [
-    TimeSetting(CONF_UPD_START, DEV_UPDATES, "Schedule – Start time", "update_start", "mdi:clock-start"),
-    TimeSetting(CONF_UPD_STOP, DEV_UPDATES, "Schedule – Stop-by time", "update_stop", "mdi:clock-end"),
+    *_OS_TIME,
+    *_OTHER_TIME,
     TimeSetting(CONF_RB_TIME, DEV_UTILITIES, "Reboot – Time", "reboot_time", "mdi:clock-outline"),
 ]
 
-REBOOT_TYPE_KEY = CONF_RB_TYPE
 REBOOT_TYPE_LABELS = {"host": "Reboot the host", "ha": "Restart Home Assistant"}
 
 WATCHDOG_NUMBERS = [
@@ -142,6 +167,8 @@ def device_enabled(manager, device, module: str | None = None) -> bool:
         return manager.watchdog_module
     if module == "updates":
         return manager.updates_module
+    if module in ("os", "other"):
+        return manager.module_on(module)
     if module == "reboot":
         return manager.reboot_module
     return True

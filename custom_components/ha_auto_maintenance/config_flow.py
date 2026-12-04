@@ -21,33 +21,30 @@ from homeassistant.helpers import selector
 
 from . import supervisor
 from .const import (
-    CONF_MOD_REBOOT,
-    CONF_MOD_UPDATES,
-    CONF_MOD_WATCHDOGS,
-    CONF_RB_TIME,
-    CONF_UPD_ADDONS,
-    CONF_UPD_AGE_APPS,
-    CONF_UPD_AGE_SYSTEM,
-    CONF_UPD_CORE,
-    CONF_UPD_CORE_BACKUP,
-    CONF_UPD_DAY,
+    CONF_EMAIL_FROM,
+    CONF_EMAIL_TO,
+    CONF_EXCLUDE,
     CONF_HEALTH_ENTITIES,
-    CONF_UPD_EXCLUDE,
+    CONF_LOCATION_NAME,
+    CONF_MOD_OS,
+    CONF_MOD_OTHER,
+    CONF_MOD_REBOOT,
+    CONF_MOD_WATCHDOGS,
+    CONF_NOTIFY_SERVICE,
+    CONF_RB_TIME,
+    CONF_SMTP_HOST,
+    CONF_SMTP_PASSWORD,
+    CONF_SMTP_PORT,
+    CONF_SMTP_SECURITY,
+    CONF_SMTP_USER,
     CONF_UPS_ENTITY,
     CONF_UPS_STATES,
-    CONF_UPD_FIRMWARE,
-    CONF_UPD_HACS,
-    CONF_UPD_MAX_RESUMES,
-    CONF_UPD_OS,
-    CONF_UPD_PAUSE,
-    CONF_UPD_REBOOT,
-    CONF_UPD_RETRY_NIGHTS,
-    CONF_UPD_START,
-    CONF_UPD_STOP,
-    CONF_UPD_TIMEOUT,
     DEFAULT_OPTIONS,
     DOMAIN,
     NAME,
+    SMTP_NONE,
+    SMTP_SSL,
+    SMTP_STARTTLS,
     SUBENTRY_WATCHDOG,
     WD_ADDON,
     WD_BAD_STATES,
@@ -73,25 +70,7 @@ DAY = _num(1, 28)
 TIME = selector.TimeSelector()
 BOOL = selector.BooleanSelector()
 
-FIELD_SELECTORS: dict[str, Any] = {
-    CONF_UPD_DAY: DAY,
-    CONF_UPD_START: TIME,
-    CONF_UPD_STOP: TIME,
-    CONF_UPD_RETRY_NIGHTS: _num(0, 3, "nights"),
-    CONF_UPD_CORE: BOOL,
-    CONF_UPD_CORE_BACKUP: BOOL,
-    CONF_UPD_OS: BOOL,
-    CONF_UPD_AGE_SYSTEM: _num(0, 30, "days"),
-    CONF_UPD_ADDONS: BOOL,
-    CONF_UPD_HACS: BOOL,
-    CONF_UPD_FIRMWARE: BOOL,
-    CONF_UPD_AGE_APPS: _num(0, 30, "days"),
-    CONF_UPD_EXCLUDE: selector.EntitySelector(selector.EntitySelectorConfig(domain="update", multiple=True)),
-    CONF_UPD_TIMEOUT: _num(5, 240, "min"),
-    CONF_UPD_PAUSE: _num(0, 600, "s"),
-    CONF_UPD_REBOOT: BOOL,
-    CONF_UPD_MAX_RESUMES: _num(0, 10),
-}
+EXCLUDE_SELECTOR = selector.EntitySelector(selector.EntitySelectorConfig(domain="update", multiple=True))
 
 
 def _time_str(value: Any) -> str:
@@ -105,7 +84,7 @@ def _clean(data: dict) -> dict:
     for key, value in data.items():
         if isinstance(value, float) and value.is_integer():
             value = int(value)
-        if key in (CONF_UPD_START, CONF_UPD_STOP, CONF_RB_TIME):
+        if key in ("os_start", "os_stop", "other_start", "other_stop", CONF_RB_TIME):
             value = _time_str(value)
         out[key] = value
     return out
@@ -153,6 +132,8 @@ class HamOptionsFlow(OptionsFlow):
                 "exclude_list": "Exclude list",
                 "health_entities": "Health check entities",
                 "ups": "UPS",
+                "email": "Email",
+                "notify_service": "Notify service",
                 "find_watchdogs": "Find watchdogs",
                 "modules": "Modules",
             },
@@ -196,13 +177,62 @@ class HamOptionsFlow(OptionsFlow):
 
     async def async_step_exclude_list(self, user_input: dict | None = None) -> ConfigFlowResult:
         if user_input is not None:
-            return self._save({CONF_UPD_EXCLUDE: user_input.get(CONF_UPD_EXCLUDE, [])})
+            return self._save({CONF_EXCLUDE: user_input.get(CONF_EXCLUDE, [])})
         return self.async_show_form(
             step_id="exclude_list",
             data_schema=vol.Schema(
                 {
-                    vol.Optional(CONF_UPD_EXCLUDE, default=self._opts.get(CONF_UPD_EXCLUDE) or []):
-                    FIELD_SELECTORS[CONF_UPD_EXCLUDE]
+                    vol.Optional(CONF_EXCLUDE, default=self._opts.get(CONF_EXCLUDE) or []):
+                    EXCLUDE_SELECTOR
+                }
+            ),
+        )
+
+    async def async_step_email(self, user_input: dict | None = None) -> ConfigFlowResult:
+        if user_input is not None:
+            data = {k: user_input.get(k, "") for k in (
+                CONF_EMAIL_TO, CONF_SMTP_HOST, CONF_SMTP_USER, CONF_SMTP_PASSWORD, CONF_EMAIL_FROM, CONF_LOCATION_NAME)}
+            data[CONF_SMTP_PORT] = int(user_input.get(CONF_SMTP_PORT) or 587)
+            data[CONF_SMTP_SECURITY] = user_input.get(CONF_SMTP_SECURITY) or SMTP_STARTTLS
+            if not data[CONF_SMTP_PASSWORD]:
+                data[CONF_SMTP_PASSWORD] = self._opts.get(CONF_SMTP_PASSWORD, "")  # blank = keep
+            return self._save(data)
+        o = self._opts
+
+        def sv(key):
+            return {"suggested_value": o.get(key) or None}
+
+        schema = vol.Schema(
+            {
+                vol.Optional(CONF_EMAIL_TO, description=sv(CONF_EMAIL_TO)): selector.TextSelector(),
+                vol.Optional(CONF_SMTP_HOST, description=sv(CONF_SMTP_HOST)): selector.TextSelector(),
+                vol.Optional(CONF_SMTP_PORT, default=o.get(CONF_SMTP_PORT) or 587): _num(1, 65535),
+                vol.Optional(CONF_SMTP_SECURITY, default=o.get(CONF_SMTP_SECURITY) or SMTP_STARTTLS): selector.SelectSelector(
+                    selector.SelectSelectorConfig(options=[SMTP_STARTTLS, SMTP_SSL, SMTP_NONE], translation_key="smtp_security")
+                ),
+                vol.Optional(CONF_SMTP_USER, description=sv(CONF_SMTP_USER)): selector.TextSelector(),
+                vol.Optional(CONF_SMTP_PASSWORD): selector.TextSelector(
+                    selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
+                ),
+                vol.Optional(CONF_EMAIL_FROM, description=sv(CONF_EMAIL_FROM)): selector.TextSelector(),
+                vol.Optional(CONF_LOCATION_NAME, description=sv(CONF_LOCATION_NAME)): selector.TextSelector(),
+            }
+        )
+        return self.async_show_form(step_id="email", data_schema=schema)
+
+    async def async_step_notify_service(self, user_input: dict | None = None) -> ConfigFlowResult:
+        if user_input is not None:
+            return self._save({CONF_NOTIFY_SERVICE: user_input.get(CONF_NOTIFY_SERVICE) or ""})
+        mgr = getattr(self.config_entry, "runtime_data", None)
+        targets = mgr.notifier.notify_targets() if mgr else []
+        current = self._opts.get(CONF_NOTIFY_SERVICE) or None
+        return self.async_show_form(
+            step_id="notify_service",
+            data_schema=vol.Schema(
+                {
+                    vol.Optional(CONF_NOTIFY_SERVICE, description={"suggested_value": current}): selector.SelectSelector(
+                        selector.SelectSelectorConfig(options=targets, custom_value=True, mode=selector.SelectSelectorMode.DROPDOWN)
+                    )
                 }
             ),
         )
@@ -215,7 +245,8 @@ class HamOptionsFlow(OptionsFlow):
             step_id="modules",
             data_schema=vol.Schema(
                 {
-                    vol.Required(CONF_MOD_UPDATES, default=o[CONF_MOD_UPDATES]): BOOL,
+                    vol.Required(CONF_MOD_OS, default=o[CONF_MOD_OS]): BOOL,
+                    vol.Required(CONF_MOD_OTHER, default=o[CONF_MOD_OTHER]): BOOL,
                     vol.Required(CONF_MOD_REBOOT, default=o[CONF_MOD_REBOOT]): BOOL,
                     vol.Required(CONF_MOD_WATCHDOGS, default=o[CONF_MOD_WATCHDOGS]): BOOL,
                 }

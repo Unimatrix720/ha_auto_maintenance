@@ -5,11 +5,16 @@ from __future__ import annotations
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import config_validation as cv, entity_registry as er
+from homeassistant.helpers import (
+    config_validation as cv,
+    device_registry as dr,
+    entity_registry as er,
+)
 from homeassistant.helpers.typing import ConfigType
 
 from .const import DOMAIN
 from .manager import Manager
+from .migrate import migrate_options, needs_migration
 from .services import async_register_services
 
 PLATFORMS = [
@@ -35,24 +40,44 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: HamConfigEntry) -> bool:
     """Set up from a config entry."""
-    _remove_retired_entities(hass, entry)
+    _migrate_options(hass, entry)
     manager = Manager(hass, entry)
     await manager.async_setup()
     entry.runtime_data = manager
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    _remove_stale(hass, entry, manager)
+    manager.platforms_ready = True
     entry.async_on_unload(entry.add_update_listener(_async_entry_updated))
     return True
 
 
-# settings removed in later versions (their entities are cleaned up)
-RETIRED_SUFFIXES = ("_cfg_upd_wait_inprogress", "_escalate_hours", "_cfg_ups_entity")
-
-
-def _remove_retired_entities(hass: HomeAssistant, entry: ConfigEntry) -> None:
+def _migrate_options(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """0.1.x -> 0.2: move settings to the OS / Other Updates keys."""
+    if not needs_migration(entry.options):
+        return
     reg = er.async_get(hass)
-    for ent in er.async_entries_for_config_entry(reg, entry.entry_id):
-        if ent.unique_id.endswith(RETIRED_SUFFIXES):
-            reg.async_remove(ent.entity_id)
+    domains = sorted(
+        {
+            e.platform
+            for e in reg.entities.values()
+            if e.domain == "update"
+            and e.platform not in ("hassio", "hacs", "marketplace", DOMAIN)
+        }
+    )
+    hass.config_entries.async_update_entry(entry, options=migrate_options(dict(entry.options), domains))
+
+
+def _remove_stale(hass: HomeAssistant, entry: ConfigEntry, manager: Manager) -> None:
+    """Remove entities / devices this version no longer creates (settings
+    that moved, the old Updates device, integrations' old entities)."""
+    ereg = er.async_get(hass)
+    for ent in er.async_entries_for_config_entry(ereg, entry.entry_id):
+        if ent.unique_id not in manager.created_unique_ids:
+            ereg.async_remove(ent.entity_id)
+    dreg = dr.async_get(hass)
+    for dev in dr.async_entries_for_config_entry(dreg, entry.entry_id):
+        if not er.async_entries_for_device(ereg, dev.id, include_disabled_entities=True):
+            dreg.async_update_device(dev.id, remove_config_entry_id=entry.entry_id)
 
 
 async def _async_entry_updated(hass: HomeAssistant, entry: HamConfigEntry) -> None:

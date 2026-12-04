@@ -48,15 +48,24 @@ def _manager(hass: HomeAssistant):
 def async_register_services(hass: HomeAssistant) -> None:
     """Register the integration's actions."""
 
+    def _targets(mgr, include: str) -> list:
+        kinds = {"system": ["os"], "apps": ["other"]}.get(include, ["os", "other"])
+        return [mgr.updaters[k] for k in kinds if mgr.module_on(k)]
+
     async def run_updates(call: ServiceCall) -> None:
         mgr = _manager(hass)
-        if not mgr.updates_module:
+        targets = _targets(mgr, call.data["include"])
+        if not targets:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="module_off")
-        if not mgr.updater.start(kind="manual", include=call.data["include"]):
+        # "all": OS starts first; Other waits for it automatically
+        started = [upd.start(kind="manual") for upd in targets]
+        if not any(started):
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="already_running")
 
     async def stop_updates(call: ServiceCall) -> None:
-        _manager(hass).updater.request_stop()
+        mgr = _manager(hass)
+        for upd in mgr.updaters.values():
+            upd.request_stop()
 
     async def reboot(call: ServiceCall) -> None:
         mgr = _manager(hass)

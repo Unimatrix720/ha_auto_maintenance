@@ -1,8 +1,15 @@
-"""Auto Update engine.
+"""Update engine: OS Updates and Other Updates.
 
-One run per month. Progress is saved to storage before every step that can
-restart Home Assistant (Core / OS installs, the final reboot), so the run
-continues by itself after Home Assistant comes back.
+Each device has its own schedule and its own run. A run's progress is saved
+before anything that can restart Home Assistant, so it continues by itself
+after Home Assistant comes back.
+
+OS Updates:     Core (backup first) -> OS, one at a time.
+Other Updates:  phase 1 – add-ons and HACS, one at a time with nothing else
+                running, then a host reboot if needed;
+                phase 2 – lanes: one per Zigbee2MQTT bridge / ZHA coordinator /
+                Z-Wave JS controller plus one for everything else. Each lane
+                installs one item at a time; lanes run in parallel.
 """
 
 from __future__ import annotations
@@ -15,48 +22,59 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.components.update import UpdateEntityFeature
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import entity_registry as er, issue_registry as ir
+from homeassistant.helpers import (
+    device_registry as dr,
+    entity_registry as er,
+    issue_registry as ir,
+)
 from homeassistant.helpers.event import async_track_time_change
 from homeassistant.util import dt as dt_util
 
 from . import supervisor
 from .const import (
-    APP_GROUPS,
+    CONF_EXCLUDE,
     CONF_HEALTH_CHECK,
     CONF_HEALTH_WAIT,
-    CONF_UPD_ADDON_BACKUP,
-    CONF_UPD_ADDONS,
-    CONF_UPD_AGE_FIRMWARE,
-    CONF_UPD_AGE_APPS,
-    CONF_UPD_AGE_SYSTEM,
-    CONF_UPD_CORE,
-    CONF_UPD_CORE_BACKUP,
-    CONF_UPD_DAY,
-    CONF_UPD_EXCLUDE,
-    CONF_UPD_FIRMWARE,
-    CONF_UPD_HACS,
-    CONF_UPD_MAX_RESUMES,
-    CONF_UPD_OS,
-    CONF_UPD_PAUSE,
-    CONF_UPD_REBOOT,
-    CONF_UPD_RETRY_NIGHTS,
-    CONF_UPD_START,
-    CONF_UPD_STOP,
-    CONF_UPD_TIMEOUT,
+    CONF_MAX_RESUMES,
+    CONF_OS_AGE,
+    CONF_OS_CORE,
+    CONF_OS_CORE_BACKUP,
+    CONF_OS_OS,
+    CONF_OTHER_ADDON_AGE,
+    CONF_OTHER_ADDON_BACKUP,
+    CONF_OTHER_ADDONS,
+    CONF_OTHER_ANYTIME_DAYS,
+    CONF_OTHER_HACS,
+    CONF_OTHER_HACS_AGE,
+    CONF_OTHER_INT_AGE,
+    CONF_OTHER_INT_MODE,
+    CONF_OTHER_PAUSE,
+    CONF_OTHER_REBOOT,
+    CONF_OTHER_TIMEOUT,
     DOMAIN,
     DONE_RESULTS,
     FAIL_STREAK_LIMIT,
-    HISTORY_LENGTH,
-    ISSUE_HEALTH_FAILED,
     GROUP_ADDON,
     GROUP_CORE,
-    GROUP_FIRMWARE,
     GROUP_HACS,
+    GROUP_INTEGRATION,
     GROUP_ORDER,
     GROUP_OS,
+    HISTORY_LENGTH,
     ISSUE_CORE_FAILED,
+    ISSUE_HEALTH_FAILED,
     ISSUE_ITEM_FAILING,
     ITEM_ATTEMPTS,
+    K_CATCHUP,
+    K_DAY,
+    K_RETRY,
+    K_START,
+    K_STOP,
+    MODE_ANYTIME,
+    MODE_NIGHT,
+    MODE_OFF,
+    NETWORK_PLATFORMS,
+    PHASE1_GROUPS,
     R_EXCLUDED,
     R_FAILED,
     R_INSTALLED,
@@ -66,6 +84,8 @@ from .const import (
     R_TOO_NEW,
     R_UP_TO_DATE,
     SYSTEM_GROUPS,
+    UPD_OS,
+    UPD_OTHER,
 )
 
 if TYPE_CHECKING:
@@ -73,12 +93,9 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-PROGRESS_KEY = "updates"
-TITLE = "HA Auto Maintenance – Updates"
-
 # Run states
 S_RUNNING = "running"
-S_REBOOTING = "rebooting"
+S_REBOOTING = "rebooting"  # 0.1.x only
 S_DONE = "done"
 S_UNFINISHED = "unfinished"
 S_STOPPED = "stopped"
@@ -88,16 +105,23 @@ GROUP_LABEL = {
     GROUP_OS: "Operating System",
     GROUP_ADDON: "Add-ons",
     GROUP_HACS: "HACS",
-    GROUP_FIRMWARE: "Firmware & other",
+    GROUP_INTEGRATION: "Integrations",
 }
 
-# Polling interval while waiting on installs (seconds); patched in tests
+LANE_PHASE1 = "phase1"
+LANE_SYSTEM = "system"
+LANE_OTHER = "other"
+
+# Polling / refresh timing (seconds); patched in tests
 POLL = 15
+REFRESH_WAIT = 300
+REFRESH_POLL = 30
 
 # HACS update entities come from "hacs" or, on newer installs, "marketplace"
 HACS_PLATFORMS = ("hacs", "marketplace")
 
 
+# ---------------------------------------------------------------- helpers
 def parse_time(value: str | time) -> time:
     """Parse HH:MM[:SS]."""
     if isinstance(value, time):
@@ -108,28 +132,39 @@ def parse_time(value: str | time) -> time:
     return time(parts[0], parts[1], parts[2])
 
 
-def window(day: date, options: dict) -> tuple[datetime, datetime]:
-    """Return (start, stop-by) for a run that starts on `day`."""
+def window(day: date, start: str, stop: str) -> tuple[datetime, datetime]:
+    """Return (start, stop-by) for a night that starts on `day`."""
     tz = dt_util.get_default_time_zone()
-    start = datetime.combine(day, parse_time(options[CONF_UPD_START]), tz)
-    stop = datetime.combine(day, parse_time(options[CONF_UPD_STOP]), tz)
-    if stop <= start:
-        stop += timedelta(days=1)
-    return start, stop
+    begin = datetime.combine(day, parse_time(start), tz)
+    end = datetime.combine(day, parse_time(stop), tz)
+    if end <= begin:
+        end += timedelta(days=1)
+    return begin, end
+
+
+def kind_window(options: dict, kind: str, day: date) -> tuple[datetime, datetime]:
+    return window(day, options[f"{kind}_{K_START}"], options[f"{kind}_{K_STOP}"])
 
 
 def reboot_near_updates(options: dict) -> bool:
-    """Is the maintenance reboot within 24 h of the update window?"""
-    if not (options.get("mod_updates", True) and options.get("mod_reboot", True)):
+    """Is the maintenance reboot within 24 h of either update window?"""
+    if not options.get("mod_reboot", True):
         return False
     base = date(2001, 1, 1)
-    upd_start = datetime.combine(base.replace(day=int(options[CONF_UPD_DAY])), parse_time(options[CONF_UPD_START]))
-    upd_stop = datetime.combine(base.replace(day=int(options[CONF_UPD_DAY])), parse_time(options[CONF_UPD_STOP]))
-    if upd_stop <= upd_start:
-        upd_stop += timedelta(days=1)
-    upd_stop += timedelta(days=int(options.get(CONF_UPD_RETRY_NIGHTS, 0)))
     rb = datetime.combine(base.replace(day=int(options["rb_day"])), parse_time(options["rb_time"]))
-    return upd_start - timedelta(hours=24) <= rb <= upd_stop + timedelta(hours=24)
+    for kind in (UPD_OS, UPD_OTHER):
+        if not options.get(f"mod_{kind}", True):
+            continue
+        start = datetime.combine(base.replace(day=int(options[f"{kind}_{K_DAY}"])), parse_time(options[f"{kind}_{K_START}"]))
+        stop = datetime.combine(base.replace(day=int(options[f"{kind}_{K_DAY}"])), parse_time(options[f"{kind}_{K_STOP}"]))
+        if stop <= start:
+            stop += timedelta(days=1)
+        stop += timedelta(days=int(options.get(f"{kind}_{K_RETRY}", 0)))
+        if kind == UPD_OTHER and options.get(CONF_OTHER_INT_MODE) and MODE_ANYTIME in options[CONF_OTHER_INT_MODE].values():
+            stop = max(stop, start + timedelta(days=int(options.get(CONF_OTHER_ANYTIME_DAYS, 5))))
+        if start - timedelta(hours=24) <= rb <= stop + timedelta(hours=24):
+            return True
+    return False
 
 
 def month_key(when: datetime) -> str:
@@ -142,666 +177,860 @@ def is_truthy_progress(value: Any) -> bool:
     return value not in (None, False, 0)
 
 
-class Updater:
-    """Runs the monthly update."""
+def lane_of(hass: HomeAssistant, entity_id: str) -> tuple[str, str]:
+    """Return (lane key, lane name) for an entity's network.
 
-    def __init__(self, hass: HomeAssistant, manager: Manager) -> None:
+    Zigbee2MQTT: the bridge device every Z2M device hangs off (all Z2M
+    instances share the one MQTT integration). ZHA / Z-Wave JS: the integration
+    entry (one per coordinator / controller). Everything else: one shared lane.
+    """
+    ent = er.async_get(hass).async_get(entity_id)
+    if ent is None or ent.platform not in NETWORK_PLATFORMS:
+        return LANE_OTHER, "Other devices"
+    if ent.platform == "mqtt":
+        devreg = dr.async_get(hass)
+        dev = devreg.async_get(ent.device_id) if ent.device_id else None
+        seen = set()
+        while dev and dev.via_device_id and dev.via_device_id not in seen:
+            seen.add(dev.id)
+            parent = devreg.async_get(dev.via_device_id)
+            if parent is None:
+                break
+            dev = parent
+        if dev is None:
+            return "mqtt", "MQTT"
+        return f"mqtt:{dev.id}", dev.name_by_user or dev.name or "Zigbee2MQTT"
+    entry = hass.config_entries.async_get_entry(ent.config_entry_id) if ent.config_entry_id else None
+    title = entry.title if entry else ent.platform
+    label = {"zha": "ZHA", "zwave_js": "Z-Wave"}.get(ent.platform, ent.platform)
+    return f"{ent.platform}:{ent.config_entry_id}", f"{label} {title}".strip()
+
+
+class _Halt(Exception):
+    """Stop all lanes (health failure / stop request / UPS / busy)."""
+
+
+class _Rebooting(Exception):
+    """The host is rebooting mid-run; the run resumes after startup."""
+
+
+def _halt(run: dict, reason: str, state: str) -> _Halt:
+    run["halt"] = reason
+    run["halt_state"] = state
+    return _Halt()
+
+
+# =================================================================== updater
+class Updater:
+    """One update device's run."""
+
+    def __init__(self, hass: HomeAssistant, manager: Manager, kind: str) -> None:
         self.hass = hass
         self.mgr = manager
+        self.kind = kind
+        self.title = f"HA Auto Maintenance – {'OS Updates' if kind == UPD_OS else 'Other Updates'}"
         self.status = "Idle"
-        self.current: str | None = None
-        self.installing = False
+        self.lanes: dict[str, str] = {}  # lane name -> what it's doing
+        self.installing_groups: set[str] = set()
         self._task: asyncio.Task | None = None
         self._stop_requested = False
         self._unsubs: list = []
         self._last_unhealthy: list[str] = []
+        self._exclusive = asyncio.Event()  # set = lanes may start items
+        self._exclusive.set()
+        self._busy_lanes: set[str] = set()
+        self._health_lock = asyncio.Lock()
 
-    # ------------------------------------------------------------ helpers
+    # ---------------------------------------------------------- basics
     @property
     def options(self) -> dict:
         return self.mgr.options
 
+    def opt(self, key: str):
+        return self.options[f"{self.kind}_{key}"]
+
     @property
     def run(self) -> dict | None:
-        return self.mgr.store.data.get("run")
+        return self.mgr.store.data.get(f"run_{self.kind}")
+
+    @run.setter
+    def run(self, value: dict) -> None:
+        self.mgr.store.data[f"run_{self.kind}"] = value
+
+    @property
+    def history(self) -> list:
+        return self.mgr.store.data.setdefault(f"history_{self.kind}", [])
 
     @property
     def active(self) -> bool:
         return self._task is not None and not self._task.done()
 
+    @property
+    def enabled(self) -> bool:
+        return self.mgr.module_on(self.kind) and self.mgr.switch_on(f"auto_{self.kind}")
+
+    @property
+    def timeout_min(self) -> int:
+        return int(self.options[CONF_OTHER_TIMEOUT])
+
+    @property
+    def current(self) -> str | None:
+        return "; ".join(f"{k}: {v}" for k, v in self.lanes.items()) or None
+
     @callback
     def async_start(self) -> None:
-        """Start the daily schedule check."""
-        t = parse_time(self.options[CONF_UPD_START])
+        t = parse_time(self.opt(K_START))
         self._unsubs.append(
-            async_track_time_change(
-                self.hass, self._on_time, hour=t.hour, minute=t.minute, second=t.second
-            )
+            async_track_time_change(self.hass, self._on_time, hour=t.hour, minute=t.minute, second=t.second)
         )
 
     @callback
     def reschedule(self) -> None:
-        """Settings changed: move the daily check (a running run continues)."""
         for unsub in self._unsubs:
             unsub()
         self._unsubs.clear()
         self.async_start()
 
     async def async_stop(self) -> None:
-        """Stop listeners and any run (state is kept for resume)."""
         for unsub in self._unsubs:
             unsub()
         self._unsubs.clear()
         if self.active:
             self._task.cancel()
 
-    def _set_status(self, status: str, current: str | None = None) -> None:
+    def _set_status(self, status: str) -> None:
         self.status = status
-        self.current = current
         self.mgr.async_notify_entities()
 
-    # --------------------------------------------------- classification
-    def classify(self, entity_id: str) -> str | None:
-        """Return the update group for an update entity, None to ignore."""
+    # -------------------------------------------------- classification
+    def classify(self, entity_id: str) -> tuple[str, str] | None:
+        """Return (group, integration domain) for an update entity of this
+        device, or None if this device doesn't handle it."""
         reg = er.async_get(self.hass).async_get(entity_id)
         platform = reg.platform if reg else None
         uid = (reg.unique_id if reg else "") or ""
-        if self.mgr.is_own_update_entity(entity_id):
-            return None  # updated by the self-update automation
+        if self.mgr.is_own_update_entity(entity_id) or platform == DOMAIN:
+            return None
+        group: str | None
         if platform == "hassio":
             if uid == "home_assistant_core_version_latest":
-                return GROUP_CORE
-            if uid == "home_assistant_os_version_latest":
-                return GROUP_OS
-            if uid.startswith(("home_assistant_supervisor", "home_assistant_host")):
+                group = GROUP_CORE
+            elif uid == "home_assistant_os_version_latest":
+                group = GROUP_OS
+            elif uid.startswith(("home_assistant_supervisor", "home_assistant_host")):
                 return None
-            return GROUP_ADDON
-        if platform is None:
-            if entity_id == "update.home_assistant_core_update":
-                return GROUP_CORE
-            if entity_id == "update.home_assistant_operating_system_update":
-                return GROUP_OS
-            if entity_id == "update.home_assistant_supervisor_update":
-                return None
-        if platform in HACS_PLATFORMS:
-            return GROUP_HACS
-        if platform == DOMAIN:
-            return None
-        return GROUP_FIRMWARE
-
-    def enabled_groups(self, include: str = "all") -> set[str]:
-        """Groups turned on in options, filtered by include."""
-        o = self.options
-        groups = set()
-        if o[CONF_UPD_CORE]:
-            groups.add(GROUP_CORE)
-        if o[CONF_UPD_OS]:
-            groups.add(GROUP_OS)
-        if o[CONF_UPD_ADDONS]:
-            groups.add(GROUP_ADDON)
-        if o[CONF_UPD_HACS]:
-            groups.add(GROUP_HACS)
-        if o[CONF_UPD_FIRMWARE]:
-            groups.add(GROUP_FIRMWARE)
-        if include == "system":
-            groups &= SYSTEM_GROUPS
-        elif include == "apps":
-            groups &= APP_GROUPS
-        return groups
-
-    def pending(self, include: str = "all") -> list[tuple[str, str]]:
-        """Pending updates as [(entity_id, group)] in run order."""
-        groups = self.enabled_groups(include)
-        items: list[tuple[str, str, str]] = []
-        for state in self.hass.states.async_all("update"):
-            if state.state != STATE_ON:
-                continue
-            group = self.classify(state.entity_id)
-            if group is None or group not in groups:
-                continue
-            name = str(state.attributes.get("friendly_name") or state.entity_id)
-            items.append((state.entity_id, group, name.lower()))
-        items.sort(key=lambda i: (GROUP_ORDER.index(i[1]), i[2]))
-        return [(eid, group) for eid, group, _ in items]
-
-    def preview(self) -> list[dict]:
-        """What the next run would do with each pending update."""
-        exclude = set(self.options.get(CONF_UPD_EXCLUDE) or [])
-        groups = self.enabled_groups()
-        out = []
-        for state in self.hass.states.async_all("update"):
-            if state.state != STATE_ON:
-                continue
-            group = self.classify(state.entity_id)
-            if group is None:
-                continue
-            latest = state.attributes.get("latest_version")
-            item = {
-                "entity_id": state.entity_id,
-                "name": str(state.attributes.get("friendly_name") or state.entity_id),
-                "group": GROUP_LABEL[group],
-                "version": f"{state.attributes.get('installed_version')} → {latest}",
-            }
-            features = int(state.attributes.get("supported_features", 0))
-            age = self.min_age(group)
-            if state.entity_id in exclude:
-                item["plan"] = "excluded"
-            elif group not in groups:
-                item["plan"] = f"skipped ({GROUP_LABEL[group]} updates are off)"
-            elif not features & UpdateEntityFeature.INSTALL:
-                item["plan"] = "can't be installed automatically"
-            elif age and latest and self.age_days(state.entity_id, latest) < age:
-                left = age - self.age_days(state.entity_id, latest)
-                item["plan"] = f"waiting – too new ({max(1, round(left))} more day(s))"
             else:
-                item["plan"] = "will install"
-            item["_order"] = (GROUP_ORDER.index(group), item["name"].lower())
-            out.append(item)
-        out.sort(key=lambda i: i.pop("_order"))
-        return out
+                group = GROUP_ADDON
+        elif platform is None and entity_id == "update.home_assistant_core_update":
+            group = GROUP_CORE
+        elif platform is None and entity_id == "update.home_assistant_operating_system_update":
+            group = GROUP_OS
+        elif platform is None and entity_id == "update.home_assistant_supervisor_update":
+            return None
+        elif platform in HACS_PLATFORMS:
+            group = GROUP_HACS
+        else:
+            group = GROUP_INTEGRATION
+        if (group in SYSTEM_GROUPS) != (self.kind == UPD_OS):
+            return None
+        return group, (platform or "unknown")
 
-    def others_in_progress(self) -> list[str]:
-        """Update entities reporting an install in progress."""
-        return [
-            s.entity_id
-            for s in self.hass.states.async_all("update")
-            if is_truthy_progress(s.attributes.get("in_progress"))
-        ]
+    def group_enabled(self, group: str, domain: str) -> bool:
+        o = self.options
+        if group == GROUP_CORE:
+            return bool(o[CONF_OS_CORE])
+        if group == GROUP_OS:
+            return bool(o[CONF_OS_OS])
+        if group == GROUP_ADDON:
+            return bool(o[CONF_OTHER_ADDONS])
+        if group == GROUP_HACS:
+            return bool(o[CONF_OTHER_HACS])
+        return self.int_mode(domain) != MODE_OFF
+
+    def int_mode(self, domain: str) -> str:
+        return (self.options.get(CONF_OTHER_INT_MODE) or {}).get(domain, MODE_NIGHT)
+
+    def item_mode(self, group: str, domain: str) -> str:
+        """Night window or any time (system / phase 1 are always night)."""
+        if group == GROUP_INTEGRATION:
+            return self.int_mode(domain)
+        return MODE_NIGHT
+
+    def min_age(self, group: str, domain: str) -> int:
+        o = self.options
+        if group in SYSTEM_GROUPS:
+            return int(o[CONF_OS_AGE])
+        if group == GROUP_ADDON:
+            return int(o[CONF_OTHER_ADDON_AGE])
+        if group == GROUP_HACS:
+            return int(o[CONF_OTHER_HACS_AGE])
+        return int((o.get(CONF_OTHER_INT_AGE) or {}).get(domain, 0))
+
+    def lane_for(self, eid: str, group: str) -> tuple[str, str]:
+        if self.kind == UPD_OS:
+            return LANE_SYSTEM, "System"
+        if group in PHASE1_GROUPS:
+            return LANE_PHASE1, "Add-ons and HACS"
+        return lane_of(self.hass, eid)
+
+    # ------------------------------------------------- age and catch-up
+    @staticmethod
+    def _age_key(eid: str, group: str, domain: str, version: str) -> str:
+        if group == GROUP_INTEGRATION:
+            return f"i:{domain}:{version}"
+        return f"e:{eid}:{version}"
 
     def record_seen(self) -> None:
-        """Remember when each new version was first seen (release age)."""
-        seen = self.mgr.store.data.setdefault("seen", {})
+        """Remember when each version was first seen, and since when each
+        item has had any update waiting (catch-up)."""
+        data = self.mgr.store.data
+        seen = data.setdefault("seen_v", {})
+        waiting = data.setdefault("waiting_since", {})
         now = dt_util.utcnow().isoformat()
         changed = False
+        pending_now = set()
         for state in self.hass.states.async_all("update"):
-            latest = state.attributes.get("latest_version")
-            if state.state != STATE_ON or not latest:
+            cls = self.classify(state.entity_id)
+            if cls is None:
                 continue
-            rec = seen.get(state.entity_id)
-            if not rec or rec.get("version") != latest:
-                seen[state.entity_id] = {"version": latest, "first": now}
+            if state.state != STATE_ON:
+                if state.state == STATE_OFF and waiting.pop(state.entity_id, None):
+                    changed = True
+                continue
+            pending_now.add(state.entity_id)
+            latest = state.attributes.get("latest_version")
+            if latest:
+                key = self._age_key(state.entity_id, cls[0], cls[1], str(latest))
+                if key not in seen:
+                    seen[key] = now
+                    changed = True
+            if state.entity_id not in waiting:
+                waiting[state.entity_id] = now
                 changed = True
         if changed:
             self.mgr.store.save()
 
-    def age_days(self, entity_id: str, version: str) -> float:
-        rec = self.mgr.store.data.get("seen", {}).get(entity_id)
-        if not rec or rec.get("version") != version:
+    def _days_since(self, iso: str | None) -> float:
+        when = dt_util.parse_datetime(iso) if iso else None
+        if when is None:
             return 0.0
-        first = dt_util.parse_datetime(rec["first"])
-        if first is None:
-            return 0.0
-        return (dt_util.utcnow() - first).total_seconds() / 86400
+        return (dt_util.utcnow() - when).total_seconds() / 86400
 
-    # ---------------------------------------------------------- schedule
+    def age_days(self, eid: str, group: str, domain: str, version: str) -> float:
+        return self._days_since(self.mgr.store.data.get("seen_v", {}).get(self._age_key(eid, group, domain, str(version))))
+
+    def waiting_days(self, eid: str) -> float:
+        return self._days_since(self.mgr.store.data.get("waiting_since", {}).get(eid))
+
+    def age_check(self, eid: str, group: str, domain: str, version: str | None) -> tuple[bool, bool, float]:
+        """Return (ok, by_catchup, days_left)."""
+        min_age = self.min_age(group, domain)
+        if not min_age or not version:
+            return True, False, 0
+        age = self.age_days(eid, group, domain, version)
+        if age >= min_age:
+            return True, False, 0
+        mult = int(self.opt(K_CATCHUP) or 0)
+        if mult and self.waiting_days(eid) >= mult * min_age:
+            return True, True, 0
+        left = min_age - age
+        if mult:
+            left = min(left, mult * min_age - self.waiting_days(eid))
+        return False, False, max(left, 0)
+
+    # --------------------------------------------------------- listing
+    def _items(self) -> list[dict]:
+        """All pending update entities this device handles."""
+        out = []
+        for state in self.hass.states.async_all("update"):
+            if state.state != STATE_ON:
+                continue
+            cls = self.classify(state.entity_id)
+            if cls is None:
+                continue
+            group, domain = cls
+            name = str(state.attributes.get("friendly_name") or state.entity_id)
+            lane, lane_name = self.lane_for(state.entity_id, group)
+            out.append(
+                {
+                    "entity_id": state.entity_id,
+                    "name": name,
+                    "group": group,
+                    "domain": domain,
+                    "lane": lane,
+                    "lane_name": lane_name,
+                    "from": state.attributes.get("installed_version"),
+                    "to": state.attributes.get("latest_version"),
+                    "features": int(state.attributes.get("supported_features", 0)),
+                }
+            )
+        out.sort(key=lambda i: (GROUP_ORDER.index(i["group"]), i["name"].lower()))
+        return out
+
+    def integration_domains(self) -> set[str]:
+        """Integrations with update entities handled by Other Updates."""
+        out = set()
+        if self.kind != UPD_OTHER:
+            return out
+        for state in self.hass.states.async_all("update"):
+            cls = self.classify(state.entity_id)
+            if cls and cls[0] == GROUP_INTEGRATION:
+                out.add(cls[1])
+        return out
+
+    def preview(self) -> list[dict]:
+        """What the next run would do with each pending update."""
+        exclude = set(self.options.get(CONF_EXCLUDE) or [])
+        out = []
+        for it in self._items():
+            entry = {
+                "name": it["name"],
+                "type": self.mgr.integration_name(it["domain"]) if it["group"] == GROUP_INTEGRATION else GROUP_LABEL[it["group"]],
+                "version": f"{it['from']} → {it['to']}",
+            }
+            if self.kind == UPD_OTHER and it["group"] == GROUP_INTEGRATION:
+                entry["lane"] = it["lane_name"]
+            ok, catchup, left = self.age_check(it["entity_id"], it["group"], it["domain"], it["to"])
+            if it["entity_id"] in exclude:
+                entry["plan"] = "excluded"
+            elif not self.group_enabled(it["group"], it["domain"]):
+                entry["plan"] = f"skipped ({entry['type']} updates are off)"
+            elif not it["features"] & UpdateEntityFeature.INSTALL:
+                entry["plan"] = "can't be installed automatically"
+            elif not ok:
+                when = dt_util.as_local(dt_util.utcnow() + timedelta(days=left))
+                entry["plan"] = f"waiting – too new (installs from {when:%b %-d})"
+            elif catchup:
+                entry["plan"] = "will install (catch-up)"
+            else:
+                mode = self.item_mode(it["group"], it["domain"])
+                entry["plan"] = "will install" + (" (any time)" if mode == MODE_ANYTIME else "")
+            out.append(entry)
+        return out
+
+    def in_progress(self, lane: str | None = None) -> list[str]:
+        """Update entities installing right now (optionally one lane)."""
+        out = []
+        for s in self.hass.states.async_all("update"):
+            if not is_truthy_progress(s.attributes.get("in_progress")):
+                continue
+            if lane is not None:
+                cls = self.classify(s.entity_id)
+                if cls is None or self.lane_for(s.entity_id, cls[0])[0] != lane:
+                    continue
+            out.append(s.entity_id)
+        return out
+
+    # --------------------------------------------------------- schedule
+    def _nights(self, first_day: date) -> list[tuple[datetime, datetime]]:
+        out = []
+        for n in range(0, int(self.opt(K_RETRY)) + 1):
+            out.append(kind_window(self.options, self.kind, first_day + timedelta(days=n)))
+        return out
+
     def next_run(self, now: datetime | None = None) -> datetime | None:
-        """Next scheduled start."""
         now = dt_util.as_local(now or dt_util.now())
-        day = self.options[CONF_UPD_DAY]
+        day = int(self.opt(K_DAY))
         run = self.run
-        candidates = []
         for months_ahead in range(0, 3):
             y, m = now.year, now.month + months_ahead
             while m > 12:
                 m -= 12
                 y += 1
-            days = [day]
-            if (
-                months_ahead == 0
-                and run
-                and run.get("kind") == "scheduled"
-                and run.get("month") == f"{y:04d}-{m:02d}"
-                and run.get("state") == S_UNFINISHED
-            ):
-                days += [day + n for n in range(1, self.options[CONF_UPD_RETRY_NIGHTS] + 1)]
-            for d in days:
-                try:
-                    start, _ = window(date(y, m, d), self.options)
-                except ValueError:
-                    continue
-                if start > now and not self._already_done(start):
-                    candidates.append(start)
-            if candidates:
-                return min(candidates)
+            try:
+                first = date(y, m, day)
+            except ValueError:
+                continue
+            this_month = run and run.get("kind") == "scheduled" and run.get("month") == f"{y:04d}-{m:02d}"
+            if this_month and (run.get("state") != S_UNFINISHED or self.active):
+                continue  # this month's run is done / running
+            nights = [kind_window(self.options, self.kind, first)]
+            if this_month:  # unfinished: retry nights still count
+                nights = self._nights(first)[1:]
+            for start, _ in nights:
+                if start > now:
+                    return start
         return None
 
-    def _already_done(self, start: datetime) -> bool:
-        run = self.run
-        return bool(
-            run
-            and run.get("kind") == "scheduled"
-            and run.get("month") == month_key(start)
-            and run.get("state") in (S_DONE, S_STOPPED, S_RUNNING, S_REBOOTING)
-        )
-
     def should_start(self, now: datetime) -> bool:
-        """Is `now` a scheduled start?"""
-        if not self.mgr.updates_enabled:
+        if not self.enabled or self.active:
             return False
-        day = self.options[CONF_UPD_DAY]
+        day = int(self.opt(K_DAY))
         run = self.run
-        this_month = (
-            run
-            and run.get("kind") == "scheduled"
-            and run.get("month") == month_key(now)
-        )
+        this_month = run and run.get("kind") == "scheduled" and run.get("month") == month_key(now)
         if now.day == day:
             return not (this_month and run.get("state") != S_UNFINISHED)
-        retry = self.options[CONF_UPD_RETRY_NIGHTS]
-        if day < now.day <= day + retry:
+        if day < now.day <= day + int(self.opt(K_RETRY)):
             return bool(this_month and run.get("state") == S_UNFINISHED)
         return False
 
     @callback
     def _on_time(self, now: datetime) -> None:
-        now = dt_util.as_local(now)
-        if self.active or not self.should_start(now):
-            return
-        self.start(kind="scheduled")
+        if self.should_start(dt_util.as_local(now)):
+            self.start(kind="scheduled")
 
-    # ------------------------------------------------------------- start
-    def start(self, kind: str = "manual", include: str = "all") -> bool:
+    # ------------------------------------------------------------ start
+    def start(self, kind: str = "manual") -> bool:
         """Start a run. Returns False if one is already running."""
         if self.active:
             return False
         now = dt_util.now()
         run = self.run
         reuse = (
-            run
-            and run.get("kind") == kind == "scheduled"
+            kind == "scheduled"
+            and run
+            and run.get("kind") == "scheduled"
             and run.get("month") == month_key(now)
             and run.get("state") == S_UNFINISHED
         )
-        if not reuse:
-            deadline = None
-            if kind == "scheduled":
-                _, stop = window(now.date(), self.options)
-                deadline = stop.isoformat()
-            run = {
-                "kind": kind,
-                "include": include,
-                "month": month_key(now),
-                "started": dt_util.utcnow().isoformat(),
-                "deadline": deadline,
-                "state": S_RUNNING,
-                "results": {},
-                "current": None,
-                "resumes": 0,
-                "installed_any": False,
-                "installed_since_restart": False,
-            }
-        else:
-            _, stop = window(now.date(), self.options)
-            run["deadline"] = stop.isoformat()
+        if reuse:
             run["state"] = S_RUNNING
-            run["retry_night"] = True
             for res in run["results"].values():
                 if res.get("result") in (R_FAILED, R_TIMED_OUT):
                     res["attempts"] = 0
-        self.mgr.store.data["run"] = run
+        else:
+            nights = []
+            anytime_until = None
+            if kind == "scheduled":
+                first = now.date()
+                nights = [(a.isoformat(), b.isoformat()) for a, b in self._nights(first)]
+                anytime_until = (
+                    kind_window(self.options, self.kind, first)[0]
+                    + timedelta(days=int(self.options[CONF_OTHER_ANYTIME_DAYS]))
+                ).isoformat()
+            run = {
+                "kind": kind,
+                "month": month_key(now),
+                "started": dt_util.utcnow().isoformat(),
+                "nights": nights,
+                "anytime_until": anytime_until,
+                "state": S_RUNNING,
+                "results": {},
+                "current": {},
+                "resumes": 0,
+                "installed_since_restart": False,
+            }
+        self.run = run
         self.mgr.store.save()
         self._stop_requested = False
-        self.mgr.tracker.log(
-            "Update run started" + (" (retry night)" if reuse else f" ({kind})")
-        )
-        self._task = self.hass.async_create_background_task(
-            self._run(), f"{DOMAIN}_update_run"
-        )
+        self.mgr.tracker.log(f"{self.title}: run started" + (" (retry night)" if reuse else f" ({kind})"))
+        self._task = self.hass.async_create_background_task(self._run(), f"{DOMAIN}_{self.kind}_run")
         return True
 
     def request_stop(self) -> None:
-        """Finish the current item, then stop."""
         if self.active:
             self._stop_requested = True
-            self._set_status("Stopping after current item", self.current)
+            self._set_status("Stopping after the current item(s)")
 
     # ----------------------------------------------------------- resume
     async def async_on_started(self) -> None:
         """Called a while after Home Assistant has started."""
         run = self.run
-        if not run:
-            return
-        if run.get("state") == S_REBOOTING:
-            healthy = await self._health_gate(run, "after the final reboot", end=False)
-            reason = (
-                "Finished (after the final reboot)"
-                if healthy
-                else f"Finished – needs attention: {', '.join(self._last_unhealthy)} down after the final reboot"
-            )
-            run["state"] = S_DONE
-            run["finished"] = dt_util.utcnow().isoformat()
-            run["reason"] = reason
-            self._add_history(run, reason)
-            await self.mgr.store.flush()
-            self._finish_summary(run, reason)
-            return
-        if run.get("state") != S_RUNNING:
+        if not run or run.get("state") not in (S_RUNNING, S_REBOOTING) or self.active:
             return
         self._check_interrupted(run)
-        run["resumes"] = run.get("resumes", 0) + 1
+        if run.pop("planned_restart", False) or run.get("state") == S_REBOOTING:
+            run["state"] = S_RUNNING
+        else:
+            run["resumes"] = run.get("resumes", 0) + 1
         run["installed_since_restart"] = False
-        if run["resumes"] > self.options[CONF_UPD_MAX_RESUMES]:
+        if run["resumes"] > int(self.options[CONF_MAX_RESUMES]):
             await self._end(run, S_STOPPED, "Stopped: too many interruptions")
             return
-        deadline = dt_util.parse_datetime(run["deadline"]) if run.get("deadline") else None
-        if deadline and dt_util.utcnow() > deadline:
-            await self._end(run, S_UNFINISHED, "Stop-by time passed during a restart")
+        if self._all_windows_over(run):
+            await self._end(run, S_UNFINISHED, "Window passed during a restart")
             return
         self.mgr.store.save()
-        self.mgr.tracker.log(f"Update run resumed after restart ({run['resumes']})")
+        self.mgr.tracker.log(f"{self.title}: run resumed after restart")
         self._stop_requested = False
-        self._task = self.hass.async_create_background_task(
-            self._run(resumed=True), f"{DOMAIN}_update_run"
-        )
+        self._task = self.hass.async_create_background_task(self._run(resumed=True), f"{DOMAIN}_{self.kind}_run")
 
     def _check_interrupted(self, run: dict) -> None:
-        """Work out what happened to the item that was installing."""
-        eid = run.get("current")
-        run["current"] = None
-        if not eid:
-            return
-        res = run["results"].get(eid, {})
-        state = self.hass.states.get(eid)
-        target = res.get("to")
-        installed = state is not None and (
-            state.state == STATE_OFF
-            or (target and state.attributes.get("installed_version") == target)
-        )
-        if installed:
-            res["result"] = R_INSTALLED
-            run["installed_any"] = True
-            self.mgr.tracker.log(
-                f"Installed {res.get('name', eid)} {res.get('from')} → {target}", eid
-            )
-        elif res.get("attempts", 0) >= ITEM_ATTEMPTS:
-            res["result"] = R_FAILED
-            res["error"] = "Interrupted by a restart and still not installed"
-        else:
-            res["result"] = "interrupted"
-        run["results"][eid] = res
+        """Work out what happened to items that were installing."""
+        current = run.get("current") or {}
+        if isinstance(current, str):  # 0.1.x
+            current = {"x": current}
+        run["current"] = {}
+        for eid in current.values():
+            res = run["results"].get(eid, {})
+            if self._is_done(eid, res.get("to")):
+                res["result"] = R_INSTALLED
+                self.mgr.tracker.log(f"Installed {res.get('name', eid)} {res.get('from')} → {res.get('to')}", eid)
+            elif res.get("attempts", 0) >= ITEM_ATTEMPTS:
+                res["result"] = R_FAILED
+                res["error"] = "Interrupted by a restart and still not installed"
+            else:
+                res["result"] = "interrupted"
+            run["results"][eid] = res
 
-    # --------------------------------------------------------------- run
+    # ---------------------------------------------------------- windows
+    def _night_ok(self, run: dict, now: datetime) -> bool:
+        nights = run.get("nights") or []
+        if not nights:
+            return True  # manual run: no window
+        return any(dt_util.parse_datetime(a) <= now < dt_util.parse_datetime(b) for a, b in nights)
+
+    def _next_night(self, run: dict, now: datetime) -> datetime | None:
+        starts = [dt_util.parse_datetime(a) for a, _ in run.get("nights") or []]
+        future = [s for s in starts if s and s > now]
+        return min(future) if future else None
+
+    def _anytime_ok(self, run: dict, now: datetime) -> bool:
+        until = run.get("anytime_until")
+        return not until or now < dt_util.parse_datetime(until)
+
+    def _eligible_now(self, run: dict, mode: str, now: datetime) -> bool:
+        if mode == MODE_ANYTIME:
+            return self._anytime_ok(run, now) or self._night_ok(run, now)
+        return self._night_ok(run, now)
+
+    def _all_windows_over(self, run: dict) -> bool:
+        if not run.get("nights"):
+            return False
+        now = dt_util.utcnow()
+        if self._night_ok(run, now) or self._next_night(run, now):
+            return False
+        has_anytime = any(m == MODE_ANYTIME for m in (self.options.get(CONF_OTHER_INT_MODE) or {}).values())
+        return not (self.kind == UPD_OTHER and has_anytime and self._anytime_ok(run, now))
+
+    # -------------------------------------------------------------- run
     async def _run(self, resumed: bool = False) -> None:
         run = self.run
         try:
+            # never at the same time as the other update device
+            await self._wait_for_partner(run)
+            if self.mgr.on_battery():
+                self.mgr.alert_ups(self.title)
+                await self._end(run, S_UNFINISHED, "Postponed: running on UPS battery")
+                return
             if resumed:
                 if not await self._health_gate(run, "after the restart"):
-                    return
+                    raise _Halt
             elif not await self._health_gate(
-                run,
-                "before starting",
-                fail_state=S_UNFINISHED,
+                run, "before starting", fail_state=S_UNFINISHED,
                 fail_reason="Postponed: health check failed before starting",
             ):
-                return
-            await self._run_inner(run)
+                raise _Halt
+            self.record_seen()
+            if self.kind == UPD_OS:
+                await self._lane(run, LANE_SYSTEM, exclusive=True)
+            else:
+                await self._run_other(run)
+            await self._finish(run)
+        except _Rebooting:
+            pass  # state stays "running"; resumes after startup
+        except _Halt:
+            if run.get("state") == S_RUNNING:
+                await self._finish(run)
         except asyncio.CancelledError:
-            # Home Assistant is stopping (e.g. Core update) - state is saved
             raise
         except Exception as err:  # noqa: BLE001
             _LOGGER.exception("Update run failed")
             await self._end(run, S_UNFINISHED, f"Stopped by an error: {err}")
         finally:
-            self.installing = False
+            self.installing_groups.clear()
+            self.lanes.clear()
+            self._exclusive.set()
+            self._busy_lanes.clear()
 
-    def _past_deadline(self, run: dict) -> bool:
-        if not run.get("deadline"):
-            return False
-        deadline = dt_util.parse_datetime(run["deadline"])
-        return deadline is not None and dt_util.utcnow() > deadline
-
-    async def _run_inner(self, run: dict) -> None:
-        o = self.options
-        include = run.get("include", "all")
-        self.record_seen()
-
-        while True:
-            self._settle_timed_out(run)
-            plan = self.pending(include)
-            # items already handled this run are skipped
-            todo = []
-            for eid, group in plan:
-                res = run["results"].get(eid)
-                if res and res.get("result") in DONE_RESULTS | {R_TOO_NEW}:
-                    continue
-                if res and res.get("result") in (R_FAILED, R_TIMED_OUT) and res.get(
-                    "attempts", 0
-                ) >= ITEM_ATTEMPTS:
-                    continue
-                todo.append((eid, group))
-            if not todo:
+    async def _wait_for_partner(self, run: dict) -> None:
+        partner = self.mgr.updaters.get(UPD_OTHER if self.kind == UPD_OS else UPD_OS)
+        while partner and partner.active:
+            if self._all_windows_over(run):
                 break
-            eid, group = todo[0]
-            total = len([r for r in run["results"].values() if r.get("result") != R_EXCLUDED]) + len(todo)
-            step = total - len(todo) + 1
+            self._set_status(f"Waiting for {partner.title.split('– ')[-1]} to finish")
+            await asyncio.sleep(POLL)
 
-            if self._stop_requested:
-                await self._end(run, S_STOPPED, "Stopped by request")
-                return
-            if self._past_deadline(run):
-                await self._end(run, S_UNFINISHED, "Stop-by time reached")
-                return
-            if self.mgr.on_battery():
-                await self._end(run, S_UNFINISHED, "Postponed: running on UPS battery")
-                return
+    async def _run_other(self, run: dict) -> None:
+        # phase 1 first pass (add-ons + HACS, then reboot if needed)
+        await self._lane(run, LANE_PHASE1, exclusive=True, first_pass=True)
+        lanes = {it["lane"] for it in self._items() if it["lane"] != LANE_PHASE1}
+        tasks = [asyncio.create_task(self._lane(run, LANE_PHASE1, exclusive=True))]
+        tasks += [asyncio.create_task(self._lane(run, lane)) for lane in sorted(lanes)]
+        try:
+            done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_EXCEPTION)
+        except asyncio.CancelledError:
+            for t in tasks:
+                t.cancel()
+            raise
+        for t in pending:
+            t.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+        for t in done:
+            exc = t.exception()
+            if exc is not None:
+                raise exc
 
-            state = self.hass.states.get(eid)
-            name = str(state.attributes.get("friendly_name") or eid) if state else eid
-            latest = state.attributes.get("latest_version") if state else None
-            installed_ver = state.attributes.get("installed_version") if state else None
-            base = {"name": name, "group": group, "from": installed_ver, "to": latest}
-
-            # read every item so a change during the run applies straight away
-            if eid in set(o.get(CONF_UPD_EXCLUDE) or []):
+    def _todo(self, run: dict, lane: str) -> list[dict]:
+        """Items of a lane still to do this run (any window)."""
+        out = []
+        exclude = set(self.options.get(CONF_EXCLUDE) or [])
+        for it in self._items():
+            if it["lane"] != lane:
+                continue
+            eid = it["entity_id"]
+            res = run["results"].get(eid)
+            if res and res.get("result") in DONE_RESULTS:
+                continue
+            if res and res.get("result") in (R_FAILED, R_TIMED_OUT) and res.get("attempts", 0) >= ITEM_ATTEMPTS:
+                continue
+            base = {"name": it["name"], "group": it["group"], "domain": it["domain"], "from": it["from"], "to": it["to"]}
+            if eid in exclude:
                 run["results"][eid] = {**base, "result": R_EXCLUDED}
                 continue
-            features = int(state.attributes.get("supported_features", 0)) if state else 0
-            if not features & UpdateEntityFeature.INSTALL:
+            if not self.group_enabled(it["group"], it["domain"]):
+                continue
+            if not it["features"] & UpdateEntityFeature.INSTALL:
                 run["results"][eid] = {**base, "result": R_NOT_INSTALLABLE}
                 continue
-            min_age = self.min_age(group)
-            if min_age and latest and self.age_days(eid, latest) < min_age:
+            ok, catchup, _ = self.age_check(eid, it["group"], it["domain"], it["to"])
+            if not ok:
+                if not res or res.get("result") != R_TOO_NEW:
+                    self.mgr.tracker.log(f"Skipped {it['name']} {it['to']}: too new", eid)
                 run["results"][eid] = {**base, "result": R_TOO_NEW}
-                self.mgr.tracker.log(
-                    f"Skipped {name} {latest}: released less than {min_age} day(s) ago", eid
-                )
                 continue
+            it["catchup"] = catchup
+            it["mode"] = self.item_mode(it["group"], it["domain"])
+            out.append(it)
+        return out
 
-            # never start while another install is running
-            if not await self._wait_for_others(run, eid, name):
-                if self._past_deadline(run):
-                    await self._end(run, S_UNFINISHED, "Stop-by time reached")
-                else:
-                    await self._end(
-                        run, S_UNFINISHED, "Another install was still running – continuing on the retry night"
-                    )
-                return
-
-            attempts = run["results"].get(eid, {}).get("attempts", 0) + 1
-            run["results"][eid] = {**base, "result": R_INSTALLING, "attempts": attempts}
-            run["current"] = eid
-            self._set_status(f"Installing {name}", eid)
-            self.mgr.tracker.progress(
-                PROGRESS_KEY,
-                TITLE,
-                f"Installing **{name}** ({GROUP_LABEL[group]}) {installed_ver} → {latest}",
-                step,
-                total,
-            )
-            if group in SYSTEM_GROUPS:
-                # Core restarts HA, OS reboots the host: save first
-                await self.mgr.store.flush()
-            else:
-                self.mgr.store.save()
-
-            result, error = await self._install(eid, group, latest)
-            res = run["results"][eid]
-            res["result"] = result
-            if error:
-                res["error"] = error
-            run["current"] = None
-            if result == R_INSTALLED:
-                run["installed_any"] = True
-                if group not in SYSTEM_GROUPS:
-                    run["installed_since_restart"] = True
-                self.mgr.tracker.log(f"Installed {name} {installed_ver} → {latest}", eid)
-            else:
-                self.mgr.tracker.log(f"{name}: {result}{f' – {error}' if error else ''}", eid)
-            self.mgr.store.save()
-            self._set_status("Running")
-            if result == R_INSTALLED and group not in SYSTEM_GROUPS:
-                if not await self._health_gate(run, f"after {name}"):
+    async def _lane(self, run: dict, lane: str, exclusive: bool = False, first_pass: bool = False) -> None:
+        """Install a lane's items one at a time."""
+        while True:
+            if self._stop_requested:
+                raise _halt(run, "Stopped by request", S_STOPPED)
+            if run.get("halt"):
+                raise _Halt
+            todo = self._todo(run, lane)
+            now = dt_util.utcnow()
+            ready = [it for it in todo if self._eligible_now(run, it["mode"], now)]
+            if not ready:
+                if exclusive and await self._maybe_reboot(run):
+                    raise _Rebooting
+                if first_pass or not todo:
                     return
-            await asyncio.sleep(o[CONF_UPD_PAUSE])
-
-        # ---- finish
-        if run.get("installed_since_restart") and o[CONF_UPD_REBOOT]:
-            # last check: nothing installing, not on battery
-            if not await self._wait_for_others(run, None, "the final reboot"):
-                await self._end(run, S_UNFINISHED, "Reboot postponed: an install was still running")
-                return
+                nxt = self._next_night(run, now)
+                if nxt is None:
+                    return  # nothing left in any window
+                self.lanes.pop(todo[0]["lane_name"], None)
+                self._set_status(f"Waiting for the next night ({dt_util.as_local(nxt):%b %-d %H:%M})")
+                await self._sleep_until(run, nxt)
+                continue
+            it = ready[0]
             if self.mgr.on_battery():
-                await self._end(run, S_UNFINISHED, "Reboot postponed: running on UPS battery")
+                self.mgr.alert_ups(self.title)
+                raise _halt(run, "Postponed: running on UPS battery", S_UNFINISHED)
+            await self._install_item(run, it, exclusive, ready, todo)
+
+    async def _sleep_until(self, run: dict, when: datetime) -> None:
+        """Sleep in short steps so a stop or halt is noticed."""
+        while dt_util.utcnow() < when:
+            if self._stop_requested or run.get("halt"):
                 return
-            run["state"] = S_REBOOTING
-            self._add_history(run, "Rebooting to finish")
+            await asyncio.sleep(min(max((when - dt_util.utcnow()).total_seconds(), 0.01), 60))
+
+    async def _install_item(self, run: dict, it: dict, exclusive: bool, ready: list, todo: list) -> None:
+        eid, lane, name = it["entity_id"], it["lane"], it["name"]
+        # exclusivity: phase 1 / system items run with nothing else going
+        if exclusive:
+            self._exclusive.clear()
+            ok = await self._wait_idle(run, None, name, exclude_lane=lane)
+        else:
+            await self._exclusive.wait()
+            ok = await self._wait_idle(run, lane, name)
+        if not ok:
+            self._exclusive.set()
+            raise _halt(run, "Another install was still running – continuing on the retry night", S_UNFINISHED)
+        self._busy_lanes.add(lane)
+        attempts = run["results"].get(eid, {}).get("attempts", 0) + 1
+        run["results"][eid] = {
+            "name": name, "group": it["group"], "domain": it["domain"],
+            "from": it["from"], "to": it["to"], "result": R_INSTALLING, "attempts": attempts,
+            "lane": it["lane_name"], **({"catchup": True} if it.get("catchup") else {}),
+        }
+        run["current"][lane] = eid
+        done_count = len([r for r in run["results"].values() if r.get("lane") == it["lane_name"] and r.get("result") == R_INSTALLED])
+        self.lanes[it["lane_name"]] = f"{name} ({done_count + 1}/{done_count + len(todo)})"
+        self._set_status("Installing")
+        self._progress()
+        if it["group"] in SYSTEM_GROUPS:
+            await self.mgr.store.flush()  # Core restarts HA, OS reboots the host
+        else:
+            self.mgr.store.save()
+        self.installing_groups.add(it["group"])
+        try:
+            result, error = await self._install(eid, it["group"], it["to"])
+        finally:
+            self.installing_groups.discard(it["group"])
+            self._busy_lanes.discard(lane)
+            if exclusive:
+                self._exclusive.set()
+        res = run["results"][eid]
+        res["result"] = result
+        if error:
+            res["error"] = error
+        run["current"].pop(lane, None)
+        if result == R_INSTALLED:
+            if it["group"] in {GROUP_ADDON, GROUP_HACS}:
+                run["installed_since_restart"] = True
+            self.mgr.tracker.log(
+                f"Installed {name} {it['from']} → {it['to']}" + (" (catch-up)" if it.get("catchup") else ""), eid
+            )
+        else:
+            self.mgr.tracker.log(f"{name}: {result}{f' – {error}' if error else ''}", eid)
+        self.mgr.store.save()
+        self._progress()
+        if result == R_INSTALLED and it["group"] not in SYSTEM_GROUPS:
+            if not await self._health_gate(run, f"after {name}"):
+                raise _Halt
+        await asyncio.sleep(int(self.options[CONF_OTHER_PAUSE]))
+
+    async def _wait_idle(self, run: dict, lane: str | None, name: str, exclude_lane: str | None = None) -> bool:
+        """Wait until nothing (or nothing in `lane`) is installing.
+
+        Includes the item's own entity: an install that timed out may still
+        be running on the device and must never be started again on top of
+        itself. False if still busy when the item timeout runs out.
+        """
+        limit = dt_util.utcnow() + timedelta(minutes=self.timeout_min)
+        while True:
+            if lane is None:
+                busy = self.in_progress() + [f"lane {b}" for b in self._busy_lanes if b != exclude_lane]
+                busy += self.mgr.partner_busy(self.kind)
+            else:
+                busy = self.in_progress(lane)
+            if not busy:
+                return True
+            if dt_util.utcnow() > limit:
+                self.mgr.tracker.log(f"Still installing: {', '.join(busy)} – not starting {name}")
+                return False
+            await asyncio.sleep(POLL)
+
+    async def _maybe_reboot(self, run: dict) -> bool:
+        """Phase 1: reboot the host once add-ons / HACS are done (if needed).
+        Returns True if the host is rebooting."""
+        if self.kind != UPD_OTHER or not run.get("installed_since_restart") or not self.options[CONF_OTHER_REBOOT]:
+            return False
+        self._exclusive.clear()
+        try:
+            if not await self._wait_idle(run, None, "the reboot", exclude_lane=LANE_PHASE1):
+                raise _halt(run, "Reboot postponed: an install was still running", S_UNFINISHED)
+            if self.mgr.on_battery():
+                raise _halt(run, "Reboot postponed: running on UPS battery", S_UNFINISHED)
+            run["planned_restart"] = True
+            run["installed_since_restart"] = False
             await self.mgr.store.flush()
             self._set_status("Rebooting")
-            self.mgr.tracker.progress(
-                PROGRESS_KEY, TITLE, "All items handled – rebooting to finish…"
-            )
-            self.mgr.tracker.log("Rebooting to finish the update run")
+            self.mgr.tracker.progress(self.kind, self.title, "Add-ons / HACS done – rebooting before device firmware…")
+            self.mgr.tracker.log(f"{self.title}: rebooting after add-ons / HACS")
             if supervisor.is_supervised(self.hass):
                 await supervisor.reboot_host(self.hass)
             else:
                 await supervisor.restart_ha(self.hass)
+            return True
+        finally:
+            self._exclusive.set()
+
+    async def _finish(self, run: dict) -> None:
+        if run.get("halt"):
+            state = run.pop("halt_state", S_STOPPED)
+            await self._end(run, state, run.pop("halt"))
             return
-        await self._end(run, S_DONE, "Finished")
+        left = []
+        lanes = {it["lane"] for it in self._items()}
+        for lane in lanes:
+            left += self._todo(run, lane)
+        if left:
+            await self._end(run, S_UNFINISHED, f"Window ended – {len(left)} update(s) left for next time")
+        else:
+            await self._end(run, S_DONE, "Finished")
 
-    async def _wait_for_others(self, run: dict, eid: str | None, name: str) -> bool:
-        """Wait (up to the item timeout) for any install to finish.
-
-        Includes the item itself: an install that timed out on our side may
-        still be running on the device (e.g. a Zigbee OTA) and must never be
-        started again on top of itself. Returns False if something is still
-        installing when the wait ends.
-        """
-        limit = dt_util.utcnow() + timedelta(minutes=self.options[CONF_UPD_TIMEOUT])
-        while True:
-            busy = self.others_in_progress()
-            if not busy:
-                return True
-            if dt_util.utcnow() > limit or self._past_deadline(run):
-                self.mgr.tracker.log(f"Still installing: {', '.join(busy)} – not starting {name}")
-                return False
-            self._set_status(f"Waiting for {busy[0]} before {name}", eid)
-            await asyncio.sleep(POLL)
-
-    def _settle_timed_out(self, run: dict) -> None:
-        """An item that timed out but finished later counts as installed."""
-        for eid, res in run.get("results", {}).items():
-            if res.get("result") == R_TIMED_OUT and self._is_done(eid, res.get("to")):
-                res["result"] = R_INSTALLED
-                res.pop("error", None)
-                run["installed_any"] = True
-                if res.get("group") not in SYSTEM_GROUPS:
-                    run["installed_since_restart"] = True
-                self.mgr.tracker.log(f"Installed {res.get('name', eid)} (finished after the timeout)", eid)
-
-    def min_age(self, group: str) -> int:
-        """Minimum release age (days) for a group."""
-        o = self.options
-        if group in SYSTEM_GROUPS:
-            return int(o[CONF_UPD_AGE_SYSTEM])
-        if group == GROUP_FIRMWARE:
-            return int(o[CONF_UPD_AGE_FIRMWARE])
-        return int(o[CONF_UPD_AGE_APPS])
-
+    # --------------------------------------------------------- health
     async def _health_gate(
-        self,
-        run: dict,
-        when: str,
-        *,
-        end: bool = True,
-        fail_state: str = S_STOPPED,
-        fail_reason: str | None = None,
+        self, run: dict, when: str, *, end: bool = True, fail_state: str = S_STOPPED, fail_reason: str | None = None,
     ) -> bool:
-        """Check the health entities (waiting up to Health – Wait time).
-
-        On failure raises the Repair and, if `end`, ends the run with
-        `fail_state` (stopped by default; unfinished = retry night).
-        """
-        self._last_unhealthy: list[str] = []
         if not self.options[CONF_HEALTH_CHECK]:
             return True
-        limit = dt_util.utcnow() + timedelta(minutes=self.options[CONF_HEALTH_WAIT])
-        while True:
-            bad = self.mgr.unhealthy_entities()
-            self._last_unhealthy = bad
-            if not bad:
-                ir.async_delete_issue(self.hass, DOMAIN, ISSUE_HEALTH_FAILED)
-                return True
-            if dt_util.utcnow() > limit:
-                break
-            self._set_status(f"Health check {when}: waiting for {bad[0]}")
-            await asyncio.sleep(POLL)
+        async with self._health_lock:
+            limit = dt_util.utcnow() + timedelta(minutes=int(self.options[CONF_HEALTH_WAIT]))
+            while True:
+                bad = self.mgr.unhealthy_entities()
+                self._last_unhealthy = bad
+                if not bad:
+                    ir.async_delete_issue(self.hass, DOMAIN, ISSUE_HEALTH_FAILED)
+                    return True
+                if dt_util.utcnow() > limit:
+                    break
+                self._set_status(f"Health check {when}: waiting for {bad[0]}")
+                await asyncio.sleep(POLL)
         ir.async_create_issue(
-            self.hass,
-            DOMAIN,
-            ISSUE_HEALTH_FAILED,
-            is_fixable=False,
-            severity=ir.IssueSeverity.ERROR,
+            self.hass, DOMAIN, ISSUE_HEALTH_FAILED, is_fixable=False, severity=ir.IssueSeverity.ERROR,
             translation_key=ISSUE_HEALTH_FAILED,
             translation_placeholders={"when": when, "entities": ", ".join(bad)},
         )
+        reason = f"{fail_reason or f'Stopped: health check failed {when}'} ({', '.join(bad)})"
         if end:
-            reason = fail_reason or f"Stopped: health check failed {when}"
-            await self._end(run, fail_state, f"{reason} ({', '.join(bad)})")
+            # inside lanes: halt them all; _finish ends the run
+            run["halt"] = reason
+            run["halt_state"] = fail_state
         return False
 
+    # -------------------------------------------------------- install
     async def _install(self, eid: str, group: str, target: str | None) -> tuple[str, str | None]:
         """Install one update. Returns (result, error)."""
         data: dict[str, Any] = {"entity_id": eid}
         state = self.hass.states.get(eid)
         features = int(state.attributes.get("supported_features", 0)) if state else 0
-        if group == GROUP_CORE and self.options[CONF_UPD_CORE_BACKUP]:
-            if features & UpdateEntityFeature.BACKUP:
-                data["backup"] = True
-        if group == GROUP_ADDON and self.options[CONF_UPD_ADDON_BACKUP]:
-            if features & UpdateEntityFeature.BACKUP:
-                data["backup"] = True
-        timeout = self.options[CONF_UPD_TIMEOUT] * 60
-        self.installing = True
+        if features & UpdateEntityFeature.BACKUP and (
+            (group == GROUP_CORE and self.options[CONF_OS_CORE_BACKUP])
+            or (group == GROUP_ADDON and self.options[CONF_OTHER_ADDON_BACKUP])
+        ):
+            data["backup"] = True
+        timeout = self.timeout_min * 60
         try:
-            await asyncio.wait_for(
-                self.hass.services.async_call("update", "install", data, blocking=True),
-                timeout,
-            )
+            await asyncio.wait_for(self.hass.services.async_call("update", "install", data, blocking=True), timeout)
         except TimeoutError:
-            return R_TIMED_OUT, f"No result after {self.options[CONF_UPD_TIMEOUT]} min"
+            return R_TIMED_OUT, f"No result after {self.timeout_min} min"
         except asyncio.CancelledError:
             raise
         except Exception as err:  # noqa: BLE001
-            if self._is_done(eid, target):
+            if await self._confirm_done(eid, target):
                 return R_INSTALLED, None
             return R_FAILED, str(err) or type(err).__name__
-        finally:
-            self.installing = False
 
-        # Some installs (firmware) keep going after the service returns
+        # some installs (firmware) keep going after the service returns
         limit = dt_util.utcnow() + timedelta(seconds=timeout)
         while dt_util.utcnow() < limit:
             if self._is_done(eid, target):
                 return R_INSTALLED, None
             st = self.hass.states.get(eid)
             if st is None or not is_truthy_progress(st.attributes.get("in_progress")):
-                await asyncio.sleep(1)
-                return (R_INSTALLED, None) if self._is_done(eid, target) else (
-                    R_FAILED,
-                    "Install finished but the update is still pending",
-                )
+                if await self._confirm_done(eid, target):
+                    return R_INSTALLED, None
+                return R_FAILED, "Install finished but the update is still pending"
             await asyncio.sleep(POLL)
-        return R_TIMED_OUT, f"Still installing after {self.options[CONF_UPD_TIMEOUT]} min"
+        return R_TIMED_OUT, f"Still installing after {self.timeout_min} min"
+
+    async def _confirm_done(self, eid: str, target: str | None) -> bool:
+        """Refresh before calling it failed: ask the entity to re-read its
+        version and re-check for a few minutes (slow integrations)."""
+        limit = dt_util.utcnow() + timedelta(seconds=REFRESH_WAIT)
+        while True:
+            if self._is_done(eid, target):
+                return True
+            try:
+                await self.hass.services.async_call(
+                    "homeassistant", "update_entity", {"entity_id": eid}, blocking=True
+                )
+            except Exception:  # noqa: BLE001
+                pass
+            await asyncio.sleep(1)
+            if self._is_done(eid, target):
+                return True
+            if dt_util.utcnow() >= limit:
+                return False
+            await asyncio.sleep(REFRESH_POLL)
 
     def _is_done(self, eid: str, target: str | None) -> bool:
         st = self.hass.states.get(eid)
@@ -811,21 +1040,29 @@ class Updater:
             return True
         return bool(target) and st.attributes.get("installed_version") == target
 
-    # ------------------------------------------------------------ ending
+    def settle_timed_out(self, run: dict) -> None:
+        """An item that timed out but finished later counts as installed."""
+        for eid, res in run.get("results", {}).items():
+            if res.get("result") == R_TIMED_OUT and self._is_done(eid, res.get("to")):
+                res["result"] = R_INSTALLED
+                res.pop("error", None)
+                self.mgr.tracker.log(f"Installed {res.get('name', eid)} (finished after the timeout)", eid)
+
+    # --------------------------------------------------------- ending
     async def _end(self, run: dict, state: str, reason: str) -> None:
         run["state"] = state
-        run["current"] = None
+        run["current"] = {}
         run["finished"] = dt_util.utcnow().isoformat()
         run["reason"] = reason
-        self._settle_timed_out(run)
+        run.pop("halt", None)
+        self.settle_timed_out(run)
         self._track_failures(run)
         self._add_history(run, reason)
         await self.mgr.store.flush()
         self._finish_summary(run, reason)
+        self.mgr.alert_run_end(self, run)
 
     def _add_history(self, run: dict, reason: str) -> None:
-        """Keep the last 12 runs (one entry per run, updated as it ends)."""
-        history: list = self.mgr.store.data.setdefault("history", [])
         results = run.get("results", {}).values()
         entry = {
             "started": run.get("started"),
@@ -833,24 +1070,27 @@ class Updater:
             "kind": run.get("kind"),
             "result": run.get("state"),
             "reason": reason,
-            "installed": [f"{r.get('name')} {r.get('from')} → {r.get('to')}" for r in results if r.get("result") == R_INSTALLED],
+            "installed": [
+                f"{r.get('name')} {r.get('from')} → {r.get('to')}" + (" (catch-up)" if r.get("catchup") else "")
+                for r in results if r.get("result") == R_INSTALLED
+            ],
             "failed": [f"{r.get('name')}: {r.get('error') or r.get('result')}" for r in results if r.get("result") in (R_FAILED, R_TIMED_OUT)],
             "waiting": [r.get("name") for r in results if r.get("result") == R_TOO_NEW],
         }
+        history = self.history
         if history and history[-1].get("started") == entry["started"]:
             history[-1] = entry
         else:
             history.append(entry)
         del history[:-HISTORY_LENGTH]
 
-    def _finish_summary(self, run: dict, reason: str) -> None:
-        results = run.get("results", {})
+    def summary_text(self, run: dict, reason: str) -> str:
         lines = [f"**{reason}**"]
         by_result: dict[str, list[str]] = {}
-        for res in results.values():
+        for res in run.get("results", {}).values():
             label = res.get("name", "?")
             if res.get("result") == R_INSTALLED:
-                label += f" {res.get('from')} → {res.get('to')}"
+                label += f" {res.get('from')} → {res.get('to')}" + (" (catch-up)" if res.get("catchup") else "")
             elif res.get("error"):
                 label += f" ({res['error']})"
             by_result.setdefault(res.get("result", "?"), []).append(label)
@@ -861,17 +1101,22 @@ class Updater:
         if len(lines) == 1:
             lines.append("Nothing needed updating.")
         if run.get("state") == S_UNFINISHED:
-            lines.append("Anything left will be tried again on the next retry night.")
-        self.mgr.tracker.progress(PROGRESS_KEY, TITLE, "\n\n".join(lines), done=True)
-        self.mgr.tracker.log(f"Update run {run.get('state')}: {reason}")
-        self._set_status(
-            {S_DONE: "Finished", S_STOPPED: "Stopped", S_UNFINISHED: "Unfinished"}.get(
-                run.get("state"), "Idle"
-            )
-        )
+            lines.append("Anything left will be tried again on the next run.")
+        return "\n\n".join(lines)
+
+    def _finish_summary(self, run: dict, reason: str) -> None:
+        self.mgr.tracker.progress(self.kind, self.title, self.summary_text(run, reason), done=True)
+        self.mgr.tracker.log(f"{self.title}: run {run.get('state')} – {reason}")
+        self.lanes.clear()
+        self._set_status({S_DONE: "Finished", S_STOPPED: "Stopped", S_UNFINISHED: "Unfinished"}.get(run.get("state"), "Idle"))
+
+    def _progress(self) -> None:
+        if not self.lanes:
+            return
+        lines = [f"**{lane}**: {what}" for lane, what in sorted(self.lanes.items())]
+        self.mgr.tracker.progress(self.kind, self.title, "\n".join(lines))
 
     def _track_failures(self, run: dict) -> None:
-        """Count months in a row an item failed; raise Repairs."""
         streaks = self.mgr.store.data.setdefault("fail_streak", {})
         month = run.get("month")
         for eid, res in run.get("results", {}).items():
@@ -887,13 +1132,8 @@ class Updater:
                 continue
             if res.get("group") == GROUP_CORE:
                 ir.async_create_issue(
-                    self.hass,
-                    DOMAIN,
-                    ISSUE_CORE_FAILED,
-                    is_fixable=False,
-                    is_persistent=True,
-                    severity=ir.IssueSeverity.WARNING,
-                    translation_key=ISSUE_CORE_FAILED,
+                    self.hass, DOMAIN, ISSUE_CORE_FAILED, is_fixable=False, is_persistent=True,
+                    severity=ir.IssueSeverity.WARNING, translation_key=ISSUE_CORE_FAILED,
                     translation_placeholders={"error": res.get("error") or result},
                 )
             rec = streaks.get(eid, {"count": 0, "month": None})
@@ -902,15 +1142,10 @@ class Updater:
             streaks[eid] = rec
             if rec["count"] >= FAIL_STREAK_LIMIT:
                 ir.async_create_issue(
-                    self.hass,
-                    DOMAIN,
-                    f"{ISSUE_ITEM_FAILING}_{slug}",
-                    is_fixable=False,
-                    is_persistent=True,
-                    severity=ir.IssueSeverity.WARNING,
-                    translation_key=ISSUE_ITEM_FAILING,
-                    translation_placeholders={
-                        "name": res.get("name", eid),
-                        "count": str(rec["count"]),
-                    },
+                    self.hass, DOMAIN, f"{ISSUE_ITEM_FAILING}_{slug}", is_fixable=False, is_persistent=True,
+                    severity=ir.IssueSeverity.WARNING, translation_key=ISSUE_ITEM_FAILING,
+                    translation_placeholders={"name": res.get("name", eid), "count": str(rec["count"])},
                 )
+
+
+__all__ = ["Updater", "lane_of", "parse_time", "reboot_near_updates", "is_truthy_progress", "MODE_ANYTIME", "R_UP_TO_DATE"]

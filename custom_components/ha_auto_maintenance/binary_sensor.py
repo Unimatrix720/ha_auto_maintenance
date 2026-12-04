@@ -32,7 +32,7 @@ class UpdatingSensor(HamEntity, BinarySensorEntity):
 
     @property
     def is_on(self) -> bool:
-        return self.mgr.busy() or self.mgr.updater.active
+        return self.mgr.busy() or self.mgr.any_run_active
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()

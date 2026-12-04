@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "HA Auto Maintenance",
-        "description": "Sets up monthly updates (26th, 1–6am), a monthly maintenance reboot (13th, 2am) and watchdogs. Change the settings on each device page under Configuration; add watchdogs with the Add watchdog button."
+        "description": "Sets up OS Updates (26th, 1–3am), Other Updates (26th, 2–6am), a monthly maintenance reboot (13th, 2am) and watchdogs. Change settings on each device page under Configuration; add watchdogs with the Add watchdog button."
       }
     },
     "abort": {
@@ -14,24 +14,27 @@
     "step": {
       "init": {
         "title": "HA Auto Maintenance",
-        "description": "Schedules, update choices, reboot settings and notifications are now on each device page under Configuration.",
+        "description": "Most settings are on the device pages under Configuration: HA Auto Maintenance (runs, notifications, email), OS Updates, Other Updates (including one dropdown per integration) and Utilities.",
         "menu_options": {
           "exclude_list": "Exclude list",
           "health_entities": "Health check entities",
+          "ups": "UPS",
+          "email": "Email",
+          "notify_service": "Notify service",
           "find_watchdogs": "Find watchdogs",
-          "modules": "Modules",
-          "ups": "UPS"
+          "modules": "Modules"
         }
       },
       "modules": {
         "title": "Modules",
         "data": {
-          "mod_updates": "Auto Update",
+          "mod_os": "OS Updates",
+          "mod_other": "Other Updates",
           "mod_reboot": "Maintenance Reboot",
           "mod_watchdogs": "Watchdogs"
         },
         "data_description": {
-          "mod_updates": "Turning a module off removes its device and settings. To pause a module instead, use its switch on the device page."
+          "mod_os": "Turning a module off removes its device and settings. To pause one instead, use its Auto update switch."
         }
       },
       "find_watchdogs": {
@@ -45,7 +48,7 @@
         "title": "Exclude list",
         "description": "These updates are never installed by the monthly run. This integration itself is always skipped – the self-update automation handles it.",
         "data": {
-          "upd_exclude": "Never update these"
+          "exclude": "Never update these"
         }
       },
       "health_entities": {
@@ -65,6 +68,34 @@
         "data_description": {
           "ups_entity": "Clear it to turn the UPS check off.",
           "ups_states": "Optional. Pick or type states (not case-sensitive). When set, only these count – the built-in rules are ignored."
+        }
+      },
+      "email": {
+        "title": "Email",
+        "description": "Alerts are emailed from this box straight to your mail server (e.g. Gmail / Microsoft 365 with an app password, or your own server). What gets sent is chosen on the HA Auto Maintenance device (Email – …). Use Email – Send test there to check.",
+        "data": {
+          "email_to": "Send to",
+          "smtp_host": "SMTP server",
+          "smtp_port": "Port",
+          "smtp_security": "Security",
+          "smtp_user": "Username",
+          "smtp_password": "Password",
+          "email_from": "From address",
+          "location_name": "Location name"
+        },
+        "data_description": {
+          "email_to": "One or more addresses, separated by commas. Leave empty to turn email off.",
+          "smtp_port": "587 for STARTTLS, 465 for SSL.",
+          "smtp_password": "Leave blank to keep the saved password.",
+          "email_from": "Optional – defaults to the username.",
+          "location_name": "Shown at the start of every subject, e.g. [Smith Residence]. Defaults to this Home Assistant's name."
+        }
+      },
+      "notify_service": {
+        "title": "Notify service",
+        "description": "Optional: also send every alert to a notify service or notify entity on this box (Pushover, Telegram, ntfy, a mobile app…). Clear it to turn this off.",
+        "data": {
+          "notify_service": "Notify service"
         }
       }
     },
@@ -146,9 +177,16 @@
     },
     "include": {
       "options": {
-        "all": "Everything",
-        "system": "Core and OS only",
-        "apps": "Add-ons, HACS and firmware only"
+        "all": "Everything (OS Updates, then Other Updates)",
+        "system": "OS Updates only",
+        "apps": "Other Updates only"
+      }
+    },
+    "smtp_security": {
+      "options": {
+        "starttls": "STARTTLS (port 587)",
+        "ssl": "SSL/TLS (port 465)",
+        "none": "None"
       }
     }
   },
@@ -179,11 +217,15 @@
     },
     "reboot_near_updates": {
       "title": "Maintenance reboot is close to update night",
-      "description": "The maintenance reboot (day {rb_day}) is within 24 hours of the update window (day {upd_day}, including retry nights). It waits while updates are installing, but you may want to move it on the HA Auto Maintenance – Utilities device page. This clears when the days are far enough apart."
+      "description": "The maintenance reboot (day {rb_day}) is within 24 hours of an update window (OS / Other day {upd_day}, including retry nights and any-time days). It waits while updates are installing, but you may want to move it on the Utilities device. This clears when the days are far enough apart."
     },
     "health_check_failed": {
       "title": "Update run health check failed",
       "description": "The health check failed {when} because these stayed down: {entities}. Before starting: nothing was installed and the run is postponed to the retry night. During a run: it stopped, nothing more was installed and the box was not rebooted. After the final reboot: the updates are installed, but check these. This clears after the next health check passes."
+    },
+    "email_failed": {
+      "title": "HA Auto Maintenance alerts are not being sent",
+      "description": "The last alert could not be sent: {error}. Check Configure → Email / Notify service, then use Email – Send test on the HA Auto Maintenance device. This clears after the next alert is sent."
     }
   },
   "exceptions": {
@@ -200,7 +242,7 @@
   "services": {
     "run_updates": {
       "name": "Run updates",
-      "description": "Runs the update process now, ignoring the schedule but keeping all other settings.",
+      "description": "Runs OS Updates and/or Other Updates now, ignoring the schedule and stop-by time but keeping all other settings.",
       "fields": {
         "include": {
           "name": "Include",
@@ -210,7 +252,7 @@
     },
     "stop_updates": {
       "name": "Stop updates",
-      "description": "Finishes the item being installed, then stops the run."
+      "description": "Finishes the item(s) being installed, then stops both update devices."
     },
     "reboot": {
       "name": "Reboot",
