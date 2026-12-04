@@ -11,7 +11,7 @@ Hands-off monthly maintenance for Home Assistant boxes:
 
 Everything is set up in the UI. Nothing goes in `configuration.yaml`. The integration never contacts any outside server; the only network traffic is HACS checking GitHub for new versions.
 
-> **Version:** 0.1.0b1 (pre-release). Screenshots will be added in a later release.
+> **Version:** 0.1.0b2 (pre-release). Screenshots will be added in a later release.
 
 ---
 
@@ -20,11 +20,11 @@ Everything is set up in the UI. Nothing goes in `configuration.yaml`. The integr
 2. [Installation](#installation)
 3. [First setup](#first-setup)
 4. [What you get](#what-you-get)
-5. [Options](#options)
-   - [Auto Update](#auto-update)
-   - [Maintenance Reboot](#maintenance-reboot)
-   - [Notifications](#notifications)
-   - [Modules](#modules)
+5. [Settings](#settings)
+   - [Updates device](#updates-device)
+   - [Utilities device](#utilities-device)
+   - [Main device](#main-device)
+   - [Gear menu (Configure)](#gear-menu-configure)
 6. [Watchdogs](#watchdogs)
 7. [How an update run works](#how-an-update-run-works)
 8. [Entities](#entities)
@@ -56,7 +56,7 @@ Everything is set up in the UI. Nothing goes in `configuration.yaml`. The integr
 
 ## First setup
 
-Setup is one click. It starts with these defaults, which you can change at any time under **Configure**:
+Setup is one click. It starts with these defaults, which you can change at any time on each device page under **Configuration**:
 
 | Module | Default |
 |---|---|
@@ -70,86 +70,74 @@ The integration page shows these devices:
 
 | Device | Contains |
 |---|---|
-| **HA Auto Maintenance** | Overall status and the "Updating" sensor |
-| **HA Auto Maintenance – Updates** | Auto Update on/off, status, next run, pending updates, Run now / Stop buttons |
-| **HA Auto Maintenance – Utilities** | Maintenance reboot on/off, next/last reboot, Reboot now button |
-| **HA Auto Maintenance – Watchdog: *name*** | One per watchdog: on/off, status, last restart, restarts today |
+| **HA Auto Maintenance** | Overall status, the "Updating" sensor, notification settings |
+| **HA Auto Maintenance – Updates** | Auto Update on/off, status, next run, pending updates, Run now / Stop buttons, all update settings |
+| **HA Auto Maintenance – Utilities** | Maintenance reboot on/off, next/last reboot, Reboot now button, reboot settings |
+| **HA Auto Maintenance – Watchdog: *name*** | One per watchdog: on/off, status, last restart, restarts today, timing settings |
 
 Entity IDs all start with `ha_auto_maintenance_`, so they're easy to filter, and they don't clash with the older `plotav_*` YAML items.
 
 ---
 
-## Options
+## Settings
 
-**Settings → Devices & services → HA Auto Maintenance → Configure** opens a menu:
+Settings live on the device they belong to: **Settings → Devices & services → HA Auto Maintenance → *device* → Configuration**. Changes save the moment you make them and take effect straight away, without a restart, and without interrupting an update run that's in progress.
 
-```
-Auto Update · Maintenance Reboot · Find watchdogs · Notifications · Modules
-```
+Each setting name starts with its section (Schedule, System, Apps, Finish, Reboot, Notifications) so a section's settings stay together in Home Assistant's alphabetical list. Because they're normal entities, settings can also be changed from a dashboard or an automation.
 
-### Auto Update
+### Updates device
+**HA Auto Maintenance – Updates → Configuration**
 
-The page has four sections.
+| Setting | Entity | Default | What it does |
+|---|---|---|---|
+| Schedule – Day of month | `number.ha_auto_maintenance_update_day` | 26 | Day the monthly run starts (1–28, so it exists every month) |
+| Schedule – Start time | `time.ha_auto_maintenance_update_start` | 01:00 | When the run starts |
+| Schedule – Stop-by time | `time.ha_auto_maintenance_update_stop` | 06:00 | No new item starts after this. Anything left waits for a retry night. If it's earlier than the start time, it means the next morning. |
+| Schedule – Retry nights | `number.ha_auto_maintenance_update_retry_nights` | 1 | How many following nights to try again if the run didn't finish (0–3). Retry nights only run if something is left. |
+| System – Update Core | `switch.ha_auto_maintenance_update_core` | On | |
+| System – Back up before Core | `switch.ha_auto_maintenance_update_core_backup` | On | Uses the Core update's own backup option |
+| System – Update OS | `switch.ha_auto_maintenance_update_os` | On | |
+| System – Minimum release age | `number.ha_auto_maintenance_update_min_age_system` | 3 days | A new Core/OS version must have been available this long before it's installed (0 = install straight away). The age counts from when this box first saw the version, so no outside lookup is needed. |
+| Apps – Update add-ons | `switch.ha_auto_maintenance_update_addons` | On | Every add-on with an update (the Supervisor itself is never touched; it updates itself) |
+| Apps – Update HACS | `switch.ha_auto_maintenance_update_hacs` | On | Integrations, cards and themes from HACS. **This integration is always skipped**; see [Keeping this integration updated](#keeping-this-integration-updated). |
+| Apps – Update firmware | `switch.ha_auto_maintenance_update_firmware` | On | Zigbee2MQTT / ZHA / ESPHome / Matter firmware and anything else with an `update.` entity |
+| Apps – Minimum release age | `number.ha_auto_maintenance_update_min_age_apps` | 0 days | As above, for apps |
+| Apps – Timeout per item | `number.ha_auto_maintenance_update_timeout` | 30 min | Gives up on one item after this long and moves on |
+| Apps – Pause between items | `number.ha_auto_maintenance_update_pause` | 30 s | Breathing room between installs |
+| Apps – Wait for running installs | `switch.ha_auto_maintenance_update_wait_inprogress` | On | If something is already installing (e.g. a Zigbee OTA started by hand), wait for it first |
+| Finish – Reboot at end | `switch.ha_auto_maintenance_update_reboot` | On | One host reboot if an add-on, HACS item or firmware was installed. Core and OS restart by themselves when they install. HA restart on non-HAOS boxes. |
+| Finish – Maximum resume attempts | `number.ha_auto_maintenance_update_max_resumes` | 3 | How many times a run may continue after Home Assistant restarts mid-run (Core and OS updates restart it on purpose). After that the run stops and reports. |
 
-**Schedule**
+The **Auto update** switch in the device's Controls card pauses or resumes the monthly schedule.
 
-| Option | Default | What it does |
-|---|---|---|
-| Day of month | 26 | Day the monthly run starts (1–28, so it exists every month) |
-| Start time | 01:00 | When the run starts |
-| Stop-by time | 06:00 | No new item starts after this. Anything left waits for a retry night. If it's earlier than the start time, it means the next morning. |
-| Retry nights | 1 | How many following nights to try again if the run didn't finish (0–3). Retry nights only run if something is left. |
+### Utilities device
+**HA Auto Maintenance – Utilities → Configuration**
 
-**System (Core and OS)**
+| Setting | Entity | Default | What it does |
+|---|---|---|---|
+| Reboot – Day of month | `number.ha_auto_maintenance_reboot_day` | 13 | |
+| Reboot – Time | `time.ha_auto_maintenance_reboot_time` | 02:00 | |
+| Reboot – Type | `select.ha_auto_maintenance_reboot_type` | Reboot the host | Or *Restart Home Assistant* |
+| Reboot – Skip if rebooted within | `number.ha_auto_maintenance_reboot_skip_days` | 3 days | Avoids a second reboot right after update night. 0 = always reboot. |
 
-| Option | Default | What it does |
-|---|---|---|
-| Update Home Assistant Core | On | |
-| Back up before updating Core | On | Uses the Core update's own backup option |
-| Update Home Assistant OS | On | |
-| Minimum release age | 3 days | A new Core/OS version must have been available this long before it's installed. This skips day-one bug releases. The age counts from when this box first saw the version, so no outside lookup is needed. |
+The **Maintenance reboot** switch in the Controls card pauses or resumes it. If the reboot falls within 24 hours of the update window (including retry nights), a Repair appears until the days are further apart. While updates are installing, the reboot waits and retries every 15 minutes until 5:00am, then skips that month.
 
-**Apps**
+### Main device
+**HA Auto Maintenance → Configuration**
 
-| Option | Default | What it does |
-|---|---|---|
-| Update add-ons | On | Every add-on with an update (the Supervisor itself is never touched; it updates itself) |
-| Update HACS items | On | Integrations, cards and themes from HACS. **This integration is always skipped**; see [Keeping this integration updated](#keeping-this-integration-updated). |
-| Update device firmware and other update entities | On | Zigbee2MQTT / ZHA / ESPHome / Matter firmware and anything else with an `update.` entity |
-| Minimum release age | 0 days | As above, for apps |
-| Never update these | none | Choose update entities from a list to skip them every month |
-| Timeout per item | 30 min | Gives up on one item after this long and moves on |
-| Pause between items | 30 s | Breathing room between installs |
-| Wait for installs already running | On | If something is already installing (e.g. a Zigbee OTA started by hand), wait for it first |
+| Setting | Entity | Default | What it does |
+|---|---|---|---|
+| Notifications – Progress | `switch.ha_auto_maintenance_notify_progress` | On | The in-place progress notification during update runs. Logbook entries are always written. |
+| Notifications – Keep summary | `switch.ha_auto_maintenance_keep_summary` | On | Off removes the notification when the run ends |
 
-**Finish and recovery**
+### Gear menu (Configure)
+A few things can't be device settings, so they stay under **Configure**:
 
-| Option | Default | What it does |
-|---|---|---|
-| Reboot the host at the end if anything was installed | On | One reboot covers add-ons, HACS integrations and firmware. Core and OS restart by themselves when they install, so they don't count towards this. |
-| Maximum resume attempts | 3 | How many times a run may continue after Home Assistant restarts mid-run (Core and OS updates restart it on purpose). After that the run stops and reports. |
-
-### Maintenance Reboot
-
-| Option | Default | What it does |
-|---|---|---|
-| Day of month | 13 | |
-| Time | 02:00 | |
-| Type | Reboot the host | Or *Restart Home Assistant only* |
-| Skip if the host rebooted in the last (days) | 3 | Avoids a second reboot right after update night. 0 = always reboot. |
-
-If the reboot falls within 24 hours of the update window (including retry nights), you'll be asked to confirm before saving. While updates are installing, the reboot waits and retries every 15 minutes until 5:00am, then skips that month.
-
-### Notifications
-
-| Option | Default | What it does |
-|---|---|---|
-| Show progress notifications | On | The in-place notification during update runs. Logbook entries are always written. |
-| Keep the summary notification after a run | On | Off removes the notification when the run ends. |
-
-### Modules
-
-Turns **Auto Update**, **Maintenance Reboot** and **Watchdogs** on or off. Turning a module off removes its entities. To pause a module without removing anything, use its switch instead (e.g. `switch.ha_auto_maintenance_auto_update`).
+| Item | What it does |
+|---|---|
+| Exclude list | Choose update entities that are never installed by the monthly run |
+| Find watchdogs | Auto-detect watchdogs (see below) |
+| Modules | Turn **Auto Update**, **Maintenance Reboot** and **Watchdogs** on or off. Turning a module off removes its device and settings; to pause one instead, use its switch. |
 
 ---
 
@@ -179,7 +167,10 @@ On the integration page, click **Add watchdog**:
 | Reboot the host if restarts keep failing | Off | Only after the restart limit is hit |
 | Reboot the host at most once every (hours) | 12 | Prevents reboot loops |
 
-Each watchdog has **Reconfigure** and **Delete** on the integration page.
+After it's created:
+- **Timings** are on the watchdog's device page under **Configuration**: Down for before restart, Cooldown after restart, Maximum restarts per hour, Reboot host if restarts keep failing, and Reboot host at most every. Changes apply straight away.
+- **Reconfigure** (integration page) changes the name, the watched entity, the down states and the add-on.
+- **Delete** (integration page) removes it.
 
 ### Rules every watchdog follows
 - It only restarts its own add-on.
@@ -203,7 +194,7 @@ Each watchdog has **Reconfigure** and **Delete** on the integration page.
 
 The progress notification updates in place with a progress bar and the current item. **Stop updates** finishes the current item and then stops.
 
-**Run updates now** ignores the schedule (and the stop-by time) but follows every other setting.
+**Run updates now** ignores the schedule (and the stop-by time) but follows every other setting. Changing settings during a run takes effect from the next item.
 
 ---
 
@@ -224,6 +215,7 @@ The progress notification updates in place with a progress bar and the current i
 | `sensor.ha_auto_maintenance_last_reboot` | Timestamp | Host boot time, or the last reboot this integration did |
 | `button.ha_auto_maintenance_reboot_now` | Button | Waits if updates are installing |
 | `switch.ha_auto_maintenance_watchdog_<name>` | Switch | One per watchdog |
+| `number.ha_auto_maintenance_watchdog_<name>_down_for` / `_cooldown` / `_max_per_hour` / `_escalate_hours`, `switch.ha_auto_maintenance_watchdog_<name>_escalate` | Settings | Watchdog timings (see above) |
 | `sensor.ha_auto_maintenance_watchdog_<name>_status` | Sensor | OK / Down / Waiting (updates installing) / Restarting / Cooling down / Gave up / Off |
 | `sensor.ha_auto_maintenance_watchdog_<name>_last_restart` | Timestamp | |
 | `sensor.ha_auto_maintenance_watchdog_<name>_restarts_today` | Sensor | |
@@ -269,6 +261,7 @@ Problems that need you appear under **Settings → System → Repairs**:
 | Watchdog *name* gave up | Restart limit reached | When the watched entity recovers |
 | HA Auto Maintenance update not installed | A new version has waited in HACS for 3+ days | After it's installed |
 | Host reboot not available | A host reboot was asked for on a non-HAOS box | Change the reboot type, or dismiss |
+| Maintenance reboot is close to update night | Reboot day is within 24 hours of the update window | When the days are further apart |
 
 ---
 

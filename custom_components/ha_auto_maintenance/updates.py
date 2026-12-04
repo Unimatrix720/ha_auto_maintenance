@@ -110,6 +110,20 @@ def window(day: date, options: dict) -> tuple[datetime, datetime]:
     return start, stop
 
 
+def reboot_near_updates(options: dict) -> bool:
+    """Is the maintenance reboot within 24 h of the update window?"""
+    if not (options.get("mod_updates", True) and options.get("mod_reboot", True)):
+        return False
+    base = date(2001, 1, 1)
+    upd_start = datetime.combine(base.replace(day=int(options[CONF_UPD_DAY])), parse_time(options[CONF_UPD_START]))
+    upd_stop = datetime.combine(base.replace(day=int(options[CONF_UPD_DAY])), parse_time(options[CONF_UPD_STOP]))
+    if upd_stop <= upd_start:
+        upd_stop += timedelta(days=1)
+    upd_stop += timedelta(days=int(options.get(CONF_UPD_RETRY_NIGHTS, 0)))
+    rb = datetime.combine(base.replace(day=int(options["rb_day"])), parse_time(options["rb_time"]))
+    return upd_start - timedelta(hours=24) <= rb <= upd_stop + timedelta(hours=24)
+
+
 def month_key(when: datetime) -> str:
     """Return YYYY-MM."""
     return f"{when.year:04d}-{when.month:02d}"
@@ -155,6 +169,14 @@ class Updater:
                 self.hass, self._on_time, hour=t.hour, minute=t.minute, second=t.second
             )
         )
+
+    @callback
+    def reschedule(self) -> None:
+        """Settings changed: move the daily check (a running run continues)."""
+        for unsub in self._unsubs:
+            unsub()
+        self._unsubs.clear()
+        self.async_start()
 
     async def async_stop(self) -> None:
         """Stop listeners and any run (state is kept for resume)."""

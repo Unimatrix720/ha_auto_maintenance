@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "ha_auto_maintenance"
 NAME = "HA Auto Maintenance"
-VERSION = "0.1.0b1"
+VERSION = "0.1.0b2"
 
 SIGNAL_UPDATE = f"{DOMAIN}_update"
 STORAGE_VERSION = 1
@@ -138,6 +138,7 @@ ISSUE_ITEM_FAILING = "item_failing"
 ISSUE_WATCHDOG_LIMIT = "watchdog_limit"
 ISSUE_SELF_UPDATE = "integration_update_waiting"
 ISSUE_NOT_HAOS = "not_haos"
+ISSUE_REBOOT_NEAR_UPDATES = "reboot_near_updates"
 
 OLD_YAML_PREFIXES = ("automation.plotav_update_", "automation.plotav_utility_")
 OLD_YAML_KEEP = ("automation.plotav_update_self_update",)

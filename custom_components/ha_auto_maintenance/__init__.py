@@ -12,7 +12,15 @@ from .const import DOMAIN
 from .manager import Manager
 from .services import async_register_services
 
-PLATFORMS = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.SENSOR, Platform.SWITCH]
+PLATFORMS = [
+    Platform.BINARY_SENSOR,
+    Platform.BUTTON,
+    Platform.NUMBER,
+    Platform.SELECT,
+    Platform.SENSOR,
+    Platform.SWITCH,
+    Platform.TIME,
+]
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -31,13 +39,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: HamConfigEntry) -> bool:
     await manager.async_setup()
     entry.runtime_data = manager
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    entry.async_on_unload(entry.add_update_listener(_async_reload))
+    entry.async_on_unload(entry.add_update_listener(_async_entry_updated))
     return True
 
 
-async def _async_reload(hass: HomeAssistant, entry: HamConfigEntry) -> None:
-    """Options or watchdogs changed (debounced reload)."""
-    hass.config_entries.async_schedule_reload(entry.entry_id)
+async def _async_entry_updated(hass: HomeAssistant, entry: HamConfigEntry) -> None:
+    """Settings or watchdogs changed.
+
+    Setting changes (from the device pages) apply live, so a running update
+    is never interrupted. Only module on/off and added/removed/renamed
+    watchdogs need a (debounced) reload.
+    """
+    if not entry.runtime_data.async_apply_live():
+        hass.config_entries.async_schedule_reload(entry.entry_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: HamConfigEntry) -> bool:

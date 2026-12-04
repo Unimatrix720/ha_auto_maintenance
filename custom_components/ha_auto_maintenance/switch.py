@@ -10,8 +10,9 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import slugify
 
 from . import HamConfigEntry
-from .entity import DEV_UPDATES, DEV_UTILITIES, NAME, HamEntity
+from .entity import DEV_UPDATES, DEV_UTILITIES, NAME, HamEntity, OptionEntity, WatchdogOptionEntity
 from .manager import Manager
+from .settings import SWITCHES, WATCHDOG_SWITCHES, device_enabled
 from .watchdog import Watchdog
 
 
@@ -29,9 +30,13 @@ async def async_setup_entry(
             HamSwitch(mgr, DEV_UTILITIES, "maintenance_reboot", "Maintenance reboot",
                       "maintenance_reboot", "mdi:restart")
         )
+    entities += [OptionSwitch(mgr, s) for s in SWITCHES if device_enabled(mgr, s.device)]
     async_add_entities(entities)
     for sub_id, wd in mgr.watchdogs.items():
-        async_add_entities([WatchdogSwitch(mgr, wd)], config_subentry_id=sub_id)
+        async_add_entities(
+            [WatchdogSwitch(mgr, wd)] + [WatchdogOptionSwitch(mgr, wd, s) for s in WATCHDOG_SWITCHES],
+            config_subentry_id=sub_id,
+        )
 
 
 class HamSwitch(HamEntity, SwitchEntity):
@@ -69,3 +74,27 @@ class WatchdogSwitch(HamSwitch):
             "mdi:dog-service",
             device_name=f"{NAME} – Watchdog: {wd.name}",
         )
+
+
+class _OptionSwitchBase(SwitchEntity):
+    _domain = "switch"
+
+    @property
+    def is_on(self) -> bool:
+        return bool(self.option)
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        self.save(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        self.save(False)
+
+
+class OptionSwitch(OptionEntity, _OptionSwitchBase):
+    """A yes/no setting on a device page."""
+    _domain = "switch"
+
+
+class WatchdogOptionSwitch(WatchdogOptionEntity, _OptionSwitchBase):
+    """A yes/no watchdog setting."""
+    _domain = "switch"

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
-from homeassistant.helpers.entity import Entity
+from homeassistant.helpers.entity import Entity, EntityCategory
 
 from .const import DOMAIN, NAME, SIGNAL_UPDATE, VERSION
 from .manager import Manager
@@ -55,3 +55,49 @@ class HamEntity(Entity):
         self.async_on_remove(
             async_dispatcher_connect(self.hass, SIGNAL_UPDATE, self.async_write_ha_state)
         )
+
+
+class OptionEntity(HamEntity):
+    """A setting stored in the config entry's options (device Configuration card)."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, manager: Manager, setting) -> None:
+        super().__init__(manager, setting.device, f"cfg_{setting.key}", setting.name, setting.object_id)
+        self.setting = setting
+        self._attr_icon = setting.icon
+
+    @property
+    def option(self):
+        return self.mgr.options.get(self.setting.key)
+
+    def save(self, value) -> None:
+        self.mgr.async_set_option(self.setting.key, value)
+
+
+class WatchdogOptionEntity(HamEntity):
+    """A watchdog setting stored in its subentry (watchdog device page)."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, manager: Manager, wd, setting) -> None:
+        from homeassistant.util import slugify
+
+        super().__init__(
+            manager,
+            f"watchdog_{wd.subentry_id}",
+            f"watchdog_{wd.subentry_id}_{setting.key}",
+            setting.name,
+            f"watchdog_{slugify(wd.name)}_{setting.object_id}",
+            device_name=f"{NAME} – Watchdog: {wd.name}",
+        )
+        self.wd = wd
+        self.setting = setting
+        self._attr_icon = setting.icon
+
+    @property
+    def option(self):
+        return self.wd.cfg.get(self.setting.key)
+
+    def save(self, value) -> None:
+        self.mgr.async_set_watchdog_option(self.wd.subentry_id, self.setting.key, value)

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
 from types import MappingProxyType
 from typing import Any
 
@@ -18,20 +17,14 @@ from homeassistant.config_entries import (
     SubentryFlowResult,
 )
 from homeassistant.core import callback
-from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 
 from . import supervisor
 from .const import (
-    CONF_KEEP_SUMMARY,
     CONF_MOD_REBOOT,
     CONF_MOD_UPDATES,
     CONF_MOD_WATCHDOGS,
-    CONF_NOTIFY,
-    CONF_RB_DAY,
-    CONF_RB_SKIP_DAYS,
     CONF_RB_TIME,
-    CONF_RB_TYPE,
     CONF_UPD_ADDONS,
     CONF_UPD_AGE_APPS,
     CONF_UPD_AGE_SYSTEM,
@@ -53,8 +46,6 @@ from .const import (
     DEFAULT_OPTIONS,
     DOMAIN,
     NAME,
-    REBOOT_HA,
-    REBOOT_HOST,
     SUBENTRY_WATCHDOG,
     WD_ADDON,
     WD_BAD_STATES,
@@ -80,22 +71,6 @@ def _num(lo: int, hi: int, unit: str | None = None) -> selector.NumberSelector:
 DAY = _num(1, 28)
 TIME = selector.TimeSelector()
 BOOL = selector.BooleanSelector()
-
-AUTO_UPDATE_SECTIONS = {
-    "schedule": [CONF_UPD_DAY, CONF_UPD_START, CONF_UPD_STOP, CONF_UPD_RETRY_NIGHTS],
-    "system": [CONF_UPD_CORE, CONF_UPD_CORE_BACKUP, CONF_UPD_OS, CONF_UPD_AGE_SYSTEM],
-    "apps": [
-        CONF_UPD_ADDONS,
-        CONF_UPD_HACS,
-        CONF_UPD_FIRMWARE,
-        CONF_UPD_AGE_APPS,
-        CONF_UPD_EXCLUDE,
-        CONF_UPD_TIMEOUT,
-        CONF_UPD_PAUSE,
-        CONF_UPD_WAIT_INPROGRESS,
-    ],
-    "finish": [CONF_UPD_REBOOT, CONF_UPD_MAX_RESUMES],
-}
 
 FIELD_SELECTORS: dict[str, Any] = {
     CONF_UPD_DAY: DAY,
@@ -136,20 +111,6 @@ def _clean(data: dict) -> dict:
     return out
 
 
-def reboot_near_updates(options: dict) -> bool:
-    """Is the maintenance reboot within 24 h of the update window?"""
-    if not (options.get(CONF_MOD_UPDATES) and options.get(CONF_MOD_REBOOT)):
-        return False
-    base = datetime(2001, 1, 1)
-    upd_start = datetime.combine(base.replace(day=options[CONF_UPD_DAY]), parse_time(options[CONF_UPD_START]))
-    upd_stop = datetime.combine(base.replace(day=options[CONF_UPD_DAY]), parse_time(options[CONF_UPD_STOP]))
-    if upd_stop <= upd_start:
-        upd_stop += timedelta(days=1)
-    upd_stop += timedelta(days=options.get(CONF_UPD_RETRY_NIGHTS, 0))
-    rb = datetime.combine(base.replace(day=options[CONF_RB_DAY]), parse_time(options[CONF_RB_TIME]))
-    return upd_start - timedelta(hours=24) <= rb <= upd_stop + timedelta(hours=24)
-
-
 class HamConfigFlow(ConfigFlow, domain=DOMAIN):
     """Initial setup: one click, sensible defaults."""
 
@@ -176,9 +137,6 @@ class HamConfigFlow(ConfigFlow, domain=DOMAIN):
 class HamOptionsFlow(OptionsFlow):
     """Options menu."""
 
-    def __init__(self) -> None:
-        self._pending: dict | None = None
-
     @property
     def _opts(self) -> dict:
         return {**DEFAULT_OPTIONS, **self.config_entry.options}
@@ -188,82 +146,18 @@ class HamOptionsFlow(OptionsFlow):
 
     async def async_step_init(self, user_input: dict | None = None) -> ConfigFlowResult:
         return self.async_show_menu(
-            step_id="init",
-            menu_options=["auto_update", "maintenance_reboot", "find_watchdogs", "notifications", "modules"],
+            step_id="init", menu_options=["exclude_list", "find_watchdogs", "modules"]
         )
 
-    # ---------------------------------------------------------- updates
-    async def async_step_auto_update(self, user_input: dict | None = None) -> ConfigFlowResult:
+    async def async_step_exclude_list(self, user_input: dict | None = None) -> ConfigFlowResult:
         if user_input is not None:
-            flat: dict = {}
-            for value in user_input.values():
-                if isinstance(value, dict):
-                    flat.update(value)
-            flat.setdefault(CONF_UPD_EXCLUDE, [])
-            return await self._maybe_confirm({**self._opts, **_clean(flat)})
-        opts = self._opts
-        schema = {}
-        for sec, keys in AUTO_UPDATE_SECTIONS.items():
-            fields = {}
-            for key in keys:
-                default = opts.get(key)
-                if key == CONF_UPD_EXCLUDE:
-                    fields[vol.Optional(key, default=default or [])] = FIELD_SELECTORS[key]
-                else:
-                    fields[vol.Required(key, default=default)] = FIELD_SELECTORS[key]
-            schema[vol.Required(sec)] = section(vol.Schema(fields), {"collapsed": sec != "schedule"})
-        return self.async_show_form(step_id="auto_update", data_schema=vol.Schema(schema))
-
-    # ----------------------------------------------------------- reboot
-    async def async_step_maintenance_reboot(self, user_input: dict | None = None) -> ConfigFlowResult:
-        if user_input is not None:
-            return await self._maybe_confirm({**self._opts, **_clean(user_input)})
-        o = self._opts
-        schema = vol.Schema(
-            {
-                vol.Required(CONF_RB_DAY, default=o[CONF_RB_DAY]): DAY,
-                vol.Required(CONF_RB_TIME, default=o[CONF_RB_TIME]): TIME,
-                vol.Required(CONF_RB_TYPE, default=o[CONF_RB_TYPE]): selector.SelectSelector(
-                    selector.SelectSelectorConfig(
-                        options=[REBOOT_HOST, REBOOT_HA], translation_key="reboot_type"
-                    )
-                ),
-                vol.Required(CONF_RB_SKIP_DAYS, default=o[CONF_RB_SKIP_DAYS]): _num(0, 27, "days"),
-            }
-        )
-        return self.async_show_form(step_id="maintenance_reboot", data_schema=schema)
-
-    async def _maybe_confirm(self, merged: dict) -> ConfigFlowResult:
-        if reboot_near_updates(merged):
-            self._pending = merged
-            return await self.async_step_confirm_conflict()
-        return self.async_create_entry(data=merged)
-
-    async def async_step_confirm_conflict(self, user_input: dict | None = None) -> ConfigFlowResult:
-        if user_input is not None and self._pending is not None:
-            return self.async_create_entry(data=self._pending)
-        p = self._pending or self._opts
+            return self._save({CONF_UPD_EXCLUDE: user_input.get(CONF_UPD_EXCLUDE, [])})
         return self.async_show_form(
-            step_id="confirm_conflict",
-            description_placeholders={
-                "upd_day": str(p[CONF_UPD_DAY]),
-                "upd_start": p[CONF_UPD_START][:5],
-                "rb_day": str(p[CONF_RB_DAY]),
-                "rb_time": p[CONF_RB_TIME][:5],
-            },
-        )
-
-    # ------------------------------------------------------------ other
-    async def async_step_notifications(self, user_input: dict | None = None) -> ConfigFlowResult:
-        if user_input is not None:
-            return self._save(user_input)
-        o = self._opts
-        return self.async_show_form(
-            step_id="notifications",
+            step_id="exclude_list",
             data_schema=vol.Schema(
                 {
-                    vol.Required(CONF_NOTIFY, default=o[CONF_NOTIFY]): BOOL,
-                    vol.Required(CONF_KEEP_SUMMARY, default=o[CONF_KEEP_SUMMARY]): BOOL,
+                    vol.Optional(CONF_UPD_EXCLUDE, default=self._opts.get(CONF_UPD_EXCLUDE) or []):
+                    FIELD_SELECTORS[CONF_UPD_EXCLUDE]
                 }
             ),
         )
@@ -372,12 +266,14 @@ class WatchdogSubentryFlow(ConfigSubentryFlow):
         return self.async_show_form(step_id="user", data_schema=self._schema({}))
 
     async def async_step_reconfigure(self, user_input: dict | None = None) -> SubentryFlowResult:
+        """Change what is watched / restarted. Timings are on the device page."""
         subentry = self._get_reconfigure_subentry()
         if user_input is not None:
             data = _clean(user_input)
             return self.async_update_and_abort(
-                self._get_entry(), subentry, title=data[WD_NAME], data=data
+                self._get_entry(), subentry, title=data[WD_NAME], data_updates=data
             )
-        return self.async_show_form(
-            step_id="reconfigure", data_schema=self._schema(dict(subentry.data))
-        )
+        full = self._schema(dict(subentry.data)).schema
+        keep = {WD_NAME, WD_ENTITY, WD_BAD_STATES, WD_ADDON}
+        schema = vol.Schema({k: v for k, v in full.items() if str(k) in keep})
+        return self.async_show_form(step_id="reconfigure", data_schema=schema)

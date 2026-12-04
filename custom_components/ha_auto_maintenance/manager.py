@@ -23,6 +23,7 @@ from .const import (
     DEFAULT_OPTIONS,
     DOMAIN,
     ISSUE_OLD_YAML,
+    ISSUE_REBOOT_NEAR_UPDATES,
     ISSUE_SELF_UPDATE,
     NAME,
     OLD_YAML_KEEP,
@@ -35,7 +36,7 @@ from .const import (
 )
 from .maintenance import MaintenanceReboot
 from .tracker import Tracker
-from .updates import Updater, is_truthy_progress
+from .updates import Updater, is_truthy_progress, reboot_near_updates
 from .watchdog import Watchdog
 
 _LOGGER = logging.getLogger(__name__)
@@ -78,6 +79,77 @@ class Manager:
         self.own_update_entity: str | None = None
         self.own_update_available = False
         self._unsubs: list = []
+        self._snapshot = self._structure()
+
+    # ------------------------------------------------------- live changes
+    def _structure(self) -> tuple:
+        """What can only change with a reload: modules and the watchdog list."""
+        opts = {**DEFAULT_OPTIONS, **self.entry.options}
+        dogs = tuple(
+            sorted(
+                (
+                    sub.subentry_id,
+                    sub.title,
+                    sub.data.get("name"),
+                    sub.data.get("entity_id"),
+                )
+                for sub in self.entry.subentries.values()
+                if sub.subentry_type == SUBENTRY_WATCHDOG
+            )
+        )
+        return (opts[CONF_MOD_UPDATES], opts[CONF_MOD_REBOOT], opts[CONF_MOD_WATCHDOGS], dogs)
+
+    @callback
+    def async_apply_live(self) -> bool:
+        """Apply changed settings without a reload. False = reload needed."""
+        if self._structure() != self._snapshot:
+            return False
+        self.options.clear()
+        self.options.update({**DEFAULT_OPTIONS, **self.entry.options})
+        if self.updates_module:
+            self.updater.reschedule()
+        if self.reboot_module:
+            self.reboot.reschedule()
+        for sub_id, wd in self.watchdogs.items():
+            sub = self.entry.subentries.get(sub_id)
+            if sub:
+                wd.update_config(sub)
+        self._check_schedule_clash()
+        self.async_notify_entities()
+        return True
+
+    @callback
+    def _check_schedule_clash(self) -> None:
+        if reboot_near_updates(self.options):
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                ISSUE_REBOOT_NEAR_UPDATES,
+                is_fixable=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key=ISSUE_REBOOT_NEAR_UPDATES,
+                translation_placeholders={
+                    "rb_day": str(self.options["rb_day"]),
+                    "upd_day": str(self.options["upd_day"]),
+                },
+            )
+        else:
+            ir.async_delete_issue(self.hass, DOMAIN, ISSUE_REBOOT_NEAR_UPDATES)
+
+    @callback
+    def async_set_option(self, key: str, value) -> None:
+        """Save one setting (from a device-page entity)."""
+        self.hass.config_entries.async_update_entry(
+            self.entry, options={**DEFAULT_OPTIONS, **self.entry.options, key: value}
+        )
+
+    @callback
+    def async_set_watchdog_option(self, subentry_id: str, key: str, value) -> None:
+        """Save one watchdog setting (from its device page)."""
+        sub = self.entry.subentries[subentry_id]
+        self.hass.config_entries.async_update_subentry(
+            self.entry, sub, data={**sub.data, key: value}
+        )
 
     # ----------------------------------------------------------- modules
     @property
@@ -131,6 +203,7 @@ class Manager:
         self._unsubs.append(
             async_track_time_interval(self.hass, self._hourly, timedelta(hours=1))
         )
+        self._check_schedule_clash()
 
         if self.hass.state is CoreState.running:
             # Reload / install while running: no startup grace or resume

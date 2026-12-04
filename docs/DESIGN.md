@@ -1,6 +1,6 @@
 # HA Auto Maintenance — Design
 
-**Status:** Approved Dec 3 2026 · built as **0.1.0b1** (pre-release, test box only)
+**Status:** Approved Dec 3 2026 · current build **0.1.0b2** (pre-release, test box only)
 **Repo:** `Unimatrix720/ha_auto_maintenance` (private while building; switched to public before adding to HACS)
 **Domain:** `ha_auto_maintenance`
 
@@ -88,7 +88,7 @@ hacs.json  README.md  CHANGELOG.md  docs/  tests/
 
 ## 5. Auto Update module
 
-### Options (one page, four sections)
+### Settings (Updates device → Configuration; names start with the section)
 
 | Section | Option | Default |
 |---|---|---|
@@ -146,7 +146,7 @@ If the run reaches stop-by or the resume limit, it stops cleanly, writes a summa
 | Skip if the host rebooted in the last X days | 3 |
 | Hold off while updates are installing (always on; retries every 15 minutes until 05:00) | — |
 
-Saving a reboot time within 24 hours of the update window (including retry nights) shows a confirm step. The on/off is `switch.ha_auto_maintenance_maintenance_reboot`.
+These are settings on the Utilities device. A reboot within 24 hours of the update window (including retry nights) raises a Repair until the days are further apart. The on/off is `switch.ha_auto_maintenance_maintenance_reboot`.
 
 **Entities:** `switch.ha_auto_maintenance_maintenance_reboot`, `sensor.ha_auto_maintenance_next_reboot`, `sensor.ha_auto_maintenance_last_reboot`, `button.ha_auto_maintenance_reboot_now` (runs the same checks first).
 
@@ -176,16 +176,26 @@ Each watchdog is its own **config subentry**. On the integration page you get an
 
 ---
 
-## 8. Options menu
+## 8. Where settings live (0.1.0b2)
+
+Settings are **configuration entities** on the device they belong to (the device page's Configuration card). They save and apply immediately, with no reload and without interrupting a running update. Names start with their section so each section stays together in HA's alphabetical list.
+
+| Device | Settings |
+|---|---|
+| HA Auto Maintenance – Updates | Schedule – Day of month / Start time / Stop-by time / Retry nights · System – Update Core / Back up before Core / Update OS / Minimum release age · Apps – Update add-ons / Update HACS / Update firmware / Minimum release age / Timeout per item / Pause between items / Wait for running installs · Finish – Reboot at end / Maximum resume attempts |
+| HA Auto Maintenance – Utilities | Reboot – Day of month / Time / Type / Skip if rebooted within |
+| HA Auto Maintenance | Notifications – Progress / Keep summary |
+| Watchdog: <name> | Down for before restart · Cooldown after restart · Maximum restarts per hour · Reboot host if restarts keep failing · Reboot host at most every |
+
+The gear (Configure) keeps what can't be a device setting:
 
 ```
 HA Auto Maintenance → Configure
-├── Auto Update        schedule · system · apps · finish and recovery
-├── Maintenance Reboot
+├── Exclude list       update entities never installed by the run
 ├── Find watchdogs     (auto-detect)
-├── Notifications
-└── Modules            turn Auto Update / Maintenance Reboot / Watchdogs on or off
-Watchdogs: "Add watchdog" button on the integration page (subentries)
+└── Modules            turn Auto Update / Maintenance Reboot / Watchdogs on or off (reloads)
+Watchdogs: "Add watchdog" button on the integration page (subentries).
+Reconfigure = name, watched entity, down states, add-on.
 ```
 
 ---
@@ -207,6 +217,7 @@ Watchdogs: "Add watchdog" button on the integration page (subentries)
 - A watchdog hit its restart limit
 - An integration update has been waiting more than 3 days
 - Host reboot asked for on a non-HAOS box (HA restart used instead)
+- Maintenance reboot within 24 hours of the update window
 
 ---
 
@@ -223,7 +234,7 @@ Watchdogs: "Add watchdog" button on the integration page (subentries)
 
 - Versions start at **0.1.0**. Pre-releases are **0.x.ybN**. The first build is **0.1.0b1**.
 - **Test box:** HACS → this repo → turn on its "Pre-release" switch. Only this repo; everything else stays on stable.
-- **Process:** build → pytest (`pytest-homeassistant-custom-component`, 26 tests in 0.1.0b1) → GitHub pre-release → run on the test box for at least one update night and one forced watchdog failure → full release (manifest version without `bN`) → clients pick it up the next night at 12:15am.
+- **Process:** build → pytest (`pytest-homeassistant-custom-component`, 31 tests in 0.1.0b2) → GitHub pre-release → run on the test box for at least one update night and one forced watchdog failure → full release (manifest version without `bN`) → clients pick it up the next night at 12:15am.
 - Every release gets a CHANGELOG entry. The manifest version matches the release tag.
 - **HACS checklist:** repo public, `hacs.json`, a GitHub release (not just a tag), `manifest.json` with version, issue tracker and codeowners, `brand/` icon.
 
@@ -245,3 +256,4 @@ The README covers installation, each options page with every option explained, h
 4. **Disk space check:** not needed (128 GB+ drives).
 5. **Screenshots:** not in this release.
 6. **Naming:** keep `ha_auto_maintenance` for the domain and entity prefix, separate from the installer's `plotav_*` items.
+7. **Settings on device pages** (0.1.0b2): settings move from the gear to each device's Configuration card, including watchdog timings.

@@ -59,6 +59,19 @@ class Watchdog:
         self._unsub = None
         self._gave_up_notified = False
 
+    @callback
+    def update_config(self, subentry: ConfigSubentry) -> None:
+        """Settings changed on the device page: apply live."""
+        self.cfg = {**WD_DEFAULTS, **dict(subentry.data)}
+        if self.status == ST_GAVE_UP:
+            self.clear_issue()
+            self._gave_up_notified = False
+            self.status = ST_DOWN
+        self._cancel_timer()
+        if self.status in (ST_DOWN, ST_WAITING, ST_COOLDOWN):
+            self.status = ST_OK  # re-evaluate from scratch
+        self.evaluate()
+
     # --------------------------------------------------------------- data
     @property
     def entity_id(self) -> str:

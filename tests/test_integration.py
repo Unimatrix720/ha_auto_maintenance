@@ -19,7 +19,7 @@ from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.util import dt as dt_util
 
 from custom_components.ha_auto_maintenance import updates as upd_mod
-from custom_components.ha_auto_maintenance.config_flow import reboot_near_updates
+from custom_components.ha_auto_maintenance.updates import reboot_near_updates
 from custom_components.ha_auto_maintenance.const import DEFAULT_OPTIONS, DOMAIN, WD_DEFAULTS
 
 SUP = "custom_components.ha_auto_maintenance.supervisor"
@@ -138,42 +138,93 @@ async def test_config_flow_single(hass: HomeAssistant) -> None:
     assert result["type"] is FlowResultType.ABORT
 
 
-async def test_options_auto_update_sections(hass: HomeAssistant) -> None:
+async def test_device_settings_entities(hass: HomeAssistant) -> None:
+    await _setup(hass, dict(DEFAULT_OPTIONS))
+    expected = {
+        "number.ha_auto_maintenance_update_day": "26",
+        "time.ha_auto_maintenance_update_start": "01:00:00",
+        "time.ha_auto_maintenance_update_stop": "06:00:00",
+        "number.ha_auto_maintenance_update_retry_nights": "1",
+        "switch.ha_auto_maintenance_update_core": "on",
+        "switch.ha_auto_maintenance_update_core_backup": "on",
+        "switch.ha_auto_maintenance_update_os": "on",
+        "number.ha_auto_maintenance_update_min_age_system": "3",
+        "switch.ha_auto_maintenance_update_addons": "on",
+        "switch.ha_auto_maintenance_update_hacs": "on",
+        "switch.ha_auto_maintenance_update_firmware": "on",
+        "number.ha_auto_maintenance_update_min_age_apps": "0",
+        "number.ha_auto_maintenance_update_timeout": "30",
+        "number.ha_auto_maintenance_update_pause": "30",
+        "switch.ha_auto_maintenance_update_wait_inprogress": "on",
+        "switch.ha_auto_maintenance_update_reboot": "on",
+        "number.ha_auto_maintenance_update_max_resumes": "3",
+        "number.ha_auto_maintenance_reboot_day": "13",
+        "time.ha_auto_maintenance_reboot_time": "02:00:00",
+        "select.ha_auto_maintenance_reboot_type": "Reboot the host",
+        "number.ha_auto_maintenance_reboot_skip_days": "3",
+        "switch.ha_auto_maintenance_notify_progress": "on",
+        "switch.ha_auto_maintenance_keep_summary": "on",
+    }
+    for eid, state in expected.items():
+        st = hass.states.get(eid)
+        assert st is not None, eid
+        assert st.state in (state, f"{state}.0"), (eid, st.state)
+    reg = er.async_get(hass)
+    assert reg.async_get("number.ha_auto_maintenance_update_day").entity_category == "config"
+    assert reg.async_get("number.ha_auto_maintenance_update_day").original_name == "Schedule – Day of month"
+
+
+async def test_settings_apply_live_without_reload(hass: HomeAssistant) -> None:
+    entry = await _setup(hass)
+    mgr = entry.runtime_data
+    with patch.object(hass.config_entries, "async_schedule_reload") as reload:
+        await hass.services.async_call("number", "set_value", {"entity_id": "number.ha_auto_maintenance_update_day", "value": 20}, blocking=True)
+        await hass.services.async_call("time", "set_value", {"entity_id": "time.ha_auto_maintenance_update_start", "time": "02:30:00"}, blocking=True)
+        await hass.services.async_call("switch", "turn_off", {"entity_id": "switch.ha_auto_maintenance_update_os"}, blocking=True)
+        await hass.services.async_call("select", "select_option", {"entity_id": "select.ha_auto_maintenance_reboot_type", "option": "Restart Home Assistant"}, blocking=True)
+        await hass.async_block_till_done()
+        reload.assert_not_called()
+    assert mgr is entry.runtime_data
+    assert entry.options["upd_day"] == 20 and mgr.options["upd_day"] == 20
+    assert mgr.options["upd_start"] == "02:30:00"
+    assert mgr.options["upd_os"] is False
+    assert mgr.options["rb_type"] == "ha"
+    assert hass.states.get("number.ha_auto_maintenance_update_day").state == "20.0"
+    from datetime import datetime
+    nxt = mgr.updater.next_run(datetime(2026, 12, 1, tzinfo=dt_util.get_default_time_zone()))
+    assert (nxt.day, nxt.hour, nxt.minute) == (20, 2, 30)
+
+
+async def test_module_change_reloads(hass: HomeAssistant) -> None:
+    entry = await _setup(hass)
+    with patch.object(hass.config_entries, "async_schedule_reload") as reload:
+        hass.config_entries.async_update_entry(entry, options={**entry.options, "mod_reboot": False})
+        await hass.async_block_till_done()
+        reload.assert_called_once()
+
+
+async def test_options_menu_exclude_list(hass: HomeAssistant) -> None:
     entry = await _setup(hass)
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] is FlowResultType.MENU
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "auto_update"})
-    assert result["step_id"] == "auto_update"
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        {
-            "schedule": {"upd_day": 20, "upd_start": "02:30:00", "upd_stop": "05:00:00", "upd_retry_nights": 2},
-            "system": {"upd_core": True, "upd_core_backup": True, "upd_os": False, "upd_min_age_system": 5},
-            "apps": {"upd_addons": True, "upd_hacs": False, "upd_firmware": True, "upd_min_age_apps": 1,
-                     "upd_exclude": [], "upd_timeout": 45, "upd_pause": 10, "upd_wait_inprogress": True},
-            "finish": {"upd_reboot": True, "upd_max_resumes": 3},
-        },
-    )
+    assert result["menu_options"] == ["exclude_list", "find_watchdogs", "modules"]
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "exclude_list"})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"upd_exclude": ["update.foo"]})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
-    assert entry.options["upd_day"] == 20
-    assert entry.options["upd_os"] is False
-    assert entry.options["upd_start"] == "02:30:00"
-    assert entry.options["rb_day"] == 13  # untouched
+    assert entry.options["upd_exclude"] == ["update.foo"]
+    assert entry.options["upd_day"] == 26
 
 
-async def test_reboot_conflict_confirm(hass: HomeAssistant) -> None:
-    entry = await _setup(hass)
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "maintenance_reboot"})
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"rb_day": 27, "rb_time": "02:00:00", "rb_type": "host", "rb_skip_days": 3}
-    )
-    assert result["step_id"] == "confirm_conflict"
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {})
-    assert result["type"] is FlowResultType.CREATE_ENTRY
+async def test_reboot_near_updates_repair(hass: HomeAssistant) -> None:
+    await _setup(hass)
+    assert ir.async_get(hass).async_get_issue(DOMAIN, "reboot_near_updates") is None
+    await hass.services.async_call("number", "set_value", {"entity_id": "number.ha_auto_maintenance_reboot_day", "value": 27}, blocking=True)
     await hass.async_block_till_done()
-    assert entry.options["rb_day"] == 27
+    assert ir.async_get(hass).async_get_issue(DOMAIN, "reboot_near_updates") is not None
+    await hass.services.async_call("number", "set_value", {"entity_id": "number.ha_auto_maintenance_reboot_day", "value": 13}, blocking=True)
+    await hass.async_block_till_done()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, "reboot_near_updates") is None
 
 
 def test_reboot_near_updates() -> None:
@@ -464,3 +515,40 @@ async def test_progress_action(hass: HomeAssistant) -> None:
 async def test_unload(hass: HomeAssistant) -> None:
     entry = await _setup(hass)
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_watchdog_device_settings(hass: HomeAssistant) -> None:
+    eid = "binary_sensor.z2m_shop_bridge_connection_state"
+    hass.states.async_set(eid, "on")
+    entry = await _setup(hass, subentries=[_wd_sub()])
+    mgr = entry.runtime_data
+    for e in ("number.ha_auto_maintenance_watchdog_shop_down_for", "number.ha_auto_maintenance_watchdog_shop_cooldown",
+              "number.ha_auto_maintenance_watchdog_shop_max_per_hour", "number.ha_auto_maintenance_watchdog_shop_escalate_hours",
+              "switch.ha_auto_maintenance_watchdog_shop_escalate"):
+        assert hass.states.get(e) is not None, e
+    with patch.object(hass.config_entries, "async_schedule_reload") as reload:
+        await hass.services.async_call("number", "set_value", {"entity_id": "number.ha_auto_maintenance_watchdog_shop_down_for", "value": 2}, blocking=True)
+        await hass.async_block_till_done()
+        reload.assert_not_called()
+    wd = next(iter(mgr.watchdogs.values()))
+    assert wd.cfg["down_for"] == 2
+    with patch(f"{SUP}.restart_addon", new=AsyncMock()) as restart:
+        hass.states.async_set(eid, "off")
+        await hass.async_block_till_done()
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=3))
+        await hass.async_block_till_done()
+        restart.assert_awaited_once()
+
+
+async def test_watchdog_reconfigure_keeps_timings(hass: HomeAssistant) -> None:
+    entry = await _setup(hass, subentries=[_wd_sub(down_for=7)])
+    sub_id = next(iter(entry.subentries))
+    with patch(f"{SUP}.addons", return_value={"z2m_shop": "Z2M Shop", "z2m_new": "Z2M New"}):
+        result = await entry.start_subentry_reconfigure_flow(hass, sub_id)
+        assert set(map(str, result["data_schema"].schema)) == {"name", "entity_id", "bad_states", "addon"}
+        result = await hass.config_entries.subentries.async_configure(
+            result["flow_id"], {"name": "Shop", "entity_id": "binary_sensor.z2m_shop_bridge_connection_state", "bad_states": ["off"], "addon": "z2m_new"}
+        )
+    assert result["type"] is FlowResultType.ABORT
+    data = entry.subentries[sub_id].data
+    assert data["addon"] == "z2m_new" and data["down_for"] == 7

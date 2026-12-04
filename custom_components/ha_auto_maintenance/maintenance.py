@@ -56,6 +56,14 @@ class MaintenanceReboot:
             )
         )
 
+    @callback
+    def reschedule(self) -> None:
+        """Settings changed: move the daily check."""
+        for unsub in self._unsubs:
+            unsub()
+        self._unsubs.clear()
+        self.async_start()
+
     async def async_stop(self) -> None:
         for unsub in self._unsubs:
             unsub()
