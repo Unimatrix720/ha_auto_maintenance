@@ -17,7 +17,8 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: HamConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
     async_add_entities([UpdatingSensor(entry.runtime_data), OnBatterySensor(entry.runtime_data)])
-
+    mgr_ = entry.runtime_data
+    mgr_.platforms_ok.add("binary_sensor")
 
 class UpdatingSensor(HamEntity, BinarySensorEntity):
     """On while anything is actually installing (worked out live)."""

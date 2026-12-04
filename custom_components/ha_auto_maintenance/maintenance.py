@@ -126,11 +126,7 @@ class MaintenanceReboot:
             if scheduled and self._give_up and dt_util.now() < self._give_up:
                 self._set_status(f"Waiting ({why})")
                 self.mgr.tracker.log(f"Maintenance reboot waiting: {why}")
-                self._retry_unsub = async_call_later(
-                    self.hass,
-                    REBOOT_RETRY_MINUTES * 60,
-                    lambda _: self.hass.async_create_task(self.async_attempt(scheduled=True)),
-                )
+                self._retry_unsub = async_call_later(self.hass, REBOOT_RETRY_MINUTES * 60, self._on_retry)
                 return "waiting"
             self._set_status(f"Skipped ({why})")
             self.mgr.tracker.log(f"Maintenance reboot skipped: {why}")
@@ -156,6 +152,11 @@ class MaintenanceReboot:
         else:
             await supervisor.restart_ha(self.hass)
         return "rebooted" if use_host else "restarted"
+
+    @callback
+    def _on_retry(self, _now) -> None:
+        """Runs on the event loop (a plain lambda would run in a thread)."""
+        self.hass.async_create_task(self.async_attempt(scheduled=True))
 
     def _set_status(self, status: str) -> None:
         self.status = status

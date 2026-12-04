@@ -580,3 +580,31 @@ async def test_migrate_store() -> None:
     assert data["history_other"] == [{"x": 1}]
     assert data["seen_v"]["e:update.a:2"] == "2026-01-01T00:00:00+00:00"
     assert data["switches"] == {"auto_os": False, "auto_other": False}
+
+
+# ------------------------------------------------------------------ 0.2.0b2
+async def test_diagnostics_redacts(hass: HomeAssistant) -> None:
+    from custom_components.ha_auto_maintenance.diagnostics import async_get_config_entry_diagnostics
+
+    await _add_device_update(hass, "update.kitchen_fw", "mqtt", "k1", device_ident="kitchen")
+    entry = await _setup(hass, _opts(smtp_password="secret", smtp_user="me@example.com", email_to="t@example.com"))
+    diag = await async_get_config_entry_diagnostics(hass, entry)
+    assert diag["options"]["smtp_password"] == "**REDACTED**"
+    assert diag["options"]["email_to"] == "**REDACTED**"
+    assert diag["integrations"]["mqtt"]["order"] == 1
+    assert "other" in diag["updaters"] and "preview" in diag["updaters"]["other"]
+    assert any("kitchen" in k or "update.kitchen_fw" in v for k, v in diag["lanes_now"].items() for v in [", ".join(v)])
+
+
+async def test_cleanup_keeps_entities_of_unknown_platforms(hass: HomeAssistant) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, title="HA Auto Maintenance", data={}, options=_opts())
+    entry.add_to_hass(hass)
+    reg = er.async_get(hass)
+    reg.async_get_or_create("light", DOMAIN, f"{entry.entry_id}_some_light", config_entry=entry)
+    reg.async_get_or_create("switch", DOMAIN, f"{entry.entry_id}_auto_update", config_entry=entry)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    # switch platform set up fine -> its retired entity is removed
+    assert reg.async_get_entity_id("switch", DOMAIN, f"{entry.entry_id}_auto_update") is None
+    # no "light" platform loaded -> left alone
+    assert reg.async_get_entity_id("light", DOMAIN, f"{entry.entry_id}_some_light") is not None

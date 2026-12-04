@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.0b2 – Order per integration, diagnostics, fixes
+
+**New**
+- **Integrations – *name* order** (1–10, default 1) on Other Updates. Strict: every integration in a lower order is finished (installed, failed, timed out, too new, excluded or off) before the next order starts, across nights if need be. Lanes still run in parallel within an order. Shown in the preview.
+- **All watchdogs hold off while coordinator firmware installs** (SMLIGHT, ZBT-1 / ZBT-2, Yellow).
+- **Download diagnostics** on the integration: run state, history, preview, integrations (mode / age / order / lane), release-age clocks, watchdogs, UPS, email status, Repairs. Passwords, SMTP login and email addresses are redacted.
+
+**Fixes**
+- A run didn't resume after a restart (the 10-minute startup delay and the maintenance reboot's 15-minute retry ran from a background thread – the log showed *async_create_task from a thread other than the event loop*).
+- Stop / failed health check / UPS: every lane now **finishes the item it's on** before stopping instead of being cut off mid-install.
+- No problem email for runs postponed by the UPS (that's *Email – UPS on battery during a run*).
+- Removing old entities only happens for platforms that loaded fine, so a platform error can't delete customised entities.
+- Removed the deprecated "connected via" link between the devices.
+
 ## 0.2.0b1 – OS / Other Updates, integration control, lanes, email
 
 **Devices**

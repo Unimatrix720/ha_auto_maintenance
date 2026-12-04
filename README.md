@@ -124,12 +124,13 @@ The Supervisor is never touched – it updates itself.
 | HACS – Update / Minimum release age | On / 0 | HACS shows as `hacs` or `marketplace` – both work. This integration itself is always skipped |
 | **Integrations – *name*** (one per integration) | Night window | **Off** never updated · **Night window** only between start and stop-by (and retry nights) · **Any time** keeps going around the clock after stop-by |
 | **Integrations – *name* age** (one per integration) | 0 days | Minimum release age for that integration |
+| **Integrations – *name* order** (one per integration) | 1 | Stage 1–10. **Every integration in a lower order is finished before a higher order starts** (see below) |
 | Any time – Keep going for | 5 days | How long *Any time* items keep going after the start; the rest waits for next month |
 | Catch-up (× age) | 2 | 0 = never |
 | Timeout per item / Pause between items | 30 min / 30 s | |
 | Reboot after add-ons / HACS | On | One host reboot after phase 1, before device firmware starts |
 
-Integrations are found automatically from the update entities on the box. A new one gets its dropdown (Night window) within the hour. To keep one device out, disable its update entity or add it to the **Exclude list**.
+Integrations are found automatically from the update entities on the box. A new one gets its dropdown (Night window), age 0 and order 1 within the hour. To keep one device out, disable its update entity or add it to the **Exclude list**.
 
 ### Utilities
 
@@ -164,7 +165,15 @@ Core (backup first) → OS, one at a time. Core restarts Home Assistant and OS r
 ### Other Updates
 **Phase 1 – add-ons and HACS** (night window): one at a time with nothing else running. Add-ons are backed up first. Then **one host reboot** if anything was installed, and the run continues after startup.
 
-**Phase 2 – device firmware in lanes**:
+**Phase 2 – integrations, by order, in lanes.** Order 1 runs first; order 2 only starts when **everything in order 1 is finished** – installed, failed, timed out, too new, excluded or off all count as finished. If the night ends, order 1 carries on the next night (retry night / any-time days) and order 2 waits for it. All integrations start at order 1 (everything in parallel). A typical setup:
+
+| Order | Integrations |
+|---|---|
+| 1 | Coordinators – SMLIGHT, ZBT-1 / ZBT-2, Yellow |
+| 2 | Everything else – UniFi, Shelly, ESPHome, WLED… |
+| 3 | Zigbee / Z-Wave OTAs (MQTT, ZHA, Z-Wave JS) – the slow ones |
+
+Within one order, items go in **lanes**:
 
 | Lane | Made of |
 |---|---|
@@ -178,7 +187,7 @@ Each lane installs **one item at a time**; lanes run **in parallel**. Example: a
 - *Night window* items stop at stop-by and continue on retry nights.
 - *Any time* items keep going around the clock for up to *Any time – Keep going for* days.
 - No reboot after firmware – devices restart themselves.
-- SMLIGHT / ZBT-1 coordinator firmware is a normal integration in the "everything else" lane. It can run while its own Zigbee lane is mid-OTA; that OTA fails and is retried.
+- SMLIGHT / ZBT-1 coordinator firmware is a normal integration in the "everything else" lane. Give coordinators a lower order than MQTT / ZHA so no OTA is running while a coordinator flashes. While coordinator firmware installs, **all watchdogs hold off**.
 
 ### Rules for every item
 - **Never started on top of another install** – including the item itself, if an earlier attempt timed out but is still running on the device. If it's still busy after the timeout, the run ends as unfinished and continues next time. An item that timed out but finishes later is recorded as installed.
@@ -187,7 +196,7 @@ Each lane installs **one item at a time**; lanes run **in parallel**. Example: a
 
 **Preview** – `sensor.ha_auto_maintenance_os_pending` / `…_other_pending` count what the next run will install; the `preview` attribute shows every pending update with its plan and lane.
 **History** – `sensor.ha_auto_maintenance_os_status` / `…_other_status` keep the last 12 runs in `history`.
-**Run now** ignores the schedule and stop-by; everything else applies. **Stop** finishes the current item(s) and stops.
+**Run now** ignores the schedule and stop-by; everything else applies. **Stop** (and a failed health check or UPS on battery) lets **every lane finish the item it's on**, then stops – nothing is cut off mid-install.
 
 ---
 
@@ -249,7 +258,7 @@ A watchdog watches one entity and restarts one add-on when that entity stays dow
 
 ### Rules
 - Only restarts its own add-on; nothing in the first 10 minutes after HA starts.
-- **Holds off** while Core / OS / an add-on / a HACS item is installing (they restart what's being watched), and while an **OTA is running on its own network** (same Z2M bridge, ZHA or Z-Wave entry). Watchdogs for other networks keep working. If "in progress" sticks longer than *Timeout per item*, the OTA is treated as dead and the watchdog acts.
+- **Holds off** while Core / OS / an add-on / a HACS item is installing (they restart what's being watched), while **coordinator firmware** is installing (SMLIGHT, ZBT-1 / ZBT-2, Yellow – all watchdogs, since HA can't tell which bridge a coordinator serves), and while an **OTA is running on its own network** (same Z2M bridge, ZHA or Z-Wave entry). Watchdogs for other networks keep working. If "in progress" sticks longer than *Timeout per item*, the OTA is treated as dead and the watchdog acts.
 - Host reboot only if *Reboot host if restarts keep failing* is on, after the restart limit, once per *Watchdogs – Host reboot at most every* across all watchdogs, never while installing or on UPS battery.
 
 ### Seeing what's happening
@@ -347,6 +356,7 @@ It uses `update.ha_auto_maintenance`, or the entity shown in the `integration_up
 
 ## Troubleshooting
 
+- **Diagnostics**: *Settings → Devices & services → HA Auto Maintenance → ⋮ → Download diagnostics* gives one file with run state and history, preview, every integration's mode / age / order / lane, release-age clocks, watchdogs, UPS and email status, and open Repairs. Passwords, the SMTP login and email addresses are removed. Attach it when reporting a problem.
 - **Logbook**: filter by *HA Auto Maintenance*.
 - **Last run / lanes**: attributes of `sensor.ha_auto_maintenance_other_status` (`now`, `last_run_items`, `history`).
 - **Debug logs**:

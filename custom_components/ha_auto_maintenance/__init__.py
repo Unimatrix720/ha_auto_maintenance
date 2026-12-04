@@ -72,7 +72,9 @@ def _remove_stale(hass: HomeAssistant, entry: ConfigEntry, manager: Manager) -> 
     that moved, the old Updates device, integrations' old entities)."""
     ereg = er.async_get(hass)
     for ent in er.async_entries_for_config_entry(ereg, entry.entry_id):
-        if ent.unique_id not in manager.created_unique_ids:
+        # only where that platform set up fine – a platform that hit an error
+        # keeps its entities (and any names / IDs you customised)
+        if ent.unique_id not in manager.created_unique_ids and ent.domain in manager.platforms_ok:
             ereg.async_remove(ent.entity_id)
     dreg = dr.async_get(hass)
     for dev in dr.async_entries_for_config_entry(dreg, entry.entry_id):

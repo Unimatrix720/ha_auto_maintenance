@@ -1,6 +1,6 @@
 # HA Auto Maintenance — Design
 
-**Status:** Approved Dec 3 2026 · current build **0.2.0b1** (pre-release, test box only)
+**Status:** Approved Dec 3 2026 · current build **0.2.0b2** (pre-release, test box only)
 **Repo:** `Unimatrix720/ha_auto_maintenance` (private while building; switched to public before adding to HACS)
 **Domain:** `ha_auto_maintenance`
 
@@ -236,7 +236,7 @@ Reconfigure = name, watched entity, down states, add-on.
 
 - Versions start at **0.1.0**. Pre-releases are **0.x.ybN**. The first build is **0.1.0b1**.
 - **Test box:** HACS → this repo → turn on its "Pre-release" switch. Only this repo; everything else stays on stable.
-- **Process:** build → pytest (`pytest-homeassistant-custom-component`, 53 tests in 0.2.0b1) → GitHub pre-release → run on the test box for at least one update night and one forced watchdog failure → full release (manifest version without `bN`) → clients pick it up the next night at 12:15am.
+- **Process:** build → pytest (`pytest-homeassistant-custom-component`, 61 tests in 0.2.0b2) → GitHub pre-release → run on the test box for at least one update night and one forced watchdog failure → full release (manifest version without `bN`) → clients pick it up the next night at 12:15am.
 - Every release gets a CHANGELOG entry. The manifest version matches the release tag.
 - **HACS checklist:** repo public, `hacs.json`, a GitHub release (not just a tag), `manifest.json` with version, issue tracker and codeowners, `brand/` icon.
 
@@ -265,4 +265,5 @@ The README covers installation, each options page with every option explained, h
 11. **0.1.0b5:** UPS dropdown finds NUT / APC UPS Daemon entities by integration (not by name); excludes own entities.
 12. **0.1.0b6:** UPS moved to the gear (any entity + optional states), On UPS battery follows the pick live; never re-run an install still in progress; health checks before starting and after the final reboot (four checkpoints); HACS recognised as `marketplace` too, so the integration skips its own update entity `update.ha_auto_maintenance`.
 13. **0.2.0b1 (built Dec 4):** see `PLAN_0.2.0.md` – OS Updates / Other Updates devices with separate schedules, per-integration dropdowns (Off / Night window / Any time, default Night), age per version + catch-up at 2× (0 = never), lanes per Zigbee/Z-Wave network, watchdogs hold off only for their own network, refresh before failed, email (SMTP) + notify service with run summary option (default problems only).
+14. **0.2.0b2 (built Dec 4):** strict per-integration order (1–10, default 1; failed / timed out = finished; add-ons/HACS always first); all watchdogs hold off during coordinator firmware (smlight, homeassistant_sky_connect / connect_zbt2 / yellow / hardware); halt lets each lane finish its current item; no problem email for UPS postponements; stale-entity cleanup only for platforms that set up OK; via_device removed; @callback for the startup-delay and reboot-retry timers (fixes resume after restart); Download diagnostics (redacts SMTP password/user and email addresses).
 14. **Later / not yet:** week-based schedule, installer "switch client to HACS" option, watchdog dependencies, screenshots.

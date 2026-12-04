@@ -19,7 +19,8 @@ async def async_setup_entry(
 ) -> None:
     mgr = entry.runtime_data
     async_add_entities([OptionTime(mgr, s) for s in TIMES if device_enabled(mgr, s)])
-
+    mgr_ = entry.runtime_data
+    mgr_.platforms_ok.add("time")
 
 class OptionTime(OptionEntity, TimeEntity):
     _domain = "time"

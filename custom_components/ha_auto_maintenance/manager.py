@@ -32,6 +32,7 @@ from .const import (
     CONF_MOD_REBOOT,
     CONF_MOD_WATCHDOGS,
     CONF_OTHER_INT_AGE,
+    COORDINATOR_PLATFORMS,
     CONF_OTHER_INT_MODE,
     CONF_OTHER_TIMEOUT,
     MODE_NIGHT,
@@ -114,6 +115,7 @@ class Manager:
         self._network_busy_since: dict[str, object] = {}
         self.platforms_ready = False
         self.created_unique_ids: set[str] = set()
+        self.platforms_ok: set[str] = set()
         self.watchdogs: dict[str, Watchdog] = {}
         self.started_at = None
         self.old_yaml: list[str] = []
@@ -286,11 +288,7 @@ class Manager:
         self._hourly(None)
         if resume and self.updates_module:
             self._unsubs.append(
-                async_call_later(
-                    self.hass,
-                    STARTUP_DELAY,
-                    lambda _: self.hass.async_create_task(self._delayed_start()),
-                )
+                async_call_later(self.hass, STARTUP_DELAY, self._on_startup_delay)
             )
         elif self.updates_module:
             # e.g. a reload while a run was waiting to resume
@@ -298,6 +296,11 @@ class Manager:
                 run = upd.run
                 if run and run.get("state") in ("running", "rebooting") and not upd.active:
                     self.hass.async_create_task(upd.async_on_started())
+
+    @callback
+    def _on_startup_delay(self, _now) -> None:
+        """Runs on the event loop (a plain lambda would run in a thread)."""
+        self.hass.async_create_task(self._delayed_start())
 
     async def _delayed_start(self) -> None:
         self._hourly(None)
@@ -355,6 +358,16 @@ class Manager:
         for upd in self.updaters.values():
             if upd.installing_groups & {"core", "os", "addon", "hacs"}:
                 return True
+            # coordinator firmware takes its bridge offline, and HA can't tell
+            # which bridge a coordinator serves: every watchdog holds off
+            if upd.installing_domains & set(COORDINATOR_PLATFORMS):
+                return True
+        reg = er.async_get(self.hass)
+        for s in self.hass.states.async_all("update"):
+            if is_truthy_progress(s.attributes.get("in_progress")):
+                ent = reg.async_get(s.entity_id)
+                if ent and ent.platform in COORDINATOR_PLATFORMS:
+                    return True
         lane, _ = lane_of(self.hass, entity_id)
         if lane == "other":
             return False
@@ -435,6 +448,11 @@ class Manager:
         results = run.get("results", {}).values()
         failed = [r for r in results if r.get("result") in (R_FAILED, R_TIMED_OUT)]
         waiting = [r for r in results if r.get("result") == R_TOO_NEW]
+        reason = str(run.get("reason") or "")
+        if reason.startswith(("Postponed: running on UPS", "Reboot postponed: running on UPS")):
+            return  # covered by "Email – UPS on battery during a run"
+        # a run only ends "unfinished" after its last night (lanes wait for
+        # the next night inside the run), so this is a real "left over"
         problem = run.get("state") != S_DONE or bool(failed)
         mode = self.options.get(CONF_EMAIL_SUMMARY, SUMMARY_OFF)
         send = (problem and (self.options.get(CONF_EMAIL_PROBLEMS) or mode != SUMMARY_OFF)) or (

@@ -432,3 +432,112 @@ async def test_schedule_should_start(hass: HomeAssistant) -> None:
     other.run = None
     nxt = other.next_run(datetime(2026, 12, 1, tzinfo=tz))
     assert (nxt.day, nxt.hour) == (26, 2)
+
+
+# ------------------------------------------------------------------ 0.2.0b2
+async def test_order_is_strict(hass: HomeAssistant, lane_install) -> None:
+    await _add_device_update(hass, "update.slzb_core", "smlight", "slzb")
+    mqtt = MockConfigEntry(domain="mqtt", title="Mosquitto broker")
+    mqtt.add_to_hass(hass)
+    from homeassistant.helpers import device_registry as dr
+
+    dr.async_get(hass).async_get_or_create(config_entry_id=mqtt.entry_id, identifiers={("mqtt", "bridge")}, name="Bridge")
+    for n in range(2):
+        await _add_device_update(hass, f"update.sw_{n}", "mqtt", f"sw{n}", entry=mqtt, device_ident=f"sw{n}", via="bridge")
+    await _add_device_update(hass, "update.lamp", "shelly", "s1")
+    entry = await _setup(hass, _opts(other_int_order={"smlight": 1, "mqtt": 2, "shelly": 3}))
+    upd = entry.runtime_data.updaters["other"]
+    order = {p["name"]: p["order"] for p in upd.preview()}
+    assert order == {"update.slzb_core": 1, "update.sw_0": 2, "update.sw_1": 2, "update.lamp": 3}
+    await _run(upd)
+    seq = lane_install["order"]
+    assert seq[0] == "update.slzb_core"
+    assert set(seq[1:3]) == {"update.sw_0", "update.sw_1"}
+    assert seq[3] == "update.lamp"
+    assert lane_install["max_overall"] == 1  # each stage had one lane at a time here
+
+
+async def test_order_default_all_one_runs_in_parallel(hass: HomeAssistant, lane_install) -> None:
+    await _add_device_update(hass, "update.slzb_core", "smlight", "slzb")
+    await _add_device_update(hass, "update.sw_0", "mqtt", "sw0", device_ident="sw0")
+    entry = await _setup(hass)
+    upd = entry.runtime_data.updaters["other"]
+    assert hass.states.get("number.ha_auto_maintenance_other_integration_smlight_order").state == "1.0"
+    await _run(upd)
+    assert lane_install["max_overall"] == 2
+
+
+async def test_halt_lets_other_lanes_finish(hass: HomeAssistant) -> None:
+    mqtt = MockConfigEntry(domain="mqtt", title="Mosquitto broker")
+    mqtt.add_to_hass(hass)
+    await _add_device_update(hass, "update.fast", "mqtt", "fast", entry=mqtt, device_ident="a")
+    await _add_device_update(hass, "update.slow", "zha", "slow", device_ident="b")
+    started = asyncio.Event()
+
+    async def _install(call: ServiceCall) -> None:
+        eid = call.data["entity_id"]
+        st = hass.states.get(eid)
+        if eid == "update.slow":
+            started.set()
+            await asyncio.sleep(0.2)
+        else:
+            await started.wait()
+        hass.states.async_set(eid, "off", {**st.attributes, "installed_version": "1.1"})
+
+    hass.services.async_register("update", "install", _install)
+    entry = await _setup(hass)
+    upd = entry.runtime_data.updaters["other"]
+    with patch.object(upd, "_health_gate", AsyncMock(side_effect=lambda run, when, **kw: (
+            not when.startswith("after update.fast")) or (run.__setitem__("halt", "Stopped: health check failed") or run.__setitem__("halt_state", "stopped") or False))):
+        await _run(upd)
+    res = upd.run["results"]
+    assert res["update.fast"]["result"] == "installed"
+    assert res["update.slow"]["result"] == "installed"  # finished, not cut off
+    assert upd.run["state"] == "stopped"
+
+
+async def test_watchdogs_hold_off_during_coordinator_firmware(hass: HomeAssistant) -> None:
+    hass.states.async_set("binary_sensor.z2m_shop_bridge_connection_state", "on")
+    await _add_device_update(hass, "update.slzb_core", "smlight", "slzb")
+    entry = await _setup(hass, subentries=[_wd_sub()])
+    mgr = entry.runtime_data
+    assert not mgr.busy_for_watchdog("binary_sensor.z2m_shop_bridge_connection_state")
+    st = hass.states.get("update.slzb_core")
+    hass.states.async_set("update.slzb_core", "on", {**st.attributes, "in_progress": True})
+    assert mgr.busy_for_watchdog("binary_sensor.z2m_shop_bridge_connection_state")
+    hass.states.async_set("update.slzb_core", "on", {**st.attributes, "in_progress": False})
+    mgr.updaters["other"].installing_domains.add("smlight")
+    assert mgr.busy_for_watchdog("binary_sensor.z2m_shop_bridge_connection_state")
+
+
+async def test_ups_postpone_sends_no_run_email(hass: HomeAssistant) -> None:
+    await _add_device_update(hass, "update.lamp", "shelly", "s1")
+    hass.states.async_set("binary_sensor.ups_on_battery", "on")
+    entry = await _setup(hass, _opts(ups_entity="binary_sensor.ups_on_battery", smtp_host="smtp.example.com", email_to="t@example.com"))
+    mgr = entry.runtime_data
+    with patch.object(mgr.notifier, "async_send", AsyncMock(return_value=True)) as send:
+        await _run(mgr.updaters["other"])
+        await hass.async_block_till_done()
+    send.assert_not_awaited()  # Email – UPS on battery is off by default
+
+
+async def test_resume_after_startup_delay(hass: HomeAssistant, install_calls, freezer) -> None:
+    from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+    from homeassistant.core import CoreState
+
+    _add_update(hass, "update.home_assistant_operating_system_update", "hassio", "home_assistant_os_version_latest")
+    hass.set_state(CoreState.not_running)
+    entry = await _setup(hass)
+    upd = entry.runtime_data.updaters["os"]
+    upd.run = {"kind": "manual", "month": "2026-12", "state": "running", "results": {}, "current": {},
+               "resumes": 0, "nights": [], "planned_restart": True, "started": dt_util.utcnow().isoformat()}
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await hass.async_block_till_done()
+    assert not upd.active  # waits 10 minutes first
+    freezer.tick(timedelta(minutes=11))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    if upd._task:
+        await upd._task
+    assert [c["entity_id"] for c in install_calls] == ["update.home_assistant_operating_system_update"]
+    assert upd.run["state"] == "done" and upd.run["resumes"] == 0

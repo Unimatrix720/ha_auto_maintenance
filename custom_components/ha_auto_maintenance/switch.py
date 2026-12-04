@@ -38,7 +38,8 @@ async def async_setup_entry(
             [WatchdogSwitch(mgr, wd)] + [WatchdogOptionSwitch(mgr, wd, s) for s in WATCHDOG_SWITCHES],
             config_subentry_id=sub_id,
         )
-
+    mgr_ = entry.runtime_data
+    mgr_.platforms_ok.add("switch")
 
 class HamSwitch(HamEntity, SwitchEntity):
     """On/off stored in the integration's storage (no reload needed)."""

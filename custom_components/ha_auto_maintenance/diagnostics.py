@@ -1,0 +1,74 @@
+"""Diagnostics: one-click download of run state, settings and history."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from homeassistant.components.diagnostics import async_redact_data
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import issue_registry as ir
+
+from . import HamConfigEntry
+from .const import CONF_EMAIL_FROM, CONF_EMAIL_TO, CONF_SMTP_PASSWORD, CONF_SMTP_USER, DOMAIN, VERSION
+
+TO_REDACT = {CONF_SMTP_PASSWORD, CONF_SMTP_USER, CONF_EMAIL_TO, CONF_EMAIL_FROM}
+
+
+async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: HamConfigEntry) -> dict[str, Any]:
+    mgr = entry.runtime_data
+    data = mgr.store.data
+    updaters: dict[str, Any] = {}
+    for kind, upd in mgr.updaters.items():
+        updaters[kind] = {
+            "module_on": mgr.module_on(kind),
+            "auto_update_switch": mgr.switch_on(f"auto_{kind}"),
+            "status": upd.status,
+            "now": dict(upd.lanes),
+            "active": upd.active,
+            "next_run": upd.next_run().isoformat() if upd.next_run() else None,
+            "run": data.get(f"run_{kind}"),
+            "history": data.get(f"history_{kind}", []),
+            "preview": upd.preview(),
+        }
+    integrations = {}
+    other = mgr.updaters["other"]
+    for domain in mgr.integration_domains():
+        integrations[domain] = {
+            "name": mgr.integration_name(domain),
+            "mode": other.int_mode(domain),
+            "age_days": other.min_age("integration", domain),
+            "order": other.int_order(domain),
+        }
+    lanes: dict[str, list[str]] = {}
+    for kind, upd in mgr.updaters.items():
+        for it in upd._items():
+            lanes.setdefault(f"{kind}: {it['lane_name']} (order {it['order']})", []).append(it["entity_id"])
+    watchdogs = {
+        wd.name: {
+            "entity_id": wd.entity_id,
+            "addon": wd.addon,
+            "status": wd.status,
+            "settings": wd.cfg,
+            "restarts_today": wd.restarts_today,
+            "last_restart": wd.last_restart.isoformat() if wd.last_restart else None,
+        }
+        for wd in mgr.watchdogs.values()
+    }
+    issues = [issue_id for (domain, issue_id) in ir.async_get(hass).issues if domain == DOMAIN]
+    return {
+        "version": VERSION,
+        "options": async_redact_data(dict(entry.options), TO_REDACT),
+        "updaters": updaters,
+        "integrations": integrations,
+        "lanes_now": lanes,
+        "release_age": {"seen_versions": data.get("seen_v", {}), "waiting_since": data.get("waiting_since", {})},
+        "watchdogs": watchdogs,
+        "watchdog_store": data.get("watchdogs", {}),
+        "ups": {"entity": mgr.options.get("ups_entity"), "on_battery": mgr.on_battery()},
+        "email": {"configured": mgr.notifier.configured, "last_error": mgr.notifier.last_error, "sent": mgr.notifier.sent},
+        "own_update_entity": mgr.own_update_entity,
+        "old_yaml_automations_on": mgr.old_yaml,
+        "fail_streaks": data.get("fail_streak", {}),
+        "repairs": issues,
+        "switches": data.get("switches", {}),
+    }

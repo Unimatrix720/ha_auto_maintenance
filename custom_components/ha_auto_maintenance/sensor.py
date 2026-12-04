@@ -38,7 +38,8 @@ async def async_setup_entry(
             [WatchdogStatusSensor(mgr, wd), WatchdogLastRestartSensor(mgr, wd), WatchdogCountSensor(mgr, wd)],
             config_subentry_id=sub_id,
         )
-
+    mgr_ = entry.runtime_data
+    mgr_.platforms_ok.add("sensor")
 
 class _Sensor(HamEntity, SensorEntity):
     _domain = "sensor"

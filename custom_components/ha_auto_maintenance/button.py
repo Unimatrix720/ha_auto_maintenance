@@ -26,7 +26,8 @@ async def async_setup_entry(
     if mgr.reboot_module:
         entities.append(RebootNowButton(mgr))
     async_add_entities(entities)
-
+    mgr_ = entry.runtime_data
+    mgr_.platforms_ok.add("button")
 
 class _Button(HamEntity, ButtonEntity):
     _domain = "button"

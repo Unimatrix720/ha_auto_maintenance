@@ -45,7 +45,8 @@ async def async_setup_entry(
         for domain in mgr.integration_domains():
             entities.append(IntegrationModeSelect(mgr, domain))
     async_add_entities(entities)
-
+    mgr_ = entry.runtime_data
+    mgr_.platforms_ok.add("select")
 
 class LabelSelect(OptionEntity, SelectEntity):
     """A setting stored as a key, shown as a friendly label."""

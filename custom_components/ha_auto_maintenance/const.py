@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "ha_auto_maintenance"
 NAME = "HA Auto Maintenance"
-VERSION = "0.2.0b1"
+VERSION = "0.2.0b2"
 
 SIGNAL_UPDATE = f"{DOMAIN}_update"
 STORAGE_VERSION = 1
@@ -78,6 +78,7 @@ CONF_OTHER_HACS = "other_hacs"
 CONF_OTHER_HACS_AGE = "other_hacs_age"
 CONF_OTHER_INT_MODE = "other_int_mode"  # {integration domain: off/night/anytime}
 CONF_OTHER_INT_AGE = "other_int_age"  # {integration domain: days}
+CONF_OTHER_INT_ORDER = "other_int_order"  # {integration domain: 1..10}
 CONF_OTHER_ANYTIME_DAYS = "other_anytime_days"
 CONF_OTHER_TIMEOUT = "other_timeout"
 CONF_OTHER_PAUSE = "other_pause"
@@ -157,6 +158,7 @@ DEFAULT_OPTIONS: dict = {
     CONF_OTHER_HACS_AGE: 0,
     CONF_OTHER_INT_MODE: {},
     CONF_OTHER_INT_AGE: {},
+    CONF_OTHER_INT_ORDER: {},
     CONF_OTHER_ANYTIME_DAYS: 5,
     CONF_OTHER_TIMEOUT: 30,
     CONF_OTHER_PAUSE: 30,
@@ -200,6 +202,15 @@ SYSTEM_GROUPS = {GROUP_CORE, GROUP_OS}
 PHASE1_GROUPS = {GROUP_ADDON, GROUP_HACS}
 # integrations whose devices form their own network (one OTA at a time each)
 NETWORK_PLATFORMS = ("mqtt", "zha", "zwave_js")
+# integrations whose update entities are Zigbee / Thread coordinators: while
+# one installs, every watchdog holds off (its bridge goes offline)
+COORDINATOR_PLATFORMS = (
+    "smlight",
+    "homeassistant_sky_connect",
+    "homeassistant_connect_zbt2",
+    "homeassistant_yellow",
+    "homeassistant_hardware",
+)
 
 # ---- item results ------------------------------------------------------
 R_INSTALLING = "installing"

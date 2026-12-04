@@ -10,7 +10,7 @@ from . import HamConfigEntry
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.util import slugify
 
-from .const import CONF_OTHER_INT_AGE, UPD_OTHER
+from .const import CONF_OTHER_INT_AGE, CONF_OTHER_INT_ORDER, UPD_OTHER
 from .entity import HamEntity, OptionEntity, WatchdogOptionEntity
 from .settings import DEV_OTHER
 from .settings import NUMBERS, WATCHDOG_NUMBERS, device_enabled
@@ -23,12 +23,14 @@ async def async_setup_entry(
     entities: list[NumberEntity] = [OptionNumber(mgr, s) for s in NUMBERS if device_enabled(mgr, s)]
     if mgr.module_on(UPD_OTHER):
         entities += [IntegrationAgeNumber(mgr, d) for d in mgr.integration_domains()]
+        entities += [IntegrationOrderNumber(mgr, d) for d in mgr.integration_domains()]
     async_add_entities(entities)
     for sub_id, wd in mgr.watchdogs.items():
         async_add_entities(
             [WatchdogNumber(mgr, wd, s) for s in WATCHDOG_NUMBERS], config_subentry_id=sub_id
         )
-
+    mgr_ = entry.runtime_data
+    mgr_.platforms_ok.add("number")
 
 class _NumberBase(NumberEntity):
     _domain = "number"
@@ -88,3 +90,30 @@ class IntegrationAgeNumber(HamEntity, NumberEntity):
 
     async def async_set_native_value(self, value: float) -> None:
         self.mgr.async_set_integration_option(CONF_OTHER_INT_AGE, self.int_domain, int(round(value)))
+
+
+class IntegrationOrderNumber(HamEntity, NumberEntity):
+    """Integrations – <name> order: stage 1–10. Every integration in a lower
+    order is finished before a higher order starts."""
+
+    _domain = "number"
+    _attr_mode = NumberMode.BOX
+    _attr_native_step = 1
+    _attr_native_min_value = 1
+    _attr_native_max_value = 10
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_icon = "mdi:order-numeric-ascending"
+
+    def __init__(self, mgr, domain: str) -> None:
+        super().__init__(
+            mgr, DEV_OTHER, f"int_order_{domain}", f"Integrations – {mgr.integration_name(domain)} order",
+            f"other_integration_{slugify(domain)}_order",
+        )
+        self.int_domain = domain
+
+    @property
+    def native_value(self) -> float:
+        return float((self.mgr.options.get(CONF_OTHER_INT_ORDER) or {}).get(self.int_domain, 1))
+
+    async def async_set_native_value(self, value: float) -> None:
+        self.mgr.async_set_integration_option(CONF_OTHER_INT_ORDER, self.int_domain, int(round(value)))

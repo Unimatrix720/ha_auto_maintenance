@@ -48,6 +48,7 @@ from .const import (
     CONF_OTHER_HACS_AGE,
     CONF_OTHER_INT_AGE,
     CONF_OTHER_INT_MODE,
+    CONF_OTHER_INT_ORDER,
     CONF_OTHER_PAUSE,
     CONF_OTHER_REBOOT,
     CONF_OTHER_TIMEOUT,
@@ -232,6 +233,8 @@ class Updater:
         self.status = "Idle"
         self.lanes: dict[str, str] = {}  # lane name -> what it's doing
         self.installing_groups: set[str] = set()
+        self.installing_domains: set[str] = set()
+        self._rebooting = False
         self._task: asyncio.Task | None = None
         self._stop_requested = False
         self._unsubs: list = []
@@ -366,6 +369,15 @@ class Updater:
             return int(o[CONF_OTHER_HACS_AGE])
         return int((o.get(CONF_OTHER_INT_AGE) or {}).get(domain, 0))
 
+    def int_order(self, domain: str) -> int:
+        return int((self.options.get(CONF_OTHER_INT_ORDER) or {}).get(domain, 1))
+
+    def item_order(self, group: str, domain: str) -> int:
+        """Stage: 0 = add-ons / HACS (and OS Updates), then integration order."""
+        if group == GROUP_INTEGRATION:
+            return self.int_order(domain)
+        return 0
+
     def lane_for(self, eid: str, group: str) -> tuple[str, str]:
         if self.kind == UPD_OS:
             return LANE_SYSTEM, "System"
@@ -459,6 +471,7 @@ class Updater:
                     "domain": domain,
                     "lane": lane,
                     "lane_name": lane_name,
+                    "order": self.item_order(group, domain),
                     "from": state.attributes.get("installed_version"),
                     "to": state.attributes.get("latest_version"),
                     "features": int(state.attributes.get("supported_features", 0)),
@@ -490,6 +503,7 @@ class Updater:
             }
             if self.kind == UPD_OTHER and it["group"] == GROUP_INTEGRATION:
                 entry["lane"] = it["lane_name"]
+                entry["order"] = it["order"]
             ok, catchup, left = self.age_check(it["entity_id"], it["group"], it["domain"], it["to"])
             if it["entity_id"] in exclude:
                 entry["plan"] = "excluded"
@@ -729,6 +743,8 @@ class Updater:
             await self._end(run, S_UNFINISHED, f"Stopped by an error: {err}")
         finally:
             self.installing_groups.clear()
+            self.installing_domains.clear()
+            self._rebooting = False
             self.lanes.clear()
             self._exclusive.set()
             self._busy_lanes.clear()
@@ -742,32 +758,39 @@ class Updater:
             await asyncio.sleep(POLL)
 
     async def _run_other(self, run: dict) -> None:
-        # phase 1 first pass (add-ons + HACS, then reboot if needed)
-        await self._lane(run, LANE_PHASE1, exclusive=True, first_pass=True)
-        lanes = {it["lane"] for it in self._items() if it["lane"] != LANE_PHASE1}
-        tasks = [asyncio.create_task(self._lane(run, LANE_PHASE1, exclusive=True))]
-        tasks += [asyncio.create_task(self._lane(run, lane)) for lane in sorted(lanes)]
-        try:
-            done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_EXCEPTION)
-        except asyncio.CancelledError:
-            for t in tasks:
-                t.cancel()
-            raise
-        for t in pending:
-            t.cancel()
-        if pending:
-            await asyncio.gather(*pending, return_exceptions=True)
-        for t in done:
-            exc = t.exception()
-            if exc is not None:
-                raise exc
+        """Strict stages: add-ons / HACS (then the reboot), then integration
+        order 1, 2, 3… Each stage is finished (installed, failed, timed out,
+        too new, excluded or off) before the next starts – across nights if
+        need be. Within a stage, network lanes run in parallel."""
+        await self._lane(run, LANE_PHASE1, exclusive=True)
+        orders = sorted({it["order"] for it in self._items() if it["lane"] != LANE_PHASE1})
+        for order in orders:
+            run["stage"] = order
+            lanes = sorted({it["lane"] for it in self._items() if it["order"] == order and it["lane"] != LANE_PHASE1})
+            tasks = [asyncio.create_task(self._lane(run, lane, order=order)) for lane in lanes]
+            try:
+                results = await asyncio.gather(*tasks, return_exceptions=True)
+            except asyncio.CancelledError:
+                for t in tasks:
+                    t.cancel()
+                raise
+            # every lane finished its current item before stopping
+            for exc in results:
+                if isinstance(exc, _Rebooting):
+                    raise exc
+            for exc in results:
+                if isinstance(exc, BaseException):
+                    raise exc
+        run.pop("stage", None)
 
-    def _todo(self, run: dict, lane: str) -> list[dict]:
-        """Items of a lane still to do this run (any window)."""
+    def _todo(self, run: dict, lane: str, order: int | None = None) -> list[dict]:
+        """Items of a lane (and stage) still to do this run (any window)."""
         out = []
         exclude = set(self.options.get(CONF_EXCLUDE) or [])
         for it in self._items():
             if it["lane"] != lane:
+                continue
+            if order is not None and it["order"] != order:
                 continue
             eid = it["entity_id"]
             res = run["results"].get(eid)
@@ -795,20 +818,22 @@ class Updater:
             out.append(it)
         return out
 
-    async def _lane(self, run: dict, lane: str, exclusive: bool = False, first_pass: bool = False) -> None:
+    async def _lane(self, run: dict, lane: str, exclusive: bool = False, order: int | None = None) -> None:
         """Install a lane's items one at a time."""
         while True:
+            if self._rebooting:
+                raise _Rebooting
             if self._stop_requested:
                 raise _halt(run, "Stopped by request", S_STOPPED)
             if run.get("halt"):
                 raise _Halt
-            todo = self._todo(run, lane)
+            todo = self._todo(run, lane, order)
             now = dt_util.utcnow()
             ready = [it for it in todo if self._eligible_now(run, it["mode"], now)]
             if not ready:
                 if exclusive and await self._maybe_reboot(run):
                     raise _Rebooting
-                if first_pass or not todo:
+                if not todo:
                     return
                 nxt = self._next_night(run, now)
                 if nxt is None:
@@ -838,6 +863,10 @@ class Updater:
             ok = await self._wait_idle(run, None, name, exclude_lane=lane)
         else:
             await self._exclusive.wait()
+            if self._rebooting:
+                raise _Rebooting
+            if run.get("halt") or self._stop_requested:
+                return  # another lane stopped the run while we waited
             ok = await self._wait_idle(run, lane, name)
         if not ok:
             self._exclusive.set()
@@ -859,10 +888,12 @@ class Updater:
         else:
             self.mgr.store.save()
         self.installing_groups.add(it["group"])
+        self.installing_domains.add(it["domain"])
         try:
             result, error = await self._install(eid, it["group"], it["to"])
         finally:
             self.installing_groups.discard(it["group"])
+            self.installing_domains.discard(it["domain"])
             self._busy_lanes.discard(lane)
             if exclusive:
                 self._exclusive.set()
@@ -920,6 +951,7 @@ class Updater:
                 raise _halt(run, "Reboot postponed: running on UPS battery", S_UNFINISHED)
             run["planned_restart"] = True
             run["installed_since_restart"] = False
+            self._rebooting = True
             await self.mgr.store.flush()
             self._set_status("Rebooting")
             self.mgr.tracker.progress(self.kind, self.title, "Add-ons / HACS done – rebooting before device firmware…")

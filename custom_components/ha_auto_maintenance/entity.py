@@ -29,8 +29,6 @@ def device_info(entry_id: str, key: str, name: str | None = None) -> DeviceInfo:
         sw_version=VERSION,
         entry_type=DeviceEntryType.SERVICE,
     )
-    if key != DEV_CORE:
-        info["via_device"] = (DOMAIN, f"{entry_id}_{DEV_CORE}")
     return info
 
 
