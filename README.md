@@ -12,7 +12,7 @@ Hands-off monthly maintenance for Home Assistant boxes:
 
 Everything is set up in the UI. Nothing goes in `configuration.yaml`. The integration never contacts any outside server: HACS checks GitHub for new versions, and alerts go only to the mail server / notify service you configure.
 
-> **Version:** 0.2.0b1 (pre-release). Screenshots will be added in a later release.
+> **Version:** 0.2.0b2 (pre-release). Screenshots will be added in a later release.
 
 ---
 
@@ -194,7 +194,7 @@ Each lane installs **one item at a time**; lanes run **in parallel**. Example: a
 - **Refresh before calling it failed** – if an install finishes but the entity still shows an update waiting, the entity is asked to refresh and re-checked for up to 5 minutes (some integrations, e.g. SMLIGHT, report the new version slowly).
 - The exclude list is checked before every item; UPS on battery pauses everything; a health check runs after every item.
 
-**Preview** – `sensor.ha_auto_maintenance_os_pending` / `…_other_pending` count what the next run will install; the `preview` attribute shows every pending update with its plan and lane.
+**Preview** – `sensor.ha_auto_maintenance_os_pending` / `…_other_pending` count what the next run will install; the `preview` attribute shows every pending update with its plan, lane and order.
 **History** – `sensor.ha_auto_maintenance_os_status` / `…_other_status` keep the last 12 runs in `history`.
 **Run now** ignores the schedule and stop-by; everything else applies. **Stop** (and a failed health check or UPS on battery) lets **every lane finish the item it's on**, then stops – nothing is cut off mid-install.
 
@@ -283,6 +283,7 @@ A watchdog watches one entity and restarts one add-on when that entity stays dow
 | `button.ha_auto_maintenance_os_run_now` / `…_other_run_now`, `…_os_stop` / `…_other_stop` | |
 | `select.ha_auto_maintenance_other_integration_<domain>` | Off / Night window / Any time |
 | `number.ha_auto_maintenance_other_integration_<domain>_age` | Days |
+| `number.ha_auto_maintenance_other_integration_<domain>_order` | 1–10 |
 | `switch.ha_auto_maintenance_maintenance_reboot`, `sensor.ha_auto_maintenance_next_reboot` / `last_reboot`, `button.ha_auto_maintenance_reboot_now` | Utilities |
 | `switch.ha_auto_maintenance_watchdog_<name>` + its sensors and timings | Per watchdog |
 
