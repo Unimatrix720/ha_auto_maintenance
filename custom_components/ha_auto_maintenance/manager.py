@@ -7,7 +7,12 @@ import logging
 import re
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, STATE_ON
+from homeassistant.const import (
+    EVENT_HOMEASSISTANT_STARTED,
+    STATE_ON,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+)
 from homeassistant.core import CoreState, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_send
@@ -17,9 +22,12 @@ from homeassistant.util import dt as dt_util
 
 from . import supervisor
 from .const import (
+    CONF_HEALTH_ENTITIES,
     CONF_MOD_REBOOT,
     CONF_MOD_UPDATES,
     CONF_MOD_WATCHDOGS,
+    CONF_UPS_ENTITY,
+    CONF_WD_HOST_REBOOT_HOURS,
     DEFAULT_OPTIONS,
     DOMAIN,
     ISSUE_OLD_YAML,
@@ -273,6 +281,81 @@ class Manager:
             for s in self.hass.states.async_all("update")
         )
 
+    # ---------------------------------------------------------------- UPS
+    def ups_candidates(self) -> dict[str, str]:
+        """UPS entities found on this box: {entity_id: friendly name}."""
+        out: dict[str, str] = {}
+        for state in self.hass.states.async_all(("sensor", "binary_sensor")):
+            eid = state.entity_id
+            name = str(state.attributes.get("friendly_name") or eid)
+            low = f"{eid} {name}".lower()
+            dc = state.attributes.get("device_class")
+            if state.domain == "sensor":
+                if ("ups" in low or "apc" in low) and "status" in low:
+                    out[eid] = name
+            elif "battery" in low and ("on_battery" in low or "on battery" in low):
+                out[eid] = name
+            elif dc in ("power", "plug") and ("ups" in low or "apc" in low or "mains" in low or "utility" in low):
+                out[eid] = name
+        configured = self.options.get(CONF_UPS_ENTITY)
+        if configured and configured not in out:
+            st = self.hass.states.get(configured)
+            out[configured] = str(st.attributes.get("friendly_name") or configured) if st else configured
+        return dict(sorted(out.items(), key=lambda i: i[1].lower()))
+
+    def on_battery(self) -> bool:
+        """Is the house running on UPS battery right now?"""
+        eid = self.options.get(CONF_UPS_ENTITY)
+        if not eid:
+            return False
+        state = self.hass.states.get(eid)
+        if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+            return False
+        value = state.state.strip().lower()
+        if state.domain == "binary_sensor":
+            name = f"{eid} {state.attributes.get('friendly_name', '')}".lower()
+            if state.attributes.get("device_class") in ("power", "plug") and "battery" not in name:
+                return value == "off"  # mains power lost
+            return value == "on"  # "on battery" sensors
+        tokens = value.replace(",", " ").split()
+        return (
+            "ob" in tokens  # NUT: OB, OB DISCHRG, OB LB
+            or "onbatt" in value  # apcupsd
+            or "on battery" in value
+            or "on_battery" in value
+        )
+
+    # ------------------------------------------------------------- health
+    def health_entities(self) -> list[str]:
+        """Watchdog entities + extra entities picked under the gear."""
+        ents = [wd.entity_id for wd in self.watchdogs.values()]
+        for eid in self.options.get(CONF_HEALTH_ENTITIES) or []:
+            if eid not in ents:
+                ents.append(eid)
+        return ents
+
+    def unhealthy_entities(self) -> list[str]:
+        """Health entities that are down right now."""
+        bad = []
+        by_entity = {wd.entity_id: wd for wd in self.watchdogs.values()}
+        for eid in self.health_entities():
+            state = self.hass.states.get(eid)
+            wd = by_entity.get(eid)
+            if wd is not None:
+                if wd.is_bad(state):
+                    bad.append(eid)
+            elif state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+                bad.append(eid)
+        return bad
+
+    # ------------------------------------------- shared host reboot (watchdogs)
+    def watchdog_reboot_allowed(self) -> bool:
+        """One host reboot per cooldown across all watchdogs."""
+        last = self.store.data.get("last_watchdog_reboot")
+        when = dt_util.parse_datetime(last) if last else None
+        hours = self.options.get(CONF_WD_HOST_REBOOT_HOURS, 12)
+        return not when or dt_util.utcnow() - when > timedelta(hours=hours)
+
     def is_own_update_entity(self, entity_id: str) -> bool:
         """Is this the HACS update entity for this integration?"""
         if entity_id == self.own_update_entity:
@@ -362,11 +445,12 @@ class Manager:
                 continue
             if "connection_state" in eid and ("bridge" in eid or "zigbee2mqtt" in eid):
                 name = str(state.attributes.get("friendly_name") or eid)
-                addon = _best_match(name + " " + eid, z2m_addons)
+                addon, sure = _best_match(name + " " + eid, z2m_addons)
                 suggestions.append(
                     {
                         "entity_id": eid,
                         "addon": addon,
+                        "sure": sure,
                         "name": name.replace(" Connection state", "").replace(" connection state", ""),
                         "bad_states": ["off", "unavailable"],
                     }
@@ -381,6 +465,7 @@ class Manager:
                             "entity_id": eid,
                             "addon": slug,
                             "name": addons[slug],
+                            "sure": True,
                             "bad_states": ["off"],
                         }
                     )
@@ -391,14 +476,27 @@ def _tokens(text: str) -> set[str]:
     return {t for t in re.split(r"[^a-z0-9]+", text.lower()) if t and t not in {"zigbee2mqtt", "bridge", "connection", "state", "binary", "sensor"}}
 
 
-def _best_match(text: str, addons: dict[str, str]) -> str | None:
-    """Pick the add-on whose slug/name shares the most words with text."""
+def _best_match(text: str, addons: dict[str, str]) -> tuple[str | None, bool]:
+    """Pick the add-on whose slug/name shares the most words with text.
+
+    Returns (slug, sure). Only one candidate is always sure; with several,
+    it is sure only when one add-on clearly matches better than the rest.
+    """
     if not addons:
-        return None
+        return None, False
+    if len(addons) == 1:
+        return next(iter(addons)), True
     words = _tokens(text)
-    best, score = None, -1
-    for slug, name in sorted(addons.items()):
-        s = len(words & _tokens(slug + " " + name))
-        if s > score:
-            best, score = slug, s
-    return best
+    scores = sorted(
+        ((len(words & _tokens(slug + " " + name)), slug) for slug, name in addons.items()),
+        key=lambda i: (-i[0], i[1]),
+    )
+    best_score, best = scores[0]
+    sure = best_score > 0 and best_score > scores[1][0]
+    if best_score == 0:
+        # no words in common: the main instance is usually the one whose
+        # name has no extra words (e.g. "Zigbee2MQTT")
+        plain = [slug for _, slug in scores if not _tokens(addons[slug]) - {"zigbee2mqtt"}]
+        if not words and len(plain) == 1:
+            return plain[0], True
+    return best, sure

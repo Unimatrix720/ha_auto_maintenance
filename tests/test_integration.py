@@ -93,6 +93,17 @@ def install_calls(hass: HomeAssistant):
     return calls
 
 
+class _Clock:
+    """utcnow() that jumps forward a minute on every call."""
+
+    def __init__(self) -> None:
+        self.now = dt_util.utcnow()
+
+    def __call__(self):
+        self.now += timedelta(minutes=1)
+        return self.now
+
+
 @pytest.fixture(autouse=True)
 def fast(monkeypatch):
     monkeypatch.setattr(upd_mod, "POLL", 0)
@@ -155,7 +166,13 @@ async def test_device_settings_entities(hass: HomeAssistant) -> None:
         "number.ha_auto_maintenance_update_min_age_apps": "0",
         "number.ha_auto_maintenance_update_timeout": "30",
         "number.ha_auto_maintenance_update_pause": "30",
-        "switch.ha_auto_maintenance_update_wait_inprogress": "on",
+        "switch.ha_auto_maintenance_update_addon_backup": "on",
+        "number.ha_auto_maintenance_update_min_age_firmware": "0",
+        "switch.ha_auto_maintenance_update_health_check": "on",
+        "number.ha_auto_maintenance_update_health_wait": "5",
+        "number.ha_auto_maintenance_watchdog_host_reboot_hours": "12",
+        "select.ha_auto_maintenance_ups_entity": "None",
+        "binary_sensor.ha_auto_maintenance_on_battery": "off",
         "switch.ha_auto_maintenance_update_reboot": "on",
         "number.ha_auto_maintenance_update_max_resumes": "3",
         "number.ha_auto_maintenance_reboot_day": "13",
@@ -207,7 +224,7 @@ async def test_options_menu_exclude_list(hass: HomeAssistant) -> None:
     entry = await _setup(hass)
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] is FlowResultType.MENU
-    assert result["menu_options"] == ["exclude_list", "find_watchdogs", "modules"]
+    assert result["menu_options"] == ["exclude_list", "health_entities", "find_watchdogs", "modules"]
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "exclude_list"})
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"upd_exclude": ["update.foo"]})
     assert result["type"] is FlowResultType.CREATE_ENTRY
@@ -438,7 +455,7 @@ async def test_watchdog_subentry_flow(hass: HomeAssistant) -> None:
         result = await hass.config_entries.subentries.async_configure(
             result["flow_id"],
             {"name": "Barn", "entity_id": "binary_sensor.barn_bridge", "bad_states": ["off"], "addon": "z2m_barn",
-             "down_for": 5, "cooldown": 10, "max_per_hour": 3, "escalate": False, "escalate_hours": 12},
+             "down_for": 5, "cooldown": 10, "max_per_hour": 3, "escalate": False},
         )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
@@ -523,7 +540,7 @@ async def test_watchdog_device_settings(hass: HomeAssistant) -> None:
     entry = await _setup(hass, subentries=[_wd_sub()])
     mgr = entry.runtime_data
     for e in ("number.ha_auto_maintenance_watchdog_shop_down_for", "number.ha_auto_maintenance_watchdog_shop_cooldown",
-              "number.ha_auto_maintenance_watchdog_shop_max_per_hour", "number.ha_auto_maintenance_watchdog_shop_escalate_hours",
+              "number.ha_auto_maintenance_watchdog_shop_max_per_hour",
               "switch.ha_auto_maintenance_watchdog_shop_escalate"):
         assert hass.states.get(e) is not None, e
     with patch.object(hass.config_entries, "async_schedule_reload") as reload:
@@ -552,3 +569,189 @@ async def test_watchdog_reconfigure_keeps_timings(hass: HomeAssistant) -> None:
     assert result["type"] is FlowResultType.ABORT
     data = entry.subentries[sub_id].data
     assert data["addon"] == "z2m_new" and data["down_for"] == 7
+
+
+
+# ------------------------------------------------------------------ 0.1.0b3
+async def test_never_starts_while_other_install_running(hass: HomeAssistant, install_calls) -> None:
+    _add_update(hass, "update.a_update", "hassio", "a_version_latest")
+    hass.states.async_set("update.zigbee_ota", "off", {"in_progress": 30})
+    entry = await _setup(hass, _opts(upd_timeout=5))
+    mgr = entry.runtime_data
+    with patch.object(type(mgr.updater), "others_in_progress", return_value=["update.zigbee_ota"]), \
+         patch("custom_components.ha_auto_maintenance.updates.dt_util.utcnow", side_effect=_Clock()):
+        mgr.updater.start(kind="manual")
+        await mgr.updater._task
+    assert install_calls == []
+    run = mgr.store.data["run"]
+    assert run["state"] == "unfinished"
+    assert "still running" in run["reason"]
+
+
+async def test_final_reboot_waits_for_installs(hass: HomeAssistant, install_calls) -> None:
+    _add_update(hass, "update.a_update", "hassio", "a_version_latest")
+    entry = await _setup(hass)
+    mgr = entry.runtime_data
+    calls = {"n": 0}
+
+    def busy(_self):
+        calls["n"] += 1
+        return [] if calls["n"] == 1 else ["update.zigbee_ota"]  # free for the item, busy at reboot
+
+    with patch.object(type(mgr.updater), "others_in_progress", busy), \
+         patch.object(type(mgr.updater), "_wait_for_others", AsyncMock(side_effect=[True, False])), \
+         patch(f"{SUP}.reboot_host", new=AsyncMock()) as reboot:
+        mgr.updater.start(kind="manual")
+        await mgr.updater._task
+    reboot.assert_not_awaited()
+    assert mgr.store.data["run"]["state"] == "unfinished"
+    assert "Reboot postponed" in mgr.store.data["run"]["reason"]
+
+
+async def test_exclude_read_each_item(hass: HomeAssistant, install_calls) -> None:
+    _add_update(hass, "update.a_update", "hassio", "a_version_latest", name="A")
+    _add_update(hass, "update.b_update", "hassio", "b_version_latest", name="B")
+    entry = await _setup(hass, _opts(upd_reboot=False))
+    mgr = entry.runtime_data
+    orig = mgr.updater._install
+
+    async def install_then_exclude(eid, group, target):
+        mgr.options["upd_exclude"] = ["update.b_update"]
+        return await orig(eid, group, target)
+
+    with patch.object(mgr.updater, "_install", install_then_exclude):
+        mgr.updater.start(kind="manual")
+        await mgr.updater._task
+    assert [c["entity_id"] for c in install_calls] == ["update.a_update"]
+    assert mgr.store.data["run"]["results"]["update.b_update"]["result"] == "excluded"
+
+
+async def test_addon_backup_and_firmware_age(hass: HomeAssistant, install_calls) -> None:
+    _add_update(hass, "update.mosquitto_update", "hassio", "core_mosquitto_version_latest", features=INSTALL | BACKUP)
+    _add_update(hass, "update.kitchen_fw", "mqtt", "kitchen_fw")
+    entry = await _setup(hass, _opts(upd_reboot=False, upd_min_age_firmware=10))
+    mgr = entry.runtime_data
+    mgr.updater.start(kind="manual")
+    await mgr.updater._task
+    assert install_calls == [{"entity_id": "update.mosquitto_update", "backup": True}]
+    assert mgr.store.data["run"]["results"]["update.kitchen_fw"]["result"] == "waiting (too new)"
+
+
+async def test_ups_blocks_run_and_reboot(hass: HomeAssistant, install_calls) -> None:
+    _add_update(hass, "update.a_update", "hassio", "a_version_latest")
+    hass.states.async_set("sensor.ups_status", "OB DISCHRG", {"friendly_name": "UPS Status"})
+    entry = await _setup(hass)
+    mgr = entry.runtime_data
+    assert "sensor.ups_status" in mgr.ups_candidates()
+    await hass.services.async_call("select", "select_option", {"entity_id": "select.ha_auto_maintenance_ups_entity", "option": "UPS Status (sensor.ups_status)"}, blocking=True)
+    await hass.async_block_till_done()
+    assert mgr.options["ups_entity"] == "sensor.ups_status"
+    assert mgr.on_battery()
+    hass.states.async_set("sensor.ups_status", "OB DISCHRG", {"friendly_name": "UPS Status"})
+    await hass.async_block_till_done()
+    assert hass.states.get("binary_sensor.ha_auto_maintenance_on_battery").state == "on"
+    mgr.updater.start(kind="manual")
+    await mgr.updater._task
+    assert install_calls == []
+    assert "battery" in mgr.store.data["run"]["reason"]
+    with patch(f"{SUP}.reboot_host", new=AsyncMock()) as reboot:
+        assert await mgr.reboot.async_attempt(scheduled=False) == "busy"
+        reboot.assert_not_awaited()
+    hass.states.async_set("sensor.ups_status", "OL CHRG")
+    assert not mgr.on_battery()
+    hass.states.async_set("sensor.ups_status", "ONBATT")
+    assert mgr.on_battery()
+
+
+async def test_health_check_stops_run(hass: HomeAssistant, install_calls) -> None:
+    eid = "binary_sensor.z2m_shop_bridge_connection_state"
+    hass.states.async_set(eid, "on")
+    _add_update(hass, "update.a_update", "hassio", "a_version_latest", name="A")
+    _add_update(hass, "update.b_update", "hassio", "b_version_latest", name="B")
+    entry = await _setup(hass, _opts(health_wait=1), subentries=[_wd_sub()])
+    mgr = entry.runtime_data
+    orig = mgr.updater._install
+
+    async def install_breaks_z2m(e, group, target):
+        result = await orig(e, group, target)
+        hass.states.async_set(eid, "off")
+        return result
+
+    with patch.object(mgr.updater, "_install", install_breaks_z2m), \
+         patch("custom_components.ha_auto_maintenance.updates.dt_util.utcnow", side_effect=_Clock()), \
+         patch(f"{SUP}.reboot_host", new=AsyncMock()) as reboot:
+        mgr.updater.start(kind="manual")
+        await mgr.updater._task
+    assert [c["entity_id"] for c in install_calls] == ["update.a_update"]
+    assert mgr.store.data["run"]["state"] == "stopped"
+    reboot.assert_not_awaited()
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, "health_check_failed")
+    assert issue is not None and eid in issue.translation_placeholders["entities"]
+
+
+async def test_history_and_preview(hass: HomeAssistant, install_calls) -> None:
+    _add_update(hass, "update.home_assistant_core_update", "hassio", "home_assistant_core_version_latest", name="Core")
+    _add_update(hass, "update.a_update", "hassio", "a_version_latest", name="A")
+    _add_update(hass, "update.b_update", "hacs", "b1", name="B")
+    entry = await _setup(hass, _opts(upd_reboot=False, upd_min_age_system=3, upd_exclude=["update.b_update"]))
+    mgr = entry.runtime_data
+    entry.runtime_data._hourly(None)
+    await hass.async_block_till_done()
+    preview = {i["name"]: i["plan"] for i in mgr.updater.preview()}
+    assert preview["A"] == "will install"
+    assert preview["B"] == "excluded"
+    assert preview["Core"].startswith("waiting – too new")
+    mgr.async_notify_entities()
+    await hass.async_block_till_done()
+    st = hass.states.get("sensor.ha_auto_maintenance_pending_updates")
+    assert st.state == "1"
+    mgr.updater.start(kind="manual")
+    await mgr.updater._task
+    mgr.updater.start(kind="manual")
+    await mgr.updater._task
+    mgr.async_notify_entities()
+    await hass.async_block_till_done()
+    hist = hass.states.get("sensor.ha_auto_maintenance_update_status").attributes["history"]
+    assert len(hist) == 2
+    assert any("A" in x for x in hist[-1]["installed"])
+
+
+async def test_watchdog_global_reboot_cooldown(hass: HomeAssistant) -> None:
+    hass.states.async_set("binary_sensor.a", "on")
+    hass.states.async_set("binary_sensor.b", "on")
+    entry = await _setup(
+        hass,
+        subentries=[
+            _wd_sub("A", "binary_sensor.a", "z2m_a", max_per_hour=1, escalate=True),
+            _wd_sub("B", "binary_sensor.b", "z2m_b", max_per_hour=1, escalate=True),
+        ],
+    )
+    mgr = entry.runtime_data
+    with patch(f"{SUP}.reboot_host", new=AsyncMock()) as reboot, patch(f"{SUP}.is_supervised", return_value=True):
+        for wd in mgr.watchdogs.values():
+            await wd._give_up()
+        assert reboot.await_count == 1
+
+
+async def test_find_watchdogs_unsure_match(hass: HomeAssistant) -> None:
+    hass.states.async_set("binary_sensor.zigbee2mqtt_barn_bridge_connection_state", "on", {"friendly_name": "Zigbee2MQTT Barn Bridge Connection state"})
+    entry = await _setup(hass)
+    addons = {"a_zigbee2mqtt_shop": "Zigbee2MQTT Shop", "b_zigbee2mqtt_house": "Zigbee2MQTT House"}
+    with patch(f"{SUP}.addons", return_value=addons):
+        sugg = entry.runtime_data.detect_watchdogs()
+        assert sugg[0]["sure"] is False
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "find_watchdogs"})
+        schema = result["data_schema"].schema
+        default = next(k for k in schema if str(k) == "watchdogs").default()
+        assert default == []
+
+
+async def test_retired_entities_removed(hass: HomeAssistant) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, title="HA Auto Maintenance", data={}, options=_opts())
+    entry.add_to_hass(hass)
+    reg = er.async_get(hass)
+    reg.async_get_or_create("switch", DOMAIN, f"{entry.entry_id}_cfg_upd_wait_inprogress", config_entry=entry)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert reg.async_get_entity_id("switch", DOMAIN, f"{entry.entry_id}_cfg_upd_wait_inprogress") is None

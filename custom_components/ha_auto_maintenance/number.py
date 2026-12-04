@@ -16,7 +16,7 @@ async def async_setup_entry(
 ) -> None:
     mgr = entry.runtime_data
     async_add_entities(
-        [OptionNumber(mgr, s) for s in NUMBERS if device_enabled(mgr, s.device)]
+        [OptionNumber(mgr, s) for s in NUMBERS if device_enabled(mgr, s)]
     )
     for sub_id, wd in mgr.watchdogs.items():
         async_add_entities(

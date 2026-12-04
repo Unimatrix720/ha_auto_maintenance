@@ -121,18 +121,19 @@ class MaintenanceReboot:
                 self.mgr.tracker.log(msg)
                 self._set_status("Skipped (recent reboot)")
                 return "skipped"
-        if not force and self.mgr.busy():
+        if not force and (self.mgr.busy() or self.mgr.on_battery()):
+            why = "running on UPS battery" if self.mgr.on_battery() else "updates are installing"
             if scheduled and self._give_up and dt_util.now() < self._give_up:
-                self._set_status("Waiting for updates to finish")
-                self.mgr.tracker.log("Maintenance reboot waiting: updates are installing")
+                self._set_status(f"Waiting ({why})")
+                self.mgr.tracker.log(f"Maintenance reboot waiting: {why}")
                 self._retry_unsub = async_call_later(
                     self.hass,
                     REBOOT_RETRY_MINUTES * 60,
                     lambda _: self.hass.async_create_task(self.async_attempt(scheduled=True)),
                 )
                 return "waiting"
-            self._set_status("Skipped (updates installing)")
-            self.mgr.tracker.log("Maintenance reboot skipped: updates were still installing")
+            self._set_status(f"Skipped ({why})")
+            self.mgr.tracker.log(f"Maintenance reboot skipped: {why}")
             return "busy"
 
         use_host = kind == REBOOT_HOST and supervisor.is_supervised(self.hass)

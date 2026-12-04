@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1.0b3 – safety and visibility
+
+**Fixes (from review)**
+- Nothing is ever started while another install is running. If it's still running after the timeout, the run ends as unfinished and continues on the retry night (before, the run carried on).
+- The final reboot checks again that nothing is installing (and not on UPS battery) right before rebooting; otherwise it waits for the retry night.
+- The exclude list is read before every item, so changes during a run apply straight away.
+- Find watchdogs: unsure add-on matches start unticked and are marked "⚠ check the add-on".
+
+**New**
+- UPS: *UPS – Battery entity* (dropdown on the main device) and `binary_sensor.ha_auto_maintenance_on_battery`. On battery, update runs, the maintenance reboot and watchdog host reboots wait.
+- Health checks after each update and after Core/OS restarts (watchdog entities + *Configure → Health check entities*). If anything stays down, the run stops without rebooting and raises a Repair. Settings: *Health – Check after each update*, *Health – Wait time*.
+- *Apps – Firmware minimum release age* (separate from add-ons/HACS).
+- *Apps – Back up add-ons first* (each add-on's own backup).
+- *Watchdogs – Host reboot at most every* on the Utilities device – one cooldown shared by all watchdogs, replacing each watchdog's own setting.
+- Preview: the pending updates sensor counts what will install; its `preview` attribute shows the plan for every pending update.
+- History: last 12 runs in the update status sensor's `history` attribute.
+
+**Removed**
+- *Apps – Wait for running installs* (waiting is now always on) and each watchdog's *Reboot host at most every* (now shared). Their entities are cleaned up automatically.
+
 ## 0.1.0b2 – settings on the device pages
 
 - Settings have moved from the gear (Configure) to the Configuration card of the device they belong to:

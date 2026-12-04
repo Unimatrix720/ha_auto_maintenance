@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "ha_auto_maintenance"
 NAME = "HA Auto Maintenance"
-VERSION = "0.1.0b2"
+VERSION = "0.1.0b3"
 
 SIGNAL_UPDATE = f"{DOMAIN}_update"
 STORAGE_VERSION = 1
@@ -50,6 +50,14 @@ CONF_UPD_WAIT_INPROGRESS = "upd_wait_inprogress"
 CONF_UPD_REBOOT = "upd_reboot"
 CONF_UPD_MAX_RESUMES = "upd_max_resumes"
 
+CONF_UPD_AGE_FIRMWARE = "upd_min_age_firmware"
+CONF_UPD_ADDON_BACKUP = "upd_addon_backup"
+CONF_HEALTH_CHECK = "health_check"
+CONF_HEALTH_WAIT = "health_wait"
+CONF_HEALTH_ENTITIES = "health_entities"
+CONF_UPS_ENTITY = "ups_entity"
+CONF_WD_HOST_REBOOT_HOURS = "wd_host_reboot_hours"
+
 CONF_RB_DAY = "rb_day"
 CONF_RB_TIME = "rb_time"
 CONF_RB_TYPE = "rb_type"
@@ -82,6 +90,13 @@ DEFAULT_OPTIONS: dict = {
     CONF_UPD_WAIT_INPROGRESS: True,
     CONF_UPD_REBOOT: True,
     CONF_UPD_MAX_RESUMES: 3,
+    CONF_UPD_AGE_FIRMWARE: 0,
+    CONF_UPD_ADDON_BACKUP: True,
+    CONF_HEALTH_CHECK: True,
+    CONF_HEALTH_WAIT: 5,
+    CONF_HEALTH_ENTITIES: [],
+    CONF_UPS_ENTITY: "",
+    CONF_WD_HOST_REBOOT_HOURS: 12,
     CONF_RB_DAY: 13,
     CONF_RB_TIME: "02:00:00",
     CONF_RB_TYPE: REBOOT_HOST,
@@ -139,6 +154,9 @@ ISSUE_WATCHDOG_LIMIT = "watchdog_limit"
 ISSUE_SELF_UPDATE = "integration_update_waiting"
 ISSUE_NOT_HAOS = "not_haos"
 ISSUE_REBOOT_NEAR_UPDATES = "reboot_near_updates"
+ISSUE_HEALTH_FAILED = "health_check_failed"
+
+HISTORY_LENGTH = 12
 
 OLD_YAML_PREFIXES = ("automation.plotav_update_", "automation.plotav_utility_")
 OLD_YAML_KEEP = ("automation.plotav_update_self_update",)

@@ -30,7 +30,7 @@ async def async_setup_entry(
             HamSwitch(mgr, DEV_UTILITIES, "maintenance_reboot", "Maintenance reboot",
                       "maintenance_reboot", "mdi:restart")
         )
-    entities += [OptionSwitch(mgr, s) for s in SWITCHES if device_enabled(mgr, s.device)]
+    entities += [OptionSwitch(mgr, s) for s in SWITCHES if device_enabled(mgr, s)]
     async_add_entities(entities)
     for sub_id, wd in mgr.watchdogs.items():
         async_add_entities(

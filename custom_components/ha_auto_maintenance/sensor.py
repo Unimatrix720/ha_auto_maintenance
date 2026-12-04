@@ -75,6 +75,8 @@ class StatusSensor(_Sensor):
                 "watchdogs": self.mgr.watchdog_module,
             },
             "watchdogs": len(self.mgr.watchdogs),
+            "on_ups_battery": self.mgr.on_battery(),
+            "health_entities": self.mgr.health_entities(),
             "progress_notifications": o.get("notify_progress"),
         }
 
@@ -108,6 +110,7 @@ class UpdateStatusSensor(_Sensor):
             "last_run_items": {
                 res.get("name", eid): res.get("result") for eid, res in (run.get("results") or {}).items()
             },
+            "history": list(reversed(self.mgr.store.data.get("history", []))),
         }
 
 
@@ -135,21 +138,19 @@ class PendingSensor(_Sensor):
 
     @property
     def native_value(self) -> int:
-        return len(self._items())
-
-    def _items(self) -> list[tuple[str, str]]:
-        exclude = set(self.mgr.options.get("upd_exclude") or [])
-        return [(e, g) for e, g in self.mgr.updater.pending() if e not in exclude]
+        """Updates the next run will install."""
+        return len([i for i in self.mgr.updater.preview() if i["plan"] == "will install"])
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        out = {}
-        for eid, group in self._items():
-            st = self.hass.states.get(eid)
-            name = st.attributes.get("friendly_name", eid) if st else eid
-            ver = f"{st.attributes.get('installed_version')} → {st.attributes.get('latest_version')}" if st else ""
-            out[name] = f"{group}: {ver}"
-        return {"items": out}
+        preview = self.mgr.updater.preview()
+        return {
+            "preview": [
+                {"name": i["name"], "type": i["group"], "version": i["version"], "plan": i["plan"]}
+                for i in preview
+            ],
+            "waiting_or_skipped": len([i for i in preview if i["plan"] != "will install"]),
+        }
 
 
 class NextRebootSensor(_Sensor):

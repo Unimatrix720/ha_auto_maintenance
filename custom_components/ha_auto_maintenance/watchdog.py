@@ -24,7 +24,6 @@ from .const import (
     WD_DOWN_FOR,
     WD_ENTITY,
     WD_ESCALATE,
-    WD_ESCALATE_HOURS,
     WD_MAX_PER_HOUR,
     WD_NAME,
 )
@@ -240,10 +239,15 @@ class Watchdog:
             )
         if self.cfg.get(WD_ESCALATE):
             rec = self._rec
-            last = dt_util.parse_datetime(rec["last_escalation"]) if rec.get("last_escalation") else None
-            if not last or dt_util.utcnow() - last > timedelta(hours=self.cfg[WD_ESCALATE_HOURS]):
-                rec["last_escalation"] = dt_util.utcnow().isoformat()
-                self.mgr.store.data["last_reboot"] = dt_util.utcnow().isoformat()
+            if (
+                self.mgr.watchdog_reboot_allowed()
+                and not self.mgr.busy()
+                and not self.mgr.on_battery()
+            ):
+                now = dt_util.utcnow().isoformat()
+                rec["last_escalation"] = now
+                self.mgr.store.data["last_watchdog_reboot"] = now
+                self.mgr.store.data["last_reboot"] = now
                 await self.mgr.store.flush()
                 self.mgr.tracker.log(f"Watchdog {self.name}: rebooting the host", self.entity_id)
                 if supervisor.is_supervised(self.hass):

@@ -1,0 +1,197 @@
+# ==========================================================================
+# PlotAV Update Self Update
+# Automation Version: 1.2
+# Calls Script: none (uses HACS's update entity, hassio.backup_partial and
+#   homeassistant.restart)
+# Updates integration: HA Auto Maintenance 0.1.0b3+ (HACS repo
+#   Unimatrix720/ha_auto_maintenance). Works with 0.1.0b1/b2 too, minus the
+#   UPS check (binary_sensor.ha_auto_maintenance_on_battery is new in b3).
+# Installer: ha_local_installer.py v1.8+ (drop in C:\HA\plotav)
+#
+# Helper (optional): input_boolean.plotav_update_self_update - if it exists
+#   and is OFF, nightly self-updates are skipped on that client. If it
+#   doesn't exist, self-update runs.
+#
+# Keep (per-client, survives upgrades):
+#   integration_update - the HACS update entity for HA Auto Maintenance.
+#                        Default update.ha_auto_maintenance_update. If HACS
+#                        named it differently on a client, set it with
+#                        --set integration_update=update.<entity>
+#
+# Behavior:
+#   12:15 AM nightly - asks HACS to check HA Auto Maintenance for a new
+#     release. If one is waiting: takes a partial backup (Home Assistant
+#     only), installs it and restarts Home Assistant so the new version is
+#     running before anything else (update night starts at 1:00 AM).
+#     Restarts ONLY when a new release was installed. Holds off while HA
+#     Auto Maintenance or the old PlotAV install scripts are installing
+#     updates, and while the house is on UPS battery.
+#   Every Home Assistant start - 5 minutes after startup, checks that HA
+#     Auto Maintenance loaded. If it didn't (its status sensor is missing or
+#     unavailable), writes a logbook entry and a persistent notification on
+#     this box (no phone push).
+#   Only plain HA actions are used, so it still works if the integration
+#   itself fails to load - that's how a broken release gets fixed.
+#   Pre-releases are only offered where HACS's Pre-release switch for the
+#   repo is on (your test box), so clients only get full releases.
+#
+# Changelog:
+#   1.0 - Initial release
+#   1.1 - Points at update.ha_auto_maintenance_update; helper is now optional
+#         (runs unless it exists and is off); also holds off while
+#         binary_sensor.ha_auto_maintenance_updating is on
+#   1.2 - Partial backup (Home Assistant) before installing; holds off while
+#         on UPS battery; checks the integration loaded after every start
+# ==========================================================================
+id: plotav_update_self_update
+alias: PlotAV Update Self Update
+description: >-
+  v1.2 · Updates integration: HA Auto Maintenance 0.1.0b3+. Helpers:
+  input_boolean.plotav_update_self_update (optional – off = skip). Keep:
+  integration_update. — Every night at 12:15am: asks HACS to check HA Auto
+  Maintenance for a new release and, if there is one, takes a partial backup,
+  installs it and restarts Home Assistant. Holds off while HA Auto Maintenance
+  is updating, the house is on UPS battery, or script "PlotAV Update OS
+  Install" v1.3 / "PlotAV Update App Install" v1.3 is running. After every
+  start, checks the integration loaded and leaves a notification if it didn't.
+  No script dependency. Changelog: 1.2 backup, UPS check, load check; 1.1
+  points at update.ha_auto_maintenance_update, helper optional; 1.0 initial.
+mode: single
+variables:
+  integration_update: update.ha_auto_maintenance_update
+triggers:
+  - alias: Every night at 12:15am
+    trigger: time
+    at: "00:15:00"
+    id: nightly
+  - alias: Home Assistant started
+    trigger: homeassistant
+    event: start
+    id: started
+conditions: []
+actions:
+  - alias: Nightly update or after-start check
+    choose:
+      - alias: Nightly - install a new HA Auto Maintenance release
+        conditions:
+          - alias: Triggered by the nightly time
+            condition: trigger
+            id: nightly
+          - alias: Self Update is not turned off
+            condition: template
+            value_template: "{{ not is_state('input_boolean.plotav_update_self_update', 'off') }}"
+          - alias: HA Auto Maintenance is installed through HACS
+            condition: template
+            value_template: "{{ states(integration_update) not in ['unknown', 'unavailable'] }}"
+          - alias: Nothing is installing updates and not on UPS battery
+            condition: template
+            value_template: >-
+              {{ not (is_state('binary_sensor.ha_auto_maintenance_updating', 'on')
+                      or is_state('binary_sensor.ha_auto_maintenance_on_battery', 'on')
+                      or is_state('script.plotav_update_os_install', 'on')
+                      or is_state('script.plotav_update_app_install', 'on')) }}
+        sequence:
+          - alias: Ask HACS to check for a new HA Auto Maintenance release now
+            action: homeassistant.update_entity
+            continue_on_error: true
+            target:
+              entity_id: "{{ integration_update }}"
+          - alias: Give HACS a minute to check
+            delay: "00:01:00"
+          - alias: Install a new release if one is waiting
+            if:
+              - alias: A new HA Auto Maintenance release is available
+                condition: template
+                value_template: "{{ is_state(integration_update, 'on') }}"
+            then:
+              - alias: Remember which versions this is
+                variables:
+                  from_version: "{{ state_attr(integration_update, 'installed_version') }}"
+                  to_version: "{{ state_attr(integration_update, 'latest_version') }}"
+              - alias: Note the install in the logbook
+                action: logbook.log
+                data:
+                  name: PlotAV Self Update
+                  message: "Installing HA Auto Maintenance {{ to_version }} (was {{ from_version }})."
+              - alias: Partial backup (Home Assistant only) before installing
+                action: hassio.backup_partial
+                continue_on_error: true
+                data:
+                  name: "Before HA Auto Maintenance {{ to_version }}"
+                  homeassistant: true
+              - alias: Install the new release
+                action: update.install
+                continue_on_error: true
+                target:
+                  entity_id: "{{ integration_update }}"
+              - alias: Wait for the download to finish (max 10 minutes)
+                wait_template: "{{ is_state(integration_update, 'off') }}"
+                timeout: "00:10:00"
+                continue_on_timeout: true
+              - alias: Restart to load the new version, or log the failure
+                if:
+                  - alias: The new release is installed
+                    condition: template
+                    value_template: "{{ is_state(integration_update, 'off') }}"
+                then:
+                  - alias: Note the restart in the logbook
+                    action: logbook.log
+                    data:
+                      name: PlotAV Self Update
+                      message: "HA Auto Maintenance {{ to_version }} installed - restarting Home Assistant to load it."
+                  - alias: Wait 10 seconds
+                    delay: "00:00:10"
+                  - alias: Restart Home Assistant
+                    action: homeassistant.restart
+                else:
+                  - alias: Note the failure in the logbook
+                    action: logbook.log
+                    data:
+                      name: PlotAV Self Update
+                      message: >-
+                        HA Auto Maintenance {{ to_version }} didn't finish
+                        installing within 10 minutes - still on
+                        {{ from_version }}; it will try again tomorrow night.
+      - alias: After start - check HA Auto Maintenance loaded
+        conditions:
+          - alias: Triggered by Home Assistant starting
+            condition: trigger
+            id: started
+          - alias: HA Auto Maintenance is installed through HACS
+            condition: template
+            value_template: "{{ states(integration_update) not in ['unknown', 'unavailable'] }}"
+        sequence:
+          - alias: Give integrations 5 minutes to load
+            delay: "00:05:00"
+          - alias: Flag it if HA Auto Maintenance didn't load
+            if:
+              - alias: Its status sensor is missing or unavailable
+                condition: template
+                value_template: >-
+                  {{ states('sensor.ha_auto_maintenance_status') in ['unknown', 'unavailable'] }}
+            then:
+              - alias: Note the failure in the logbook
+                action: logbook.log
+                data:
+                  name: PlotAV Self Update
+                  message: >-
+                    HA Auto Maintenance {{ state_attr(integration_update, 'installed_version') }}
+                    did not load after Home Assistant started - updates,
+                    reboots and watchdogs are not running.
+              - alias: Leave a notification on this box
+                action: persistent_notification.create
+                data:
+                  notification_id: plotav_self_update_load_failed
+                  title: HA Auto Maintenance did not load
+                  message: >-
+                    Version {{ state_attr(integration_update, 'installed_version') }}
+                    did not load after Home Assistant started, so updates,
+                    reboots and watchdogs are not running. Check Settings →
+                    System → Logs. A fixed release will install automatically
+                    at 12:15am, or restore the backup "Before HA Auto
+                    Maintenance …".
+            else:
+              - alias: Clear any old failure notification
+                action: persistent_notification.dismiss
+                data:
+                  notification_id: plotav_self_update_load_failed

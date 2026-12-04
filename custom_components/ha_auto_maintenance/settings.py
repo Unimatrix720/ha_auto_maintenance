@@ -31,11 +31,14 @@ from .const import (
     CONF_UPD_START,
     CONF_UPD_STOP,
     CONF_UPD_TIMEOUT,
-    CONF_UPD_WAIT_INPROGRESS,
+    CONF_HEALTH_CHECK,
+    CONF_HEALTH_WAIT,
+    CONF_UPD_ADDON_BACKUP,
+    CONF_UPD_AGE_FIRMWARE,
+    CONF_WD_HOST_REBOOT_HOURS,
     WD_COOLDOWN,
     WD_DOWN_FOR,
     WD_ESCALATE,
-    WD_ESCALATE_HOURS,
     WD_MAX_PER_HOUR,
 )
 
@@ -56,6 +59,7 @@ class NumberSetting:
     minimum: int
     maximum: int
     unit: str | None = None
+    module: str | None = None  # overrides the device's module
 
 
 @dataclass(frozen=True)
@@ -65,6 +69,7 @@ class SwitchSetting:
     name: str
     object_id: str
     icon: str
+    module: str | None = None
 
 
 @dataclass(frozen=True)
@@ -74,6 +79,7 @@ class TimeSetting:
     name: str
     object_id: str
     icon: str
+    module: str | None = None
 
 
 NUMBERS = [
@@ -81,11 +87,14 @@ NUMBERS = [
     NumberSetting(CONF_UPD_RETRY_NIGHTS, DEV_UPDATES, "Schedule – Retry nights", "update_retry_nights", "mdi:calendar-refresh", 0, 3, "nights"),
     NumberSetting(CONF_UPD_AGE_SYSTEM, DEV_UPDATES, "System – Minimum release age", "update_min_age_system", "mdi:timer-sand", 0, 30, "days"),
     NumberSetting(CONF_UPD_AGE_APPS, DEV_UPDATES, "Apps – Minimum release age", "update_min_age_apps", "mdi:timer-sand", 0, 30, "days"),
+    NumberSetting(CONF_UPD_AGE_FIRMWARE, DEV_UPDATES, "Apps – Firmware minimum release age", "update_min_age_firmware", "mdi:timer-sand", 0, 60, "days"),
+    NumberSetting(CONF_HEALTH_WAIT, DEV_UPDATES, "Health – Wait time", "update_health_wait", "mdi:heart-pulse", 1, 30, "min"),
     NumberSetting(CONF_UPD_TIMEOUT, DEV_UPDATES, "Apps – Timeout per item", "update_timeout", "mdi:timer-alert-outline", 5, 240, "min"),
     NumberSetting(CONF_UPD_PAUSE, DEV_UPDATES, "Apps – Pause between items", "update_pause", "mdi:pause-circle-outline", 0, 600, "s"),
     NumberSetting(CONF_UPD_MAX_RESUMES, DEV_UPDATES, "Finish – Maximum resume attempts", "update_max_resumes", "mdi:restore", 0, 10),
     NumberSetting(CONF_RB_DAY, DEV_UTILITIES, "Reboot – Day of month", "reboot_day", "mdi:calendar", 1, 28),
     NumberSetting(CONF_RB_SKIP_DAYS, DEV_UTILITIES, "Reboot – Skip if rebooted within", "reboot_skip_days", "mdi:debug-step-over", 0, 27, "days"),
+    NumberSetting(CONF_WD_HOST_REBOOT_HOURS, DEV_UTILITIES, "Watchdogs – Host reboot at most every", "watchdog_host_reboot_hours", "mdi:timer-cog-outline", 1, 168, "h", module="watchdogs"),
 ]
 
 SWITCHES = [
@@ -95,7 +104,8 @@ SWITCHES = [
     SwitchSetting(CONF_UPD_ADDONS, DEV_UPDATES, "Apps – Update add-ons", "update_addons", "mdi:puzzle"),
     SwitchSetting(CONF_UPD_HACS, DEV_UPDATES, "Apps – Update HACS", "update_hacs", "mdi:package-variant"),
     SwitchSetting(CONF_UPD_FIRMWARE, DEV_UPDATES, "Apps – Update firmware", "update_firmware", "mdi:memory"),
-    SwitchSetting(CONF_UPD_WAIT_INPROGRESS, DEV_UPDATES, "Apps – Wait for running installs", "update_wait_inprogress", "mdi:progress-clock"),
+    SwitchSetting(CONF_UPD_ADDON_BACKUP, DEV_UPDATES, "Apps – Back up add-ons first", "update_addon_backup", "mdi:backup-restore"),
+    SwitchSetting(CONF_HEALTH_CHECK, DEV_UPDATES, "Health – Check after each update", "update_health_check", "mdi:heart-pulse"),
     SwitchSetting(CONF_UPD_REBOOT, DEV_UPDATES, "Finish – Reboot at end", "update_reboot", "mdi:restart"),
     SwitchSetting(CONF_NOTIFY, DEV_CORE, "Notifications – Progress", "notify_progress", "mdi:bell-ring-outline"),
     SwitchSetting(CONF_KEEP_SUMMARY, DEV_CORE, "Notifications – Keep summary", "keep_summary", "mdi:text-box-check-outline"),
@@ -114,15 +124,24 @@ WATCHDOG_NUMBERS = [
     NumberSetting(WD_DOWN_FOR, "", "Down for before restart", "down_for", "mdi:timer-outline", 1, 120, "min"),
     NumberSetting(WD_COOLDOWN, "", "Cooldown after restart", "cooldown", "mdi:timer-sand", 1, 240, "min"),
     NumberSetting(WD_MAX_PER_HOUR, "", "Maximum restarts per hour", "max_per_hour", "mdi:counter", 1, 10),
-    NumberSetting(WD_ESCALATE_HOURS, "", "Reboot host at most every", "escalate_hours", "mdi:timer-cog-outline", 1, 168, "h"),
 ]
 WATCHDOG_SWITCHES = [
     SwitchSetting(WD_ESCALATE, "", "Reboot host if restarts keep failing", "escalate", "mdi:restart-alert"),
 ]
 
 
-def device_enabled(manager, device: str) -> bool:
-    module = DEVICE_MODULE.get(device)
+UPS_KEY = "ups_entity"
+UPS_NONE = "None"
+
+
+def device_enabled(manager, device, module: str | None = None) -> bool:
+    """Should a setting be created? Accepts a setting or a device key."""
+    if not isinstance(device, str):
+        module = device.module
+        device = device.device
+    module = module or DEVICE_MODULE.get(device)
+    if module == "watchdogs":
+        return manager.watchdog_module
     if module == "updates":
         return manager.updates_module
     if module == "reboot":

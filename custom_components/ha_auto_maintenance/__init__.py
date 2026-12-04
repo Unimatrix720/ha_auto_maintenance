@@ -5,7 +5,7 @@ from __future__ import annotations
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.helpers.typing import ConfigType
 
 from .const import DOMAIN
@@ -35,12 +35,24 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: HamConfigEntry) -> bool:
     """Set up from a config entry."""
+    _remove_retired_entities(hass, entry)
     manager = Manager(hass, entry)
     await manager.async_setup()
     entry.runtime_data = manager
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_entry_updated))
     return True
+
+
+# settings removed in later versions (their entities are cleaned up)
+RETIRED_SUFFIXES = ("_cfg_upd_wait_inprogress", "_escalate_hours")
+
+
+def _remove_retired_entities(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    reg = er.async_get(hass)
+    for ent in er.async_entries_for_config_entry(reg, entry.entry_id):
+        if ent.unique_id.endswith(RETIRED_SUFFIXES):
+            reg.async_remove(ent.entity_id)
 
 
 async def _async_entry_updated(hass: HomeAssistant, entry: HamConfigEntry) -> None:

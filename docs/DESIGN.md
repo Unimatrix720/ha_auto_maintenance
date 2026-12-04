@@ -1,6 +1,6 @@
 # HA Auto Maintenance — Design
 
-**Status:** Approved Dec 3 2026 · current build **0.1.0b2** (pre-release, test box only)
+**Status:** Approved Dec 3 2026 · current build **0.1.0b3** (pre-release, test box only)
 **Repo:** `Unimatrix720/ha_auto_maintenance` (private while building; switched to public before adding to HACS)
 **Domain:** `ha_auto_maintenance`
 
@@ -182,16 +182,17 @@ Settings are **configuration entities** on the device they belong to (the device
 
 | Device | Settings |
 |---|---|
-| HA Auto Maintenance – Updates | Schedule – Day of month / Start time / Stop-by time / Retry nights · System – Update Core / Back up before Core / Update OS / Minimum release age · Apps – Update add-ons / Update HACS / Update firmware / Minimum release age / Timeout per item / Pause between items / Wait for running installs · Finish – Reboot at end / Maximum resume attempts |
-| HA Auto Maintenance – Utilities | Reboot – Day of month / Time / Type / Skip if rebooted within |
-| HA Auto Maintenance | Notifications – Progress / Keep summary |
-| Watchdog: <name> | Down for before restart · Cooldown after restart · Maximum restarts per hour · Reboot host if restarts keep failing · Reboot host at most every |
+| HA Auto Maintenance – Updates | Schedule – Day of month / Start time / Stop-by time / Retry nights · System – Update Core / Back up before Core / Update OS / Minimum release age · Apps – Update add-ons / Update HACS / Update firmware / Minimum release age / Firmware minimum release age / Back up add-ons first / Timeout per item / Pause between items · Finish – Reboot at end / Maximum resume attempts · Health – Check after each update / Wait time |
+| HA Auto Maintenance – Utilities | Reboot – Day of month / Time / Type / Skip if rebooted within · Watchdogs – Host reboot at most every |
+| HA Auto Maintenance | Notifications – Progress / Keep summary · UPS – Battery entity |
+| Watchdog: <name> | Down for before restart · Cooldown after restart · Maximum restarts per hour · Reboot host if restarts keep failing |
 
 The gear (Configure) keeps what can't be a device setting:
 
 ```
 HA Auto Maintenance → Configure
 ├── Exclude list       update entities never installed by the run
+├── Health check entities  extra entities for the after-update health check
 ├── Find watchdogs     (auto-detect)
 └── Modules            turn Auto Update / Maintenance Reboot / Watchdogs on or off (reloads)
 Watchdogs: "Add watchdog" button on the integration page (subentries).
@@ -234,7 +235,7 @@ Reconfigure = name, watched entity, down states, add-on.
 
 - Versions start at **0.1.0**. Pre-releases are **0.x.ybN**. The first build is **0.1.0b1**.
 - **Test box:** HACS → this repo → turn on its "Pre-release" switch. Only this repo; everything else stays on stable.
-- **Process:** build → pytest (`pytest-homeassistant-custom-component`, 31 tests in 0.1.0b2) → GitHub pre-release → run on the test box for at least one update night and one forced watchdog failure → full release (manifest version without `bN`) → clients pick it up the next night at 12:15am.
+- **Process:** build → pytest (`pytest-homeassistant-custom-component`, 41 tests in 0.1.0b3) → GitHub pre-release → run on the test box for at least one update night and one forced watchdog failure → full release (manifest version without `bN`) → clients pick it up the next night at 12:15am.
 - Every release gets a CHANGELOG entry. The manifest version matches the release tag.
 - **HACS checklist:** repo public, `hacs.json`, a GitHub release (not just a tag), `manifest.json` with version, issue tracker and codeowners, `brand/` icon.
 
@@ -257,3 +258,6 @@ The README covers installation, each options page with every option explained, h
 5. **Screenshots:** not in this release.
 6. **Naming:** keep `ha_auto_maintenance` for the domain and entity prefix, separate from the installer's `plotav_*` items.
 7. **Settings on device pages** (0.1.0b2): settings move from the gear to each device's Configuration card, including watchdog timings.
+8. **Firmware on by default, covering every exposed update entity** (0.1.0b3): if HA exposes it, it gets updated; disable the update entity or exclude it to opt out (e.g. UniFi).
+9. **0.1.0b3 (after external review):** never start on top of a running install (timeout = unfinished, retry night); final-reboot re-check; live exclude list; unsure Find-watchdog matches unticked; UPS battery entity (main device) + on-battery sensor; health checks after each update (watchdog entities + gear list) that stop the run without rebooting; separate firmware release age; add-on backups; one shared watchdog host-reboot cooldown (Utilities device); preview and 12-run history attributes; self-update automation v1.2 (partial backup, UPS wait, load check after start).
+10. **Later / not yet:** week-based schedule, installer "switch client to HACS" option, watchdog dependencies, screenshots.

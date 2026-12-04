@@ -22,7 +22,11 @@ from homeassistant.util import dt as dt_util
 from . import supervisor
 from .const import (
     APP_GROUPS,
+    CONF_HEALTH_CHECK,
+    CONF_HEALTH_WAIT,
+    CONF_UPD_ADDON_BACKUP,
     CONF_UPD_ADDONS,
+    CONF_UPD_AGE_FIRMWARE,
     CONF_UPD_AGE_APPS,
     CONF_UPD_AGE_SYSTEM,
     CONF_UPD_CORE,
@@ -39,10 +43,11 @@ from .const import (
     CONF_UPD_START,
     CONF_UPD_STOP,
     CONF_UPD_TIMEOUT,
-    CONF_UPD_WAIT_INPROGRESS,
     DOMAIN,
     DONE_RESULTS,
     FAIL_STREAK_LIMIT,
+    HISTORY_LENGTH,
+    ISSUE_HEALTH_FAILED,
     GROUP_ADDON,
     GROUP_CORE,
     GROUP_FIRMWARE,
@@ -255,6 +260,42 @@ class Updater:
         items.sort(key=lambda i: (GROUP_ORDER.index(i[1]), i[2]))
         return [(eid, group) for eid, group, _ in items]
 
+    def preview(self) -> list[dict]:
+        """What the next run would do with each pending update."""
+        exclude = set(self.options.get(CONF_UPD_EXCLUDE) or [])
+        groups = self.enabled_groups()
+        out = []
+        for state in self.hass.states.async_all("update"):
+            if state.state != STATE_ON:
+                continue
+            group = self.classify(state.entity_id)
+            if group is None:
+                continue
+            latest = state.attributes.get("latest_version")
+            item = {
+                "entity_id": state.entity_id,
+                "name": str(state.attributes.get("friendly_name") or state.entity_id),
+                "group": GROUP_LABEL[group],
+                "version": f"{state.attributes.get('installed_version')} → {latest}",
+            }
+            features = int(state.attributes.get("supported_features", 0))
+            age = self.min_age(group)
+            if state.entity_id in exclude:
+                item["plan"] = "excluded"
+            elif group not in groups:
+                item["plan"] = f"skipped ({GROUP_LABEL[group]} updates are off)"
+            elif not features & UpdateEntityFeature.INSTALL:
+                item["plan"] = "can't be installed automatically"
+            elif age and latest and self.age_days(state.entity_id, latest) < age:
+                left = age - self.age_days(state.entity_id, latest)
+                item["plan"] = f"waiting – too new ({max(1, round(left))} more day(s))"
+            else:
+                item["plan"] = "will install"
+            item["_order"] = (GROUP_ORDER.index(group), item["name"].lower())
+            out.append(item)
+        out.sort(key=lambda i: i.pop("_order"))
+        return out
+
     def others_in_progress(self) -> list[str]:
         """Update entities reporting an install in progress."""
         return [
@@ -419,6 +460,7 @@ class Updater:
         if run.get("state") == S_REBOOTING:
             run["state"] = S_DONE
             run["finished"] = dt_util.utcnow().isoformat()
+            self._add_history(run, "Finished (after the final reboot)")
             await self.mgr.store.flush()
             self._finish_summary(run, "Finished (after the final reboot)")
             return
@@ -438,7 +480,7 @@ class Updater:
         self.mgr.tracker.log(f"Update run resumed after restart ({run['resumes']})")
         self._stop_requested = False
         self._task = self.hass.async_create_background_task(
-            self._run(), f"{DOMAIN}_update_run"
+            self._run(resumed=True), f"{DOMAIN}_update_run"
         )
 
     def _check_interrupted(self, run: dict) -> None:
@@ -468,9 +510,11 @@ class Updater:
         run["results"][eid] = res
 
     # --------------------------------------------------------------- run
-    async def _run(self) -> None:
+    async def _run(self, resumed: bool = False) -> None:
         run = self.run
         try:
+            if resumed and not await self._health_gate(run, "after the restart"):
+                return
             await self._run_inner(run)
         except asyncio.CancelledError:
             # Home Assistant is stopping (e.g. Core update) - state is saved
@@ -490,7 +534,6 @@ class Updater:
     async def _run_inner(self, run: dict) -> None:
         o = self.options
         include = run.get("include", "all")
-        exclude = set(o.get(CONF_UPD_EXCLUDE) or [])
         self.record_seen()
 
         while True:
@@ -518,6 +561,9 @@ class Updater:
             if self._past_deadline(run):
                 await self._end(run, S_UNFINISHED, "Stop-by time reached")
                 return
+            if self.mgr.on_battery():
+                await self._end(run, S_UNFINISHED, "Postponed: running on UPS battery")
+                return
 
             state = self.hass.states.get(eid)
             name = str(state.attributes.get("friendly_name") or eid) if state else eid
@@ -525,14 +571,15 @@ class Updater:
             installed_ver = state.attributes.get("installed_version") if state else None
             base = {"name": name, "group": group, "from": installed_ver, "to": latest}
 
-            if eid in exclude:
+            # read every item so a change during the run applies straight away
+            if eid in set(o.get(CONF_UPD_EXCLUDE) or []):
                 run["results"][eid] = {**base, "result": R_EXCLUDED}
                 continue
             features = int(state.attributes.get("supported_features", 0)) if state else 0
             if not features & UpdateEntityFeature.INSTALL:
                 run["results"][eid] = {**base, "result": R_NOT_INSTALLABLE}
                 continue
-            min_age = o[CONF_UPD_AGE_SYSTEM] if group in SYSTEM_GROUPS else o[CONF_UPD_AGE_APPS]
+            min_age = self.min_age(group)
             if min_age and latest and self.age_days(eid, latest) < min_age:
                 run["results"][eid] = {**base, "result": R_TOO_NEW}
                 self.mgr.tracker.log(
@@ -540,11 +587,15 @@ class Updater:
                 )
                 continue
 
-            if o[CONF_UPD_WAIT_INPROGRESS]:
-                await self._wait_for_others(run, eid, name)
+            # never start while another install is running
+            if not await self._wait_for_others(run, eid, name):
                 if self._past_deadline(run):
                     await self._end(run, S_UNFINISHED, "Stop-by time reached")
-                    return
+                else:
+                    await self._end(
+                        run, S_UNFINISHED, "Another install was still running – continuing on the retry night"
+                    )
+                return
 
             attempts = run["results"].get(eid, {}).get("attempts", 0) + 1
             run["results"][eid] = {**base, "result": R_INSTALLING, "attempts": attempts}
@@ -578,11 +629,22 @@ class Updater:
                 self.mgr.tracker.log(f"{name}: {result}{f' – {error}' if error else ''}", eid)
             self.mgr.store.save()
             self._set_status("Running")
+            if result == R_INSTALLED and group not in SYSTEM_GROUPS:
+                if not await self._health_gate(run, f"after {name}"):
+                    return
             await asyncio.sleep(o[CONF_UPD_PAUSE])
 
         # ---- finish
         if run.get("installed_since_restart") and o[CONF_UPD_REBOOT]:
+            # last check: nothing installing, not on battery
+            if not await self._wait_for_others(run, None, "the final reboot"):
+                await self._end(run, S_UNFINISHED, "Reboot postponed: an install was still running")
+                return
+            if self.mgr.on_battery():
+                await self._end(run, S_UNFINISHED, "Reboot postponed: running on UPS battery")
+                return
             run["state"] = S_REBOOTING
+            self._add_history(run, "Rebooting to finish")
             await self.mgr.store.flush()
             self._set_status("Rebooting")
             self.mgr.tracker.progress(
@@ -596,15 +658,57 @@ class Updater:
             return
         await self._end(run, S_DONE, "Finished")
 
-    async def _wait_for_others(self, run: dict, eid: str, name: str) -> None:
-        """Wait (up to the item timeout) for other installs to finish."""
+    async def _wait_for_others(self, run: dict, eid: str | None, name: str) -> bool:
+        """Wait (up to the item timeout) for other installs to finish.
+
+        Returns False if something is still installing when the wait ends,
+        so nothing new is ever started on top of it.
+        """
         limit = dt_util.utcnow() + timedelta(minutes=self.options[CONF_UPD_TIMEOUT])
         while True:
             busy = [e for e in self.others_in_progress() if e != eid]
-            if not busy or dt_util.utcnow() > limit or self._past_deadline(run):
-                return
+            if not busy:
+                return True
+            if dt_util.utcnow() > limit or self._past_deadline(run):
+                self.mgr.tracker.log(f"Still installing: {', '.join(busy)} – not starting {name}")
+                return False
             self._set_status(f"Waiting for {busy[0]} before {name}", eid)
             await asyncio.sleep(POLL)
+
+    def min_age(self, group: str) -> int:
+        """Minimum release age (days) for a group."""
+        o = self.options
+        if group in SYSTEM_GROUPS:
+            return int(o[CONF_UPD_AGE_SYSTEM])
+        if group == GROUP_FIRMWARE:
+            return int(o[CONF_UPD_AGE_FIRMWARE])
+        return int(o[CONF_UPD_AGE_APPS])
+
+    async def _health_gate(self, run: dict, when: str) -> bool:
+        """Check the health entities; stop the run if they stay unhealthy."""
+        if not self.options[CONF_HEALTH_CHECK]:
+            return True
+        limit = dt_util.utcnow() + timedelta(minutes=self.options[CONF_HEALTH_WAIT])
+        while True:
+            bad = self.mgr.unhealthy_entities()
+            if not bad:
+                ir.async_delete_issue(self.hass, DOMAIN, ISSUE_HEALTH_FAILED)
+                return True
+            if dt_util.utcnow() > limit:
+                break
+            self._set_status(f"Health check {when}: waiting for {bad[0]}")
+            await asyncio.sleep(POLL)
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            ISSUE_HEALTH_FAILED,
+            is_fixable=False,
+            severity=ir.IssueSeverity.ERROR,
+            translation_key=ISSUE_HEALTH_FAILED,
+            translation_placeholders={"when": when, "entities": ", ".join(bad)},
+        )
+        await self._end(run, S_STOPPED, f"Stopped: health check failed {when} ({', '.join(bad)})")
+        return False
 
     async def _install(self, eid: str, group: str, target: str | None) -> tuple[str, str | None]:
         """Install one update. Returns (result, error)."""
@@ -612,6 +716,9 @@ class Updater:
         state = self.hass.states.get(eid)
         features = int(state.attributes.get("supported_features", 0)) if state else 0
         if group == GROUP_CORE and self.options[CONF_UPD_CORE_BACKUP]:
+            if features & UpdateEntityFeature.BACKUP:
+                data["backup"] = True
+        if group == GROUP_ADDON and self.options[CONF_UPD_ADDON_BACKUP]:
             if features & UpdateEntityFeature.BACKUP:
                 data["backup"] = True
         timeout = self.options[CONF_UPD_TIMEOUT] * 60
@@ -662,8 +769,29 @@ class Updater:
         run["finished"] = dt_util.utcnow().isoformat()
         run["reason"] = reason
         self._track_failures(run)
+        self._add_history(run, reason)
         await self.mgr.store.flush()
         self._finish_summary(run, reason)
+
+    def _add_history(self, run: dict, reason: str) -> None:
+        """Keep the last 12 runs (one entry per run, updated as it ends)."""
+        history: list = self.mgr.store.data.setdefault("history", [])
+        results = run.get("results", {}).values()
+        entry = {
+            "started": run.get("started"),
+            "finished": run.get("finished") or dt_util.utcnow().isoformat(),
+            "kind": run.get("kind"),
+            "result": run.get("state"),
+            "reason": reason,
+            "installed": [f"{r.get('name')} {r.get('from')} → {r.get('to')}" for r in results if r.get("result") == R_INSTALLED],
+            "failed": [f"{r.get('name')}: {r.get('error') or r.get('result')}" for r in results if r.get("result") in (R_FAILED, R_TIMED_OUT)],
+            "waiting": [r.get("name") for r in results if r.get("result") == R_TOO_NEW],
+        }
+        if history and history[-1].get("started") == entry["started"]:
+            history[-1] = entry
+        else:
+            history.append(entry)
+        del history[:-HISTORY_LENGTH]
 
     def _finish_summary(self, run: dict, reason: str) -> None:
         results = run.get("results", {})

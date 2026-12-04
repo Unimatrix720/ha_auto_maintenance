@@ -31,6 +31,7 @@ from .const import (
     CONF_UPD_CORE,
     CONF_UPD_CORE_BACKUP,
     CONF_UPD_DAY,
+    CONF_HEALTH_ENTITIES,
     CONF_UPD_EXCLUDE,
     CONF_UPD_FIRMWARE,
     CONF_UPD_HACS,
@@ -42,7 +43,6 @@ from .const import (
     CONF_UPD_START,
     CONF_UPD_STOP,
     CONF_UPD_TIMEOUT,
-    CONF_UPD_WAIT_INPROGRESS,
     DEFAULT_OPTIONS,
     DOMAIN,
     NAME,
@@ -54,7 +54,6 @@ from .const import (
     WD_DOWN_FOR,
     WD_ENTITY,
     WD_ESCALATE,
-    WD_ESCALATE_HOURS,
     WD_MAX_PER_HOUR,
     WD_NAME,
 )
@@ -88,7 +87,6 @@ FIELD_SELECTORS: dict[str, Any] = {
     CONF_UPD_EXCLUDE: selector.EntitySelector(selector.EntitySelectorConfig(domain="update", multiple=True)),
     CONF_UPD_TIMEOUT: _num(5, 240, "min"),
     CONF_UPD_PAUSE: _num(0, 600, "s"),
-    CONF_UPD_WAIT_INPROGRESS: BOOL,
     CONF_UPD_REBOOT: BOOL,
     CONF_UPD_MAX_RESUMES: _num(0, 10),
 }
@@ -146,7 +144,20 @@ class HamOptionsFlow(OptionsFlow):
 
     async def async_step_init(self, user_input: dict | None = None) -> ConfigFlowResult:
         return self.async_show_menu(
-            step_id="init", menu_options=["exclude_list", "find_watchdogs", "modules"]
+            step_id="init", menu_options=["exclude_list", "health_entities", "find_watchdogs", "modules"]
+        )
+
+    async def async_step_health_entities(self, user_input: dict | None = None) -> ConfigFlowResult:
+        if user_input is not None:
+            return self._save({CONF_HEALTH_ENTITIES: user_input.get(CONF_HEALTH_ENTITIES, [])})
+        return self.async_show_form(
+            step_id="health_entities",
+            data_schema=vol.Schema(
+                {
+                    vol.Optional(CONF_HEALTH_ENTITIES, default=self._opts.get(CONF_HEALTH_ENTITIES) or []):
+                    selector.EntitySelector(selector.EntitySelectorConfig(multiple=True))
+                }
+            ),
         )
 
     async def async_step_exclude_list(self, user_input: dict | None = None) -> ConfigFlowResult:
@@ -205,7 +216,8 @@ class HamOptionsFlow(OptionsFlow):
             selector.SelectOptionDict(
                 value=s["entity_id"],
                 label=f"{s['name']} ({s['entity_id']}) → "
-                + (addons.get(s["addon"], s["addon"]) if s.get("addon") else "no add-on found – add manually"),
+                + (addons.get(s["addon"], s["addon"]) if s.get("addon") else "no add-on found – add manually")
+                + ("" if s.get("sure") or not s.get("addon") else "  ⚠ check the add-on (unsure match)"),
             )
             for s in suggestions
         ]
@@ -213,7 +225,7 @@ class HamOptionsFlow(OptionsFlow):
             step_id="find_watchdogs",
             data_schema=vol.Schema(
                 {
-                    vol.Optional("watchdogs", default=[s["entity_id"] for s in suggestions if s.get("addon")]):
+                    vol.Optional("watchdogs", default=[s["entity_id"] for s in suggestions if s.get("addon") and s.get("sure")]):
                     selector.SelectSelector(
                         selector.SelectSelectorConfig(
                             options=options, multiple=True, mode=selector.SelectSelectorMode.LIST
@@ -255,7 +267,6 @@ class WatchdogSubentryFlow(ConfigSubentryFlow):
             vol.Required(WD_COOLDOWN, default=d[WD_COOLDOWN]): _num(1, 240, "min"),
             vol.Required(WD_MAX_PER_HOUR, default=d[WD_MAX_PER_HOUR]): _num(1, 10),
             vol.Required(WD_ESCALATE, default=d[WD_ESCALATE]): BOOL,
-            vol.Required(WD_ESCALATE_HOURS, default=d[WD_ESCALATE_HOURS]): _num(1, 168, "h"),
         }
         return vol.Schema(fields)
 

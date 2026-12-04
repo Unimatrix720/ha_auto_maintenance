@@ -18,7 +18,7 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: HamConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
     mgr = entry.runtime_data
-    async_add_entities([OptionTime(mgr, s) for s in TIMES if device_enabled(mgr, s.device)])
+    async_add_entities([OptionTime(mgr, s) for s in TIMES if device_enabled(mgr, s)])
 
 
 class OptionTime(OptionEntity, TimeEntity):

@@ -17,6 +17,7 @@
         "description": "Schedules, update choices, reboot settings and notifications are now on each device page under Configuration.",
         "menu_options": {
           "exclude_list": "Exclude list",
+          "health_entities": "Health check entities",
           "find_watchdogs": "Find watchdogs",
           "modules": "Modules"
         }
@@ -34,7 +35,7 @@
       },
       "find_watchdogs": {
         "title": "Find watchdogs",
-        "description": "These were found on this box. Ticked items become watchdogs with default settings; change them afterwards with Reconfigure.",
+        "description": "These were found on this box. Ticked items become watchdogs with default settings. Items marked ⚠ couldn't be matched to an add-on with certainty – tick them only if the add-on is right, or add them with Add watchdog.",
         "data": {
           "watchdogs": "Create watchdogs for"
         }
@@ -44,6 +45,13 @@
         "description": "These updates are never installed by the monthly run. This integration itself is always skipped – the self-update automation handles it.",
         "data": {
           "upd_exclude": "Never update these"
+        }
+      },
+      "health_entities": {
+        "title": "Health check entities",
+        "description": "After each update the run checks these are available (and every watchdog's watched entity is up). If one stays down for the Health – Wait time, the run stops and raises a Repair instead of carrying on or rebooting.",
+        "data": {
+          "health_entities": "Extra entities to check"
         }
       }
     },
@@ -159,6 +167,10 @@
     "reboot_near_updates": {
       "title": "Maintenance reboot is close to update night",
       "description": "The maintenance reboot (day {rb_day}) is within 24 hours of the update window (day {upd_day}, including retry nights). It waits while updates are installing, but you may want to move it on the HA Auto Maintenance – Utilities device page. This clears when the days are far enough apart."
+    },
+    "health_check_failed": {
+      "title": "Update run stopped: health check failed",
+      "description": "The update run stopped {when} because these stayed down: {entities}. Nothing more was installed and the box was not rebooted. Check them, then press Run updates now (or wait for next month). This clears after a run passes its health checks."
     }
   },
   "exceptions": {
