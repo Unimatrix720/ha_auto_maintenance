@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.0b4 – watchdog visibility
+
+Includes everything in 0.1.0b3 (b3 was not released on its own).
+
+- **Watchdogs summary sensor** on the main device (`sensor.ha_auto_maintenance_watchdogs`): All OK / the one that isn't / N down, with every watchdog's status as attributes.
+- **Live watchdog notification**: one per watchdog, updated in place – down, restarting (restart N of max), cooling down, back online (auto-removed after 10 min), gave up.
+- **Main status sensor** shows "Watchdog: *name* down" (or "Watchdogs: N down") while any watchdog isn't OK.
+- **Notifications – Watchdogs** switch on the main device turns the live notification off.
+- Gear menu labels are built into the code, so the menu never shows a blank line when the browser still has an older version's text.
+
 ## 0.1.0b3 – safety and visibility
 
 **Fixes (from review)**

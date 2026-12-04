@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from .const import (
     CONF_KEEP_SUMMARY,
     CONF_NOTIFY,
+    CONF_NOTIFY_WATCHDOGS,
     CONF_RB_DAY,
     CONF_RB_SKIP_DAYS,
     CONF_RB_TIME,
@@ -109,6 +110,7 @@ SWITCHES = [
     SwitchSetting(CONF_UPD_REBOOT, DEV_UPDATES, "Finish – Reboot at end", "update_reboot", "mdi:restart"),
     SwitchSetting(CONF_NOTIFY, DEV_CORE, "Notifications – Progress", "notify_progress", "mdi:bell-ring-outline"),
     SwitchSetting(CONF_KEEP_SUMMARY, DEV_CORE, "Notifications – Keep summary", "keep_summary", "mdi:text-box-check-outline"),
+    SwitchSetting(CONF_NOTIFY_WATCHDOGS, DEV_CORE, "Notifications – Watchdogs", "notify_watchdogs", "mdi:dog-service", module="watchdogs"),
 ]
 
 TIMES = [

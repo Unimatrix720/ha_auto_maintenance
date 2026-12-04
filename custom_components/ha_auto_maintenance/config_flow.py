@@ -144,7 +144,15 @@ class HamOptionsFlow(OptionsFlow):
 
     async def async_step_init(self, user_input: dict | None = None) -> ConfigFlowResult:
         return self.async_show_menu(
-            step_id="init", menu_options=["exclude_list", "health_entities", "find_watchdogs", "modules"]
+            step_id="init",
+            # labels built in, so the menu never shows a blank line if the
+            # browser still has an older version's text
+            menu_options={
+                "exclude_list": "Exclude list",
+                "health_entities": "Health check entities",
+                "find_watchdogs": "Find watchdogs",
+                "modules": "Modules",
+            },
         )
 
     async def async_step_health_entities(self, user_input: dict | None = None) -> ConfigFlowResult:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "ha_auto_maintenance"
 NAME = "HA Auto Maintenance"
-VERSION = "0.1.0b3"
+VERSION = "0.1.0b4"
 
 SIGNAL_UPDATE = f"{DOMAIN}_update"
 STORAGE_VERSION = 1
@@ -26,6 +26,7 @@ REBOOT_RETRY_MINUTES = 15
 # ---- option keys -------------------------------------------------------
 CONF_NOTIFY = "notify_progress"
 CONF_KEEP_SUMMARY = "keep_summary"
+CONF_NOTIFY_WATCHDOGS = "notify_watchdogs"
 
 CONF_MOD_UPDATES = "mod_updates"
 CONF_MOD_REBOOT = "mod_reboot"
@@ -69,6 +70,7 @@ REBOOT_HA = "ha"
 DEFAULT_OPTIONS: dict = {
     CONF_NOTIFY: True,
     CONF_KEEP_SUMMARY: True,
+    CONF_NOTIFY_WATCHDOGS: True,
     CONF_MOD_UPDATES: True,
     CONF_MOD_REBOOT: True,
     CONF_MOD_WATCHDOGS: True,
@@ -157,6 +159,8 @@ ISSUE_REBOOT_NEAR_UPDATES = "reboot_near_updates"
 ISSUE_HEALTH_FAILED = "health_check_failed"
 
 HISTORY_LENGTH = 12
+# watchdog "back online" notification is removed after this many seconds
+WATCHDOG_NOTICE_CLEAR = 600
 
 OLD_YAML_PREFIXES = ("automation.plotav_update_", "automation.plotav_utility_")
 OLD_YAML_KEEP = ("automation.plotav_update_self_update",)

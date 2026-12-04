@@ -24,6 +24,8 @@ async def async_setup_entry(
 ) -> None:
     mgr = entry.runtime_data
     entities: list[SensorEntity] = [StatusSensor(mgr)]
+    if mgr.watchdog_module:
+        entities.append(WatchdogsSummarySensor(mgr))
     if mgr.updates_module:
         entities += [UpdateStatusSensor(mgr), NextUpdateSensor(mgr), PendingSensor(mgr)]
     if mgr.reboot_module:
@@ -52,6 +54,11 @@ class StatusSensor(_Sensor):
 
     @property
     def native_value(self) -> str:
+        down = self.mgr.watchdogs_not_ok()
+        if len(down) == 1:
+            return f"Watchdog: {down[0].name} {down[0].status.lower()}"[:255]
+        if down:
+            return f"Watchdogs: {len(down)} down"
         if self.mgr.busy() or self.mgr.updater.active:
             return "Updating"
         if self._issues():
@@ -182,6 +189,30 @@ class LastRebootSensor(_Sensor):
     @property
     def native_value(self) -> datetime | None:
         return self.mgr.reboot.last_reboot()
+
+
+class WatchdogsSummarySensor(_Sensor):
+    """Every watchdog's status in one place (main device)."""
+
+    _attr_icon = "mdi:dog-service"
+
+    def __init__(self, mgr: Manager) -> None:
+        super().__init__(mgr, DEV_CORE, "watchdogs", "Watchdogs", "watchdogs")
+
+    @property
+    def native_value(self) -> str:
+        if not self.mgr.watchdogs:
+            return "No watchdogs"
+        down = self.mgr.watchdogs_not_ok()
+        if not down:
+            return "All OK"
+        if len(down) == 1:
+            return f"{down[0].name}: {down[0].status}"[:255]
+        return f"{len(down)} down"
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {wd.name: wd.status for wd in sorted(self.mgr.watchdogs.values(), key=lambda w: w.name.lower())}
 
 
 # ---------------------------------------------------------------- watchdogs

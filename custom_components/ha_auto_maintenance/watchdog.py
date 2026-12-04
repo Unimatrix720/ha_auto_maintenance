@@ -12,8 +12,12 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
+from homeassistant.components import persistent_notification
+
 from . import supervisor
 from .const import (
+    CONF_NOTIFY_WATCHDOGS,
+    WATCHDOG_NOTICE_CLEAR,
     DOMAIN,
     ISSUE_WATCHDOG_LIMIT,
     WATCHDOG_STARTUP_GRACE,
@@ -57,6 +61,8 @@ class Watchdog:
         self._timer = None
         self._unsub = None
         self._gave_up_notified = False
+        self.down_since = None
+        self._clear_unsub = None
 
     @callback
     def update_config(self, subentry: ConfigSubentry) -> None:
@@ -128,6 +134,9 @@ class Watchdog:
             self._unsub()
             self._unsub = None
         self._cancel_timer()
+        if self._clear_unsub:
+            self._clear_unsub()
+            self._clear_unsub = None
 
     def _cancel_timer(self) -> None:
         if self._timer:
@@ -140,8 +149,81 @@ class Watchdog:
 
     def _set(self, status: str) -> None:
         if status != self.status:
+            previous = self.status
+            if status == ST_DOWN and previous in (ST_OK, ST_OFF):
+                self.down_since = dt_util.utcnow()
             self.status = status
+            self._notice(previous)
             self.mgr.async_notify_entities()
+
+    # ------------------------------------------------------ notification
+    @property
+    def _nid(self) -> str:
+        return f"{DOMAIN}_watchdog_{self.subentry_id}"
+
+    def _addon_name(self) -> str:
+        return supervisor.addons(self.hass).get(self.addon, self.addon)
+
+    @callback
+    def refresh_notice(self) -> None:
+        """Notification setting changed."""
+        if not self.mgr.options.get(CONF_NOTIFY_WATCHDOGS, True):
+            persistent_notification.async_dismiss(self.hass, self._nid)
+
+    @callback
+    def _clear_notice(self, _now) -> None:
+        self._clear_unsub = None
+        if self.status == ST_OK:
+            persistent_notification.async_dismiss(self.hass, self._nid)
+
+    @callback
+    def _notice(self, previous: str) -> None:
+        """Keep one in-place notification per watchdog while it is working."""
+        if self._clear_unsub:
+            self._clear_unsub()
+            self._clear_unsub = None
+        if not self.mgr.options.get(CONF_NOTIFY_WATCHDOGS, True) or self.status == ST_OFF:
+            persistent_notification.async_dismiss(self.hass, self._nid)
+            return
+        since = dt_util.as_local(self.down_since) if self.down_since else None
+        since_txt = f" since {since:%-I:%M %p}" if since else ""
+        addon = self._addon_name()
+        restarts = len(self.restarts_since(dt_util.utcnow() - timedelta(hours=1)))
+        limit = self.cfg[WD_MAX_PER_HOUR]
+        if self.status == ST_OK:
+            if previous in (ST_OK, ST_OFF):
+                return
+            took = ""
+            if self.down_since:
+                minutes = max(1, round((dt_util.utcnow() - self.down_since).total_seconds() / 60))
+                took = f" (down {minutes} min)"
+            msg = f"✅ **{self.name}** is back online{took}."
+            self.down_since = None
+            self._clear_unsub = async_call_later(self.hass, WATCHDOG_NOTICE_CLEAR, self._clear_notice)
+        elif self.status == ST_DOWN:
+            msg = (
+                f"⚠️ **{self.name}** is down{since_txt} (`{self.entity_id}`).\n\n"
+                f"Restarting **{addon}** if it isn't back within {self.cfg[WD_DOWN_FOR]} min."
+            )
+        elif self.status == ST_WAITING:
+            msg = f"⚠️ **{self.name}** is down{since_txt}. Holding off while updates are installing."
+        elif self.status == ST_RESTARTING:
+            msg = f"🔄 **{self.name}** is down{since_txt}. Restarting **{addon}** (restart {restarts} of {limit} this hour)."
+        elif self.status == ST_COOLDOWN:
+            msg = (
+                f"🔄 **{self.name}** is down{since_txt}. Restarted **{addon}** – "
+                f"giving it {self.cfg[WD_COOLDOWN]} min to come back (restart {restarts} of {limit} this hour)."
+            )
+        elif self.status == ST_GAVE_UP:
+            msg = (
+                f"❌ **{self.name}** is still down{since_txt} after {restarts} restarts of **{addon}** this hour. "
+                "The watchdog has stopped trying – see Settings → System → Repairs."
+            )
+        else:
+            return
+        persistent_notification.async_create(
+            self.hass, msg, title=f"Watchdog: {self.name}", notification_id=self._nid
+        )
 
     # ------------------------------------------------------------- events
     @callback
@@ -204,15 +286,15 @@ class Watchdog:
         await self._restart()
 
     async def _restart(self) -> None:
+        rec = self._rec
+        rec.setdefault("restarts", []).append(dt_util.utcnow().isoformat())
+        rec["restarts"] = rec["restarts"][-50:]
+        self.mgr.store.save()
         self._set(ST_RESTARTING)
         self.mgr.tracker.log(
             f"Watchdog {self.name}: {self.entity_id} down – restarting add-on {self.addon}",
             self.entity_id,
         )
-        rec = self._rec
-        rec.setdefault("restarts", []).append(dt_util.utcnow().isoformat())
-        rec["restarts"] = rec["restarts"][-50:]
-        self.mgr.store.save()
         try:
             await supervisor.restart_addon(self.hass, self.addon)
         except Exception as err:  # noqa: BLE001

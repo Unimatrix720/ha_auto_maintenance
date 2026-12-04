@@ -173,6 +173,8 @@ async def test_device_settings_entities(hass: HomeAssistant) -> None:
         "number.ha_auto_maintenance_watchdog_host_reboot_hours": "12",
         "select.ha_auto_maintenance_ups_entity": "None",
         "binary_sensor.ha_auto_maintenance_on_battery": "off",
+        "switch.ha_auto_maintenance_notify_watchdogs": "on",
+        "sensor.ha_auto_maintenance_watchdogs": "No watchdogs",
         "switch.ha_auto_maintenance_update_reboot": "on",
         "number.ha_auto_maintenance_update_max_resumes": "3",
         "number.ha_auto_maintenance_reboot_day": "13",
@@ -224,7 +226,8 @@ async def test_options_menu_exclude_list(hass: HomeAssistant) -> None:
     entry = await _setup(hass)
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] is FlowResultType.MENU
-    assert result["menu_options"] == ["exclude_list", "health_entities", "find_watchdogs", "modules"]
+    assert list(result["menu_options"]) == ["exclude_list", "health_entities", "find_watchdogs", "modules"]
+    assert result["menu_options"]["exclude_list"] == "Exclude list"
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "exclude_list"})
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"upd_exclude": ["update.foo"]})
     assert result["type"] is FlowResultType.CREATE_ENTRY
@@ -755,3 +758,49 @@ async def test_retired_entities_removed(hass: HomeAssistant) -> None:
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     assert reg.async_get_entity_id("switch", DOMAIN, f"{entry.entry_id}_cfg_upd_wait_inprogress") is None
+
+
+
+# ------------------------------------------------------------------ 0.1.0b4
+async def test_watchdog_summary_status_and_notice(hass: HomeAssistant) -> None:
+    eid = "binary_sensor.z2m_shop_bridge_connection_state"
+    hass.states.async_set(eid, "on")
+    hass.states.async_set("binary_sensor.barn", "on")
+    entry = await _setup(hass, subentries=[_wd_sub(), _wd_sub("Barn", "binary_sensor.barn", "z2m_barn")])
+    mgr = entry.runtime_data
+    shop = next(w for w in mgr.watchdogs.values() if w.name == "Shop")
+    nid = f"{DOMAIN}_watchdog_{shop.subentry_id}"
+    assert hass.states.get("sensor.ha_auto_maintenance_watchdogs").state == "All OK"
+    with patch(f"{SUP}.restart_addon", new=AsyncMock()), \
+         patch("custom_components.ha_auto_maintenance.watchdog.persistent_notification") as pn:
+        hass.states.async_set(eid, "off")
+        await hass.async_block_till_done()
+        assert hass.states.get("sensor.ha_auto_maintenance_watchdogs").state == "Shop: Down"
+        assert hass.states.get("sensor.ha_auto_maintenance_status").state == "Watchdog: Shop down"
+        assert hass.states.get("sensor.ha_auto_maintenance_watchdogs").attributes["Barn"] == "OK"
+        assert pn.async_create.call_args.kwargs["notification_id"] == nid
+        assert "is down" in pn.async_create.call_args.args[1]
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=6))
+        await hass.async_block_till_done()
+        assert "Restarted" in pn.async_create.call_args.args[1]
+        assert "restart 1 of 3" in pn.async_create.call_args.args[1]
+        hass.states.async_set(eid, "on")
+        await hass.async_block_till_done()
+        assert "back online" in pn.async_create.call_args.args[1]
+        assert hass.states.get("sensor.ha_auto_maintenance_watchdogs").state == "All OK"
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=20))
+        await hass.async_block_till_done()
+        pn.async_dismiss.assert_called_with(hass, nid)
+
+
+async def test_watchdog_notice_switch_off(hass: HomeAssistant) -> None:
+    eid = "binary_sensor.z2m_shop_bridge_connection_state"
+    hass.states.async_set(eid, "on")
+    await _setup(hass, subentries=[_wd_sub()])
+    await hass.services.async_call("switch", "turn_off", {"entity_id": "switch.ha_auto_maintenance_notify_watchdogs"}, blocking=True)
+    await hass.async_block_till_done()
+    with patch("custom_components.ha_auto_maintenance.watchdog.persistent_notification") as pn:
+        hass.states.async_set(eid, "off")
+        await hass.async_block_till_done()
+        pn.async_create.assert_not_called()
+    assert hass.states.get("sensor.ha_auto_maintenance_watchdogs").state == "Shop: Down"

@@ -11,7 +11,7 @@ Hands-off monthly maintenance for Home Assistant boxes:
 
 Everything is set up in the UI. Nothing goes in `configuration.yaml`. The integration never contacts any outside server; the only network traffic is HACS checking GitHub for new versions.
 
-> **Version:** 0.1.0b3 (pre-release). Screenshots will be added in a later release.
+> **Version:** 0.1.0b4 (pre-release). Screenshots will be added in a later release.
 
 ---
 
@@ -133,6 +133,7 @@ The **Maintenance reboot** switch in the Controls card pauses or resumes it. If 
 |---|---|---|---|
 | Notifications – Progress | `switch.ha_auto_maintenance_notify_progress` | On | The in-place progress notification during update runs. Logbook entries are always written. |
 | Notifications – Keep summary | `switch.ha_auto_maintenance_keep_summary` | On | Off removes the notification when the run ends |
+| Notifications – Watchdogs | `switch.ha_auto_maintenance_notify_watchdogs` | On | The live notification while a watchdog is working (see [Seeing what a watchdog is doing](#seeing-what-a-watchdog-is-doing)) |
 | UPS – Battery entity | `select.ha_auto_maintenance_ups_entity` | None | Pick the UPS entity from the list (NUT / APC UPS status sensors, "on battery" and mains-power binary sensors are detected). While the house is on battery, update runs, the maintenance reboot and watchdog host reboots all wait. `binary_sensor.ha_auto_maintenance_on_battery` shows the result. |
 
 ### Gear menu (Configure)
@@ -176,6 +177,18 @@ After it's created:
 - **Timings** are on the watchdog's device page under **Configuration**: Down for before restart, Cooldown after restart, Maximum restarts per hour, and Reboot host if restarts keep failing. How often the host may be rebooted is one shared setting on the Utilities device. Changes apply straight away.
 - **Reconfigure** (integration page) changes the name, the watched entity, the down states and the add-on.
 - **Delete** (integration page) removes it.
+
+### Seeing what a watchdog is doing
+- **Main device → Watchdogs** (`sensor.ha_auto_maintenance_watchdogs`): *All OK*, or the one that isn't (e.g. *Shop: Restarting*), or *2 down*. Its attributes list every watchdog and its status.
+- **Main device → Status** shows *Watchdog: Shop down* (or *Watchdogs: 2 down*) while any watchdog isn't OK.
+- **Live notification** (one per watchdog, updated in place – turn off with *Notifications – Watchdogs*):
+  - ⚠️ *Shop is down since 2:14 AM – restarting Zigbee2MQTT Shop if it isn't back within 5 min*
+  - 🔄 *Restarted Zigbee2MQTT Shop – giving it 10 min to come back (restart 1 of 3 this hour)*
+  - ✅ *Shop is back online (down 6 min)* – removed after 10 minutes
+  - ❌ *still down after 3 restarts … see Repairs* (stays until it recovers)
+- **The watchdog's own device**: status, last restart, restarts today; and the **Logbook**.
+
+The watchdog only ever restarts its own add-on. It reboots the host only if *Reboot host if restarts keep failing* is on (off by default), after the restart limit, once per *Watchdogs – Host reboot at most every*, and never while installing or on UPS battery.
 
 ### Health checks
 After each update (and after Home Assistant comes back from a Core/OS update), the run checks:
@@ -221,9 +234,10 @@ The progress notification updates in place with a progress bar and the current i
 
 | Entity | Type | Notes |
 |---|---|---|
-| `sensor.ha_auto_maintenance_status` | Sensor | OK / Updating / Attention needed / Integration update available. Attributes: version, Repairs, old YAML automations still on, modules |
+| `sensor.ha_auto_maintenance_status` | Sensor | OK / Watchdog: *name* down / Updating / Attention needed / Integration update available. Attributes: version, Repairs, old YAML automations still on, modules |
 | `binary_sensor.ha_auto_maintenance_updating` | Binary sensor | On while anything is installing (live) |
 | `binary_sensor.ha_auto_maintenance_on_battery` | Binary sensor | On while the chosen UPS entity says the house is on battery |
+| `sensor.ha_auto_maintenance_watchdogs` | Sensor | All OK / *name: status* / *N down* / No watchdogs. Attributes: every watchdog's status |
 | `switch.ha_auto_maintenance_auto_update` | Switch | Pauses or resumes the monthly schedule |
 | `sensor.ha_auto_maintenance_update_status` | Sensor | Idle / Installing *item* / Rebooting / Finished / Stopped / Unfinished. Attributes: last run results, `history` (last 12 runs) |
 | `sensor.ha_auto_maintenance_next_update` | Timestamp | Next scheduled start |

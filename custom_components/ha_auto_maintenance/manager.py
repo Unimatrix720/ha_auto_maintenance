@@ -122,6 +122,7 @@ class Manager:
             sub = self.entry.subentries.get(sub_id)
             if sub:
                 wd.update_config(sub)
+            wd.refresh_notice()
         self._check_schedule_clash()
         self.async_notify_entities()
         return True
@@ -280,6 +281,13 @@ class Manager:
             is_truthy_progress(s.attributes.get("in_progress"))
             for s in self.hass.states.async_all("update")
         )
+
+    def watchdogs_not_ok(self) -> list:
+        """Watchdogs that are switched on and not OK."""
+        return [
+            wd for wd in sorted(self.watchdogs.values(), key=lambda w: w.name.lower())
+            if wd.status not in ("OK", "Off")
+        ]
 
     # ---------------------------------------------------------------- UPS
     def ups_candidates(self) -> dict[str, str]:
