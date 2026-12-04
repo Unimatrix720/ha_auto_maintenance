@@ -132,10 +132,6 @@ WATCHDOG_SWITCHES = [
 ]
 
 
-UPS_KEY = "ups_entity"
-UPS_NONE = "None"
-
-
 def device_enabled(manager, device, module: str | None = None) -> bool:
     """Should a setting be created? Accepts a setting or a device key."""
     if not isinstance(device, str):

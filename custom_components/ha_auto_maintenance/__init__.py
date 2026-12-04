@@ -45,7 +45,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HamConfigEntry) -> bool:
 
 
 # settings removed in later versions (their entities are cleaned up)
-RETIRED_SUFFIXES = ("_cfg_upd_wait_inprogress", "_escalate_hours")
+RETIRED_SUFFIXES = ("_cfg_upd_wait_inprogress", "_escalate_hours", "_cfg_ups_entity")
 
 
 def _remove_retired_entities(hass: HomeAssistant, entry: ConfigEntry) -> None:

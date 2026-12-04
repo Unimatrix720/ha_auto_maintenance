@@ -11,7 +11,7 @@ Hands-off monthly maintenance for Home Assistant boxes:
 
 Everything is set up in the UI. Nothing goes in `configuration.yaml`. The integration never contacts any outside server; the only network traffic is HACS checking GitHub for new versions.
 
-> **Version:** 0.1.0b5 (pre-release). Screenshots will be added in a later release.
+> **Version:** 0.1.0b6 (pre-release). Screenshots will be added in a later release.
 
 ---
 
@@ -99,7 +99,7 @@ Each setting name starts with its section (Schedule, System, Apps, Finish, Reboo
 | System – Update OS | `switch.ha_auto_maintenance_update_os` | On | |
 | System – Minimum release age | `number.ha_auto_maintenance_update_min_age_system` | 3 days | A new Core/OS version must have been available this long before it's installed (0 = install straight away). The age counts from when this box first saw the version, so no outside lookup is needed. |
 | Apps – Update add-ons | `switch.ha_auto_maintenance_update_addons` | On | Every add-on with an update (the Supervisor itself is never touched; it updates itself) |
-| Apps – Update HACS | `switch.ha_auto_maintenance_update_hacs` | On | Integrations, cards and themes from HACS. **This integration is always skipped**; see [Keeping this integration updated](#keeping-this-integration-updated). |
+| Apps – Update HACS | `switch.ha_auto_maintenance_update_hacs` | On | Integrations, cards and themes from HACS (recognised whether HACS shows as `hacs` or `marketplace`). **This integration is always skipped**; see [Keeping this integration updated](#keeping-this-integration-updated). |
 | Apps – Update firmware | `switch.ha_auto_maintenance_update_firmware` | On | Zigbee2MQTT / ZHA / ESPHome / Matter firmware and anything else with an `update.` entity |
 | Apps – Minimum release age | `number.ha_auto_maintenance_update_min_age_apps` | 0 days | As above, for add-ons and HACS items |
 | Apps – Firmware minimum release age | `number.ha_auto_maintenance_update_min_age_firmware` | 0 days | As above, for firmware and every other update entity |
@@ -134,7 +134,6 @@ The **Maintenance reboot** switch in the Controls card pauses or resumes it. If 
 | Notifications – Progress | `switch.ha_auto_maintenance_notify_progress` | On | The in-place progress notification during update runs. Logbook entries are always written. |
 | Notifications – Keep summary | `switch.ha_auto_maintenance_keep_summary` | On | Off removes the notification when the run ends |
 | Notifications – Watchdogs | `switch.ha_auto_maintenance_notify_watchdogs` | On | The live notification while a watchdog is working (see [Seeing what a watchdog is doing](#seeing-what-a-watchdog-is-doing)) |
-| UPS – Battery entity | `select.ha_auto_maintenance_ups_entity` | None | Pick the UPS entity from the list. It lists the **Status data** and **Status** sensors from the Network UPS Tools (NUT) integration and the status sensor from APC UPS Daemon – found by integration, so the UPS device can be named anything – plus power binary sensors named UPS / mains power / utility power. Status data (`OL` / `OB`) is the most reliable pick. While the house is on battery, update runs, the maintenance reboot and watchdog host reboots all wait. `binary_sensor.ha_auto_maintenance_on_battery` shows the result. |
 
 ### Gear menu (Configure)
 A few things can't be device settings, so they stay under **Configure**:
@@ -143,6 +142,7 @@ A few things can't be device settings, so they stay under **Configure**:
 |---|---|
 | Exclude list | Choose update entities that are never installed by the monthly run (or disable an update entity in HA, e.g. UniFi devices you update yourself) |
 | Health check entities | Extra entities the health check watches (every watchdog's watched entity is always included) |
+| UPS | **UPS entity**: the normal entity picker – type to search, any entity. **Counts as on battery when the state is** (optional): pick or type states; when set, only these count. Left empty, built-in rules apply: NUT status data `OB…`, APC `ONBATT`, text containing "On Battery", "on battery" binary sensors (on) and mains-power binary sensors (off). Clear the entity to turn the check off. While on battery, update runs, the maintenance reboot and watchdog host reboots wait. `binary_sensor.ha_auto_maintenance_on_battery` on the main device shows the result (attributes: entity, its current state, the rule in use). |
 | Find watchdogs | Auto-detect watchdogs (see below) |
 | Modules | Turn **Auto Update**, **Maintenance Reboot** and **Watchdogs** on or off. Turning a module off removes its device and settings; to pause one instead, use its switch. |
 
@@ -191,11 +191,20 @@ After it's created:
 The watchdog only ever restarts its own add-on. It reboots the host only if *Reboot host if restarts keep failing* is on (off by default), after the restart limit, once per *Watchdogs – Host reboot at most every*, and never while installing or on UPS battery.
 
 ### Health checks
-After each update (and after Home Assistant comes back from a Core/OS update), the run checks:
+The health check runs at four points:
+
+| When | If something stays down |
+|---|---|
+| **Before starting** | Nothing is installed. The run is postponed to the retry night and a Repair says why |
+| **After each update** | The run stops, nothing more is installed, no reboot |
+| **After a Core/OS restart** | Same as above |
+| **After the final reboot** | The run ends as *Finished – needs attention* (in history) and a Repair lists what's down |
+
+Each time it checks:
 - every watchdog's watched entity is up (using that watchdog's own "down" states), and
 - every extra entity under **Configure → Health check entities** isn't `unavailable`/`unknown`.
 
-If anything stays down for **Health – Wait time**, the run stops, nothing more is installed, the box is **not** rebooted, and the *Update run stopped: health check failed* Repair appears.
+Entities get up to **Health – Wait time** to come back before it counts as a failure.
 
 ### Rules every watchdog follows
 - It only restarts its own add-on.
@@ -213,7 +222,7 @@ If anything stays down for **Health – Wait time**, the run stops, nothing more
 3. For each item:
    - stop and continue on the retry night if the house is on UPS battery
    - skip it if it's on the exclude list (checked before every item) or too new (minimum release age)
-   - wait for any other install that's in progress. **Nothing is ever started on top of another install**: if it's still going after the timeout, the run ends as unfinished and continues on the retry night
+   - wait for any install that's in progress – including this item itself, if an earlier attempt timed out but is still running on the device (e.g. a Zigbee OTA). **Nothing is ever started on top of another install**: if it's still going after the timeout, the run ends as unfinished and continues on the retry night. An item that timed out but finished later is recorded as installed
    - install it (Core and add-ons with a backup first), wait for it to finish, record the result
    - run the [health check](#health-checks)
 4. **Core and OS** restart Home Assistant or reboot the host. Progress is saved first, and the run continues automatically 10 minutes after Home Assistant is back.
@@ -316,7 +325,7 @@ This integration never updates itself during a run; a broken update could stop i
 
 From v1.2 it also takes a partial backup (Home Assistant only) before installing, waits while on UPS battery, and 5 minutes after every Home Assistant start checks the integration loaded – if not, it leaves a logbook entry and a persistent notification on the box.
 
-It watches `update.ha_auto_maintenance_update`. If HACS gives the entity a different ID on your box, change the `integration_update` variable in that automation.
+It watches the integration's HACS update entity. On current HACS installs that's `update.ha_auto_maintenance`. The entity actually found is shown in the `integration_update_entity` attribute of `sensor.ha_auto_maintenance_status` – set the automation's `integration_update` variable to match.
 
 ## Testing new versions (pre-releases)
 

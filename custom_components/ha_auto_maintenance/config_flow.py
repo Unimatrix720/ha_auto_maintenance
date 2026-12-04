@@ -33,6 +33,8 @@ from .const import (
     CONF_UPD_DAY,
     CONF_HEALTH_ENTITIES,
     CONF_UPD_EXCLUDE,
+    CONF_UPS_ENTITY,
+    CONF_UPS_STATES,
     CONF_UPD_FIRMWARE,
     CONF_UPD_HACS,
     CONF_UPD_MAX_RESUMES,
@@ -150,10 +152,34 @@ class HamOptionsFlow(OptionsFlow):
             menu_options={
                 "exclude_list": "Exclude list",
                 "health_entities": "Health check entities",
+                "ups": "UPS",
                 "find_watchdogs": "Find watchdogs",
                 "modules": "Modules",
             },
         )
+
+    async def async_step_ups(self, user_input: dict | None = None) -> ConfigFlowResult:
+        if user_input is not None:
+            return self._save(
+                {
+                    CONF_UPS_ENTITY: user_input.get(CONF_UPS_ENTITY) or "",
+                    CONF_UPS_STATES: user_input.get(CONF_UPS_STATES) or [],
+                }
+            )
+        o = self._opts
+        fields: dict = {}
+        # suggested_value (not default) so the field can be cleared to turn the check off
+        fields[vol.Optional(CONF_UPS_ENTITY, description={"suggested_value": o.get(CONF_UPS_ENTITY) or None})] = (
+            selector.EntitySelector()
+        )
+        fields[vol.Optional(CONF_UPS_STATES, description={"suggested_value": o.get(CONF_UPS_STATES) or []})] = selector.SelectSelector(
+            selector.SelectSelectorConfig(
+                options=["OB", "On Battery", "ONBATT", "on", "off", "discharging"],
+                multiple=True,
+                custom_value=True,
+            )
+        )
+        return self.async_show_form(step_id="ups", data_schema=vol.Schema(fields))
 
     async def async_step_health_entities(self, user_input: dict | None = None) -> ConfigFlowResult:
         if user_input is not None:

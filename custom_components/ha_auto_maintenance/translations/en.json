@@ -19,7 +19,8 @@
           "exclude_list": "Exclude list",
           "health_entities": "Health check entities",
           "find_watchdogs": "Find watchdogs",
-          "modules": "Modules"
+          "modules": "Modules",
+          "ups": "UPS"
         }
       },
       "modules": {
@@ -52,6 +53,18 @@
         "description": "After each update the run checks these are available (and every watchdog's watched entity is up). If one stays down for the Health – Wait time, the run stops and raises a Repair instead of carrying on or rebooting.",
         "data": {
           "health_entities": "Extra entities to check"
+        }
+      },
+      "ups": {
+        "title": "UPS",
+        "description": "Pick the entity that tells when the house is on UPS battery – type to search, any entity. Leave the states empty to use the built-in rules: NUT status data (OB), APC (ONBATT), text containing \"On Battery\", \"on battery\" binary sensors (on) and mains-power binary sensors (off). While on battery, update runs, the maintenance reboot and watchdog host reboots wait. The On UPS battery sensor on the main device shows the result.",
+        "data": {
+          "ups_entity": "UPS entity",
+          "ups_states": "Counts as on battery when the state is"
+        },
+        "data_description": {
+          "ups_entity": "Clear it to turn the UPS check off.",
+          "ups_states": "Optional. Pick or type states (not case-sensitive). When set, only these count – the built-in rules are ignored."
         }
       }
     },
@@ -169,8 +182,8 @@
       "description": "The maintenance reboot (day {rb_day}) is within 24 hours of the update window (day {upd_day}, including retry nights). It waits while updates are installing, but you may want to move it on the HA Auto Maintenance – Utilities device page. This clears when the days are far enough apart."
     },
     "health_check_failed": {
-      "title": "Update run stopped: health check failed",
-      "description": "The update run stopped {when} because these stayed down: {entities}. Nothing more was installed and the box was not rebooted. Check them, then press Run updates now (or wait for next month). This clears after a run passes its health checks."
+      "title": "Update run health check failed",
+      "description": "The health check failed {when} because these stayed down: {entities}. Before starting: nothing was installed and the run is postponed to the retry night. During a run: it stopped, nothing more was installed and the box was not rebooted. After the final reboot: the updates are installed, but check these. This clears after the next health check passes."
     }
   },
   "exceptions": {

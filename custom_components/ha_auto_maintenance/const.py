@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "ha_auto_maintenance"
 NAME = "HA Auto Maintenance"
-VERSION = "0.1.0b5"
+VERSION = "0.1.0b6"
 
 SIGNAL_UPDATE = f"{DOMAIN}_update"
 STORAGE_VERSION = 1
@@ -57,6 +57,7 @@ CONF_HEALTH_CHECK = "health_check"
 CONF_HEALTH_WAIT = "health_wait"
 CONF_HEALTH_ENTITIES = "health_entities"
 CONF_UPS_ENTITY = "ups_entity"
+CONF_UPS_STATES = "ups_states"
 CONF_WD_HOST_REBOOT_HOURS = "wd_host_reboot_hours"
 
 CONF_RB_DAY = "rb_day"
@@ -98,6 +99,7 @@ DEFAULT_OPTIONS: dict = {
     CONF_HEALTH_WAIT: 5,
     CONF_HEALTH_ENTITIES: [],
     CONF_UPS_ENTITY: "",
+    CONF_UPS_STATES: [],
     CONF_WD_HOST_REBOOT_HOURS: 12,
     CONF_RB_DAY: 13,
     CONF_RB_TIME: "02:00:00",

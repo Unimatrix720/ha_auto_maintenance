@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.0b6 – UPS picker, health checkpoints, HACS fix
+
+- **UPS moved to the gear** (Configure → UPS): the normal entity picker (type to search, any entity) plus an optional *Counts as on battery when the state is* list. The dropdown on the main device is removed (its entity is cleaned up).
+- **Fix:** *On UPS battery* now follows whichever entity is picked straight away – before, it only noticed a newly picked entity after a reload. Attributes show the entity, its current state and the rule in use.
+- **Fix:** an install that timed out but is still running on the device (e.g. a Zigbee OTA) is never started again on top of itself. If it finishes later it's recorded as installed.
+- **Health check before starting:** an already-unhealthy box isn't touched; the run is postponed to the retry night with a Repair.
+- **Health check after the final reboot:** the run ends as *Finished* or *Finished – needs attention* (Repair + history).
+- **Fix:** HACS update entities are recognised when HACS shows as `marketplace` (newer installs) as well as `hacs`. Before, they were treated as firmware – and this integration's own update entity (`update.ha_auto_maintenance`) wasn't recognised, so a run could have updated it.
+
 ## 0.1.0b5 – UPS detection fix
 
 - *UPS – Battery entity* now finds NUT (Status data / Status) and APC UPS Daemon status sensors by the integration they come from, so a UPS device named anything (e.g. "Server-Equipment") shows up.

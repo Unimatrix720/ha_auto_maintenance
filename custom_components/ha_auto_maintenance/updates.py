@@ -94,6 +94,9 @@ GROUP_LABEL = {
 # Polling interval while waiting on installs (seconds); patched in tests
 POLL = 15
 
+# HACS update entities come from "hacs" or, on newer installs, "marketplace"
+HACS_PLATFORMS = ("hacs", "marketplace")
+
 
 def parse_time(value: str | time) -> time:
     """Parse HH:MM[:SS]."""
@@ -151,6 +154,7 @@ class Updater:
         self._task: asyncio.Task | None = None
         self._stop_requested = False
         self._unsubs: list = []
+        self._last_unhealthy: list[str] = []
 
     # ------------------------------------------------------------ helpers
     @property
@@ -202,6 +206,8 @@ class Updater:
         reg = er.async_get(self.hass).async_get(entity_id)
         platform = reg.platform if reg else None
         uid = (reg.unique_id if reg else "") or ""
+        if self.mgr.is_own_update_entity(entity_id):
+            return None  # updated by the self-update automation
         if platform == "hassio":
             if uid == "home_assistant_core_version_latest":
                 return GROUP_CORE
@@ -217,9 +223,7 @@ class Updater:
                 return GROUP_OS
             if entity_id == "update.home_assistant_supervisor_update":
                 return None
-        if platform == "hacs":
-            if self.mgr.is_own_update_entity(entity_id):
-                return None  # updated by the self-update automation
+        if platform in HACS_PLATFORMS:
             return GROUP_HACS
         if platform == DOMAIN:
             return None
@@ -458,11 +462,18 @@ class Updater:
         if not run:
             return
         if run.get("state") == S_REBOOTING:
+            healthy = await self._health_gate(run, "after the final reboot", end=False)
+            reason = (
+                "Finished (after the final reboot)"
+                if healthy
+                else f"Finished – needs attention: {', '.join(self._last_unhealthy)} down after the final reboot"
+            )
             run["state"] = S_DONE
             run["finished"] = dt_util.utcnow().isoformat()
-            self._add_history(run, "Finished (after the final reboot)")
+            run["reason"] = reason
+            self._add_history(run, reason)
             await self.mgr.store.flush()
-            self._finish_summary(run, "Finished (after the final reboot)")
+            self._finish_summary(run, reason)
             return
         if run.get("state") != S_RUNNING:
             return
@@ -513,7 +524,15 @@ class Updater:
     async def _run(self, resumed: bool = False) -> None:
         run = self.run
         try:
-            if resumed and not await self._health_gate(run, "after the restart"):
+            if resumed:
+                if not await self._health_gate(run, "after the restart"):
+                    return
+            elif not await self._health_gate(
+                run,
+                "before starting",
+                fail_state=S_UNFINISHED,
+                fail_reason="Postponed: health check failed before starting",
+            ):
                 return
             await self._run_inner(run)
         except asyncio.CancelledError:
@@ -537,6 +556,7 @@ class Updater:
         self.record_seen()
 
         while True:
+            self._settle_timed_out(run)
             plan = self.pending(include)
             # items already handled this run are skipped
             todo = []
@@ -659,14 +679,16 @@ class Updater:
         await self._end(run, S_DONE, "Finished")
 
     async def _wait_for_others(self, run: dict, eid: str | None, name: str) -> bool:
-        """Wait (up to the item timeout) for other installs to finish.
+        """Wait (up to the item timeout) for any install to finish.
 
-        Returns False if something is still installing when the wait ends,
-        so nothing new is ever started on top of it.
+        Includes the item itself: an install that timed out on our side may
+        still be running on the device (e.g. a Zigbee OTA) and must never be
+        started again on top of itself. Returns False if something is still
+        installing when the wait ends.
         """
         limit = dt_util.utcnow() + timedelta(minutes=self.options[CONF_UPD_TIMEOUT])
         while True:
-            busy = [e for e in self.others_in_progress() if e != eid]
+            busy = self.others_in_progress()
             if not busy:
                 return True
             if dt_util.utcnow() > limit or self._past_deadline(run):
@@ -674,6 +696,17 @@ class Updater:
                 return False
             self._set_status(f"Waiting for {busy[0]} before {name}", eid)
             await asyncio.sleep(POLL)
+
+    def _settle_timed_out(self, run: dict) -> None:
+        """An item that timed out but finished later counts as installed."""
+        for eid, res in run.get("results", {}).items():
+            if res.get("result") == R_TIMED_OUT and self._is_done(eid, res.get("to")):
+                res["result"] = R_INSTALLED
+                res.pop("error", None)
+                run["installed_any"] = True
+                if res.get("group") not in SYSTEM_GROUPS:
+                    run["installed_since_restart"] = True
+                self.mgr.tracker.log(f"Installed {res.get('name', eid)} (finished after the timeout)", eid)
 
     def min_age(self, group: str) -> int:
         """Minimum release age (days) for a group."""
@@ -684,13 +717,27 @@ class Updater:
             return int(o[CONF_UPD_AGE_FIRMWARE])
         return int(o[CONF_UPD_AGE_APPS])
 
-    async def _health_gate(self, run: dict, when: str) -> bool:
-        """Check the health entities; stop the run if they stay unhealthy."""
+    async def _health_gate(
+        self,
+        run: dict,
+        when: str,
+        *,
+        end: bool = True,
+        fail_state: str = S_STOPPED,
+        fail_reason: str | None = None,
+    ) -> bool:
+        """Check the health entities (waiting up to Health – Wait time).
+
+        On failure raises the Repair and, if `end`, ends the run with
+        `fail_state` (stopped by default; unfinished = retry night).
+        """
+        self._last_unhealthy: list[str] = []
         if not self.options[CONF_HEALTH_CHECK]:
             return True
         limit = dt_util.utcnow() + timedelta(minutes=self.options[CONF_HEALTH_WAIT])
         while True:
             bad = self.mgr.unhealthy_entities()
+            self._last_unhealthy = bad
             if not bad:
                 ir.async_delete_issue(self.hass, DOMAIN, ISSUE_HEALTH_FAILED)
                 return True
@@ -707,7 +754,9 @@ class Updater:
             translation_key=ISSUE_HEALTH_FAILED,
             translation_placeholders={"when": when, "entities": ", ".join(bad)},
         )
-        await self._end(run, S_STOPPED, f"Stopped: health check failed {when} ({', '.join(bad)})")
+        if end:
+            reason = fail_reason or f"Stopped: health check failed {when}"
+            await self._end(run, fail_state, f"{reason} ({', '.join(bad)})")
         return False
 
     async def _install(self, eid: str, group: str, target: str | None) -> tuple[str, str | None]:
@@ -768,6 +817,7 @@ class Updater:
         run["current"] = None
         run["finished"] = dt_util.utcnow().isoformat()
         run["reason"] = reason
+        self._settle_timed_out(run)
         self._track_failures(run)
         self._add_history(run, reason)
         await self.mgr.store.flush()

@@ -27,6 +27,7 @@ from .const import (
     CONF_MOD_UPDATES,
     CONF_MOD_WATCHDOGS,
     CONF_UPS_ENTITY,
+    CONF_UPS_STATES,
     CONF_WD_HOST_REBOOT_HOURS,
     DEFAULT_OPTIONS,
     DOMAIN,
@@ -343,6 +344,10 @@ class Manager:
         if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
             return False
         value = state.state.strip().lower()
+        custom = [str(v).strip().lower() for v in self.options.get(CONF_UPS_STATES) or [] if str(v).strip()]
+        if custom:
+            # "Counts as on battery when the state is" (gear) overrides the built-in rules
+            return value in custom
         if state.domain == "binary_sensor":
             name = f"{eid} {state.attributes.get('friendly_name', '')}".lower()
             if state.attributes.get("device_class") in ("power", "plug") and "battery" not in name:
@@ -433,7 +438,7 @@ class Manager:
         reg = er.async_get(self.hass)
         found = None
         for entry in reg.entities.values():
-            if entry.domain != "update" or entry.platform != "hacs":
+            if entry.domain != "update" or entry.platform not in ("hacs", "marketplace"):
                 continue
             name = (entry.original_name or entry.name or "").lower()
             if DOMAIN in entry.entity_id or NAME.lower() in name:

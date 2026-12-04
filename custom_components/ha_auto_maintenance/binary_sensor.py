@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
+from homeassistant.const import EVENT_STATE_CHANGED
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.event import TrackStates, async_track_state_change_filtered
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -47,14 +48,17 @@ class UpdatingSensor(HamEntity, BinarySensorEntity):
 
 
 class OnBatterySensor(HamEntity, BinarySensorEntity):
-    """On while the chosen UPS entity says the house is on battery."""
+    """On while the UPS entity picked in Configure → UPS says on battery.
+
+    Follows whichever entity is currently picked, so changing it in the gear
+    takes effect straight away (no reload).
+    """
 
     _domain = "binary_sensor"
     _attr_icon = "mdi:battery-alert"
 
     def __init__(self, mgr: Manager) -> None:
         super().__init__(mgr, DEV_CORE, "on_battery", "On UPS battery", "on_battery")
-        self._unsub_ups = None
 
     @property
     def is_on(self) -> bool:
@@ -62,18 +66,26 @@ class OnBatterySensor(HamEntity, BinarySensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict:
-        return {"ups_entity": self.mgr.options.get("ups_entity") or None}
+        eid = self.mgr.options.get("ups_entity") or None
+        state = self.hass.states.get(eid) if eid else None
+        return {
+            "ups_entity": eid,
+            "ups_state": state.state if state else None,
+            "on_battery_states": self.mgr.options.get("ups_states") or "built-in rules",
+        }
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
-        ups = self.mgr.options.get("ups_entity")
-        if ups:
-            from homeassistant.helpers.event import async_track_state_change_event
-
-            self.async_on_remove(
-                async_track_state_change_event(self.hass, [ups], self._on_update_change)
+        self.async_on_remove(
+            self.hass.bus.async_listen(
+                EVENT_STATE_CHANGED, self._on_ups_change, event_filter=self._is_ups_event
             )
+        )
 
     @callback
-    def _on_update_change(self, _event) -> None:
+    def _is_ups_event(self, event_data) -> bool:
+        return event_data["entity_id"] == (self.mgr.options.get("ups_entity") or None)
+
+    @callback
+    def _on_ups_change(self, _event) -> None:
         self.async_write_ha_state()
