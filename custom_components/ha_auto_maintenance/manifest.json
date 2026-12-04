@@ -1,0 +1,15 @@
+{
+  "domain": "ha_auto_maintenance",
+  "name": "HA Auto Maintenance",
+  "after_dependencies": ["hassio", "hacs", "update"],
+  "codeowners": ["@Unimatrix720"],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/Unimatrix720/ha_auto_maintenance",
+  "integration_type": "service",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/Unimatrix720/ha_auto_maintenance/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0b1"
+}

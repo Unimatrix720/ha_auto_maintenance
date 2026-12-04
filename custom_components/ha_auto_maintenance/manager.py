@@ -1,0 +1,331 @@
+"""Ties the modules together; stored as entry.runtime_data."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+import logging
+import re
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, STATE_ON
+from homeassistant.core import CoreState, HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er, issue_registry as ir
+from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.event import async_call_later, async_track_time_interval
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
+
+from . import supervisor
+from .const import (
+    CONF_MOD_REBOOT,
+    CONF_MOD_UPDATES,
+    CONF_MOD_WATCHDOGS,
+    DEFAULT_OPTIONS,
+    DOMAIN,
+    ISSUE_OLD_YAML,
+    ISSUE_SELF_UPDATE,
+    NAME,
+    OLD_YAML_KEEP,
+    OLD_YAML_PREFIXES,
+    SELF_UPDATE_WAIT_DAYS,
+    SIGNAL_UPDATE,
+    STARTUP_DELAY,
+    STORAGE_VERSION,
+    SUBENTRY_WATCHDOG,
+)
+from .maintenance import MaintenanceReboot
+from .tracker import Tracker
+from .updates import Updater, is_truthy_progress
+from .watchdog import Watchdog
+
+_LOGGER = logging.getLogger(__name__)
+
+
+class HamStore:
+    """Persistent state (.storage/ha_auto_maintenance)."""
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        self._store: Store = Store(hass, STORAGE_VERSION, DOMAIN)
+        self.data: dict = {}
+
+    async def async_load(self) -> None:
+        self.data = await self._store.async_load() or {}
+        for key, default in (("seen", {}), ("switches", {}), ("watchdogs", {}), ("fail_streak", {})):
+            self.data.setdefault(key, default)
+
+    @callback
+    def save(self) -> None:
+        self._store.async_delay_save(lambda: self.data, 1)
+
+    async def flush(self) -> None:
+        await self._store.async_save(self.data)
+
+
+class Manager:
+    """Runtime object for the config entry."""
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        self.hass = hass
+        self.entry = entry
+        self.options: dict = {**DEFAULT_OPTIONS, **entry.options}
+        self.store = HamStore(hass)
+        self.tracker = Tracker(hass, self.options)
+        self.updater = Updater(hass, self)
+        self.reboot = MaintenanceReboot(hass, self)
+        self.watchdogs: dict[str, Watchdog] = {}
+        self.started_at = None
+        self.old_yaml: list[str] = []
+        self.own_update_entity: str | None = None
+        self.own_update_available = False
+        self._unsubs: list = []
+
+    # ----------------------------------------------------------- modules
+    @property
+    def updates_module(self) -> bool:
+        return bool(self.options[CONF_MOD_UPDATES])
+
+    @property
+    def reboot_module(self) -> bool:
+        return bool(self.options[CONF_MOD_REBOOT])
+
+    @property
+    def watchdog_module(self) -> bool:
+        return bool(self.options[CONF_MOD_WATCHDOGS])
+
+    def switch_on(self, key: str) -> bool:
+        return bool(self.store.data["switches"].get(key, True))
+
+    @callback
+    def set_switch(self, key: str, value: bool) -> None:
+        self.store.data["switches"][key] = value
+        self.store.save()
+        if key.startswith("watchdog_"):
+            wd = self.watchdogs.get(key.removeprefix("watchdog_"))
+            if wd:
+                wd.evaluate()
+        self.async_notify_entities()
+
+    @property
+    def updates_enabled(self) -> bool:
+        return self.updates_module and self.switch_on("auto_update")
+
+    @property
+    def reboot_enabled(self) -> bool:
+        return self.reboot_module and self.switch_on("maintenance_reboot")
+
+    @property
+    def watchdogs_enabled(self) -> bool:
+        return self.watchdog_module
+
+    # -------------------------------------------------------------- setup
+    async def async_setup(self) -> None:
+        await self.store.async_load()
+        if self.updates_module:
+            self.updater.async_start()
+        if self.reboot_module:
+            self.reboot.async_start()
+        if self.watchdog_module:
+            for sub in self.entry.subentries.values():
+                if sub.subentry_type == SUBENTRY_WATCHDOG:
+                    self.watchdogs[sub.subentry_id] = Watchdog(self.hass, self, sub)
+        self._unsubs.append(
+            async_track_time_interval(self.hass, self._hourly, timedelta(hours=1))
+        )
+
+        if self.hass.state is CoreState.running:
+            # Reload / install while running: no startup grace or resume
+            self.started_at = dt_util.utcnow() - timedelta(days=1)
+            self._start_running(resume=False)
+        else:
+            self._unsubs.append(
+                self.hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, self._on_ha_started)
+            )
+
+    @callback
+    def _on_ha_started(self, _event) -> None:
+        self.started_at = dt_util.utcnow()
+        self._start_running(resume=True)
+
+    @callback
+    def _start_running(self, resume: bool) -> None:
+        for wd in self.watchdogs.values():
+            wd.async_start()
+        self._hourly(None)
+        if resume and self.updates_module:
+            self._unsubs.append(
+                async_call_later(
+                    self.hass,
+                    STARTUP_DELAY,
+                    lambda _: self.hass.async_create_task(self._delayed_start()),
+                )
+            )
+        elif self.updates_module:
+            # e.g. a reload while a run was waiting to resume
+            run = self.store.data.get("run")
+            if run and run.get("state") in ("running", "rebooting") and not self.updater.active:
+                self.hass.async_create_task(self.updater.async_on_started())
+
+    async def _delayed_start(self) -> None:
+        self._hourly(None)
+        await self.updater.async_on_started()
+
+    async def async_unload(self) -> None:
+        for unsub in self._unsubs:
+            unsub()
+        self._unsubs.clear()
+        await self.updater.async_stop()
+        await self.reboot.async_stop()
+        for wd in self.watchdogs.values():
+            wd.async_stop()
+        await self.store.flush()
+
+    # ------------------------------------------------------------ helpers
+    @callback
+    def async_notify_entities(self) -> None:
+        async_dispatcher_send(self.hass, SIGNAL_UPDATE)
+
+    def seconds_since_start_needed(self, grace: int) -> float:
+        """Seconds left of a grace period after HA started (0 if over)."""
+        if self.started_at is None:
+            return grace
+        left = grace - (dt_util.utcnow() - self.started_at).total_seconds()
+        return max(left, 0)
+
+    def busy(self) -> bool:
+        """Is anything actually installing right now? (always live)"""
+        if self.updater.installing:
+            return True
+        return any(
+            is_truthy_progress(s.attributes.get("in_progress"))
+            for s in self.hass.states.async_all("update")
+        )
+
+    def is_own_update_entity(self, entity_id: str) -> bool:
+        """Is this the HACS update entity for this integration?"""
+        if entity_id == self.own_update_entity:
+            return True
+        if DOMAIN in entity_id:
+            return True
+        state = self.hass.states.get(entity_id)
+        name = str(state.attributes.get("friendly_name", "")) if state else ""
+        return NAME.lower() in name.lower()
+
+    # ------------------------------------------------------------- hourly
+    @callback
+    def _hourly(self, _now) -> None:
+        self.updater.record_seen()
+        self._check_old_yaml()
+        self._check_self_update()
+        self.async_notify_entities()
+
+    @callback
+    def _check_old_yaml(self) -> None:
+        active = sorted(
+            s.entity_id
+            for s in self.hass.states.async_all("automation")
+            if s.entity_id.startswith(OLD_YAML_PREFIXES)
+            and s.entity_id not in OLD_YAML_KEEP
+            and s.state == STATE_ON
+        )
+        self.old_yaml = active
+        if active:
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                ISSUE_OLD_YAML,
+                is_fixable=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key=ISSUE_OLD_YAML,
+                translation_placeholders={"automations": ", ".join(active)},
+            )
+        else:
+            ir.async_delete_issue(self.hass, DOMAIN, ISSUE_OLD_YAML)
+
+    @callback
+    def _check_self_update(self) -> None:
+        reg = er.async_get(self.hass)
+        found = None
+        for entry in reg.entities.values():
+            if entry.domain != "update" or entry.platform != "hacs":
+                continue
+            name = (entry.original_name or entry.name or "").lower()
+            if DOMAIN in entry.entity_id or NAME.lower() in name:
+                found = entry.entity_id
+                break
+        self.own_update_entity = found
+        state = self.hass.states.get(found) if found else None
+        self.own_update_available = bool(state and state.state == STATE_ON)
+        if self.own_update_available:
+            latest = state.attributes.get("latest_version") or ""
+            if self.updater.age_days(found, latest) >= SELF_UPDATE_WAIT_DAYS:
+                ir.async_create_issue(
+                    self.hass,
+                    DOMAIN,
+                    ISSUE_SELF_UPDATE,
+                    is_fixable=False,
+                    severity=ir.IssueSeverity.WARNING,
+                    translation_key=ISSUE_SELF_UPDATE,
+                    translation_placeholders={"version": latest},
+                )
+                return
+        ir.async_delete_issue(self.hass, DOMAIN, ISSUE_SELF_UPDATE)
+
+    # --------------------------------------------------- watchdog detection
+    def detect_watchdogs(self) -> list[dict]:
+        """Suggest watchdogs for Z2M bridges and running-state sensors."""
+        addons = supervisor.addons(self.hass)
+        used = {
+            sub.data.get("entity_id")
+            for sub in self.entry.subentries.values()
+            if sub.subentry_type == SUBENTRY_WATCHDOG
+        }
+        reg = er.async_get(self.hass)
+        suggestions: list[dict] = []
+
+        z2m_addons = {s: n for s, n in addons.items() if "zigbee2mqtt" in s.lower() or "zigbee2mqtt" in n.lower()}
+        for state in self.hass.states.async_all("binary_sensor"):
+            eid = state.entity_id
+            if eid in used:
+                continue
+            if "connection_state" in eid and ("bridge" in eid or "zigbee2mqtt" in eid):
+                name = str(state.attributes.get("friendly_name") or eid)
+                addon = _best_match(name + " " + eid, z2m_addons)
+                suggestions.append(
+                    {
+                        "entity_id": eid,
+                        "addon": addon,
+                        "name": name.replace(" Connection state", "").replace(" connection state", ""),
+                        "bad_states": ["off", "unavailable"],
+                    }
+                )
+                continue
+            entry = reg.async_get(eid)
+            if entry and entry.platform == "hassio" and (entry.unique_id or "").endswith("_state"):
+                slug = entry.unique_id.removesuffix("_state")
+                if slug in addons and any(k in slug for k in ("mosquitto", "zwave", "zigbee", "matter")):
+                    suggestions.append(
+                        {
+                            "entity_id": eid,
+                            "addon": slug,
+                            "name": addons[slug],
+                            "bad_states": ["off"],
+                        }
+                    )
+        return suggestions
+
+
+def _tokens(text: str) -> set[str]:
+    return {t for t in re.split(r"[^a-z0-9]+", text.lower()) if t and t not in {"zigbee2mqtt", "bridge", "connection", "state", "binary", "sensor"}}
+
+
+def _best_match(text: str, addons: dict[str, str]) -> str | None:
+    """Pick the add-on whose slug/name shares the most words with text."""
+    if not addons:
+        return None
+    words = _tokens(text)
+    best, score = None, -1
+    for slug, name in sorted(addons.items()):
+        s = len(words & _tokens(slug + " " + name))
+        if s > score:
+            best, score = slug, s
+    return best

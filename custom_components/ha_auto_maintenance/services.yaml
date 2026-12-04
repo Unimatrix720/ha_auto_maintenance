@@ -1,0 +1,60 @@
+run_updates:
+  fields:
+    include:
+      default: all
+      selector:
+        select:
+          options:
+            - all
+            - system
+            - apps
+          translation_key: include
+stop_updates:
+reboot:
+  fields:
+    type:
+      default: host
+      selector:
+        select:
+          options:
+            - host
+            - ha
+          translation_key: reboot_type
+    force:
+      default: false
+      selector:
+        boolean:
+progress:
+  fields:
+    id:
+      required: true
+      example: inovelli_config
+      selector:
+        text:
+    title:
+      example: Inovelli setup
+      selector:
+        text:
+    message:
+      example: Configuring Kitchen switch
+      selector:
+        text:
+          multiline: true
+    step:
+      example: 3
+      selector:
+        number:
+          min: 0
+          max: 10000
+          mode: box
+    total:
+      example: 12
+      selector:
+        number:
+          min: 1
+          max: 10000
+          mode: box
+    done:
+      default: false
+      selector:
+        boolean:

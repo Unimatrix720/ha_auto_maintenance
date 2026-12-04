@@ -1,0 +1,244 @@
+"""Sensors."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.entity import EntityCategory
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import slugify
+
+from . import HamConfigEntry
+from .const import DOMAIN, VERSION
+from .entity import DEV_CORE, DEV_UPDATES, DEV_UTILITIES, NAME, HamEntity
+from .manager import Manager
+from .watchdog import Watchdog
+
+
+async def async_setup_entry(
+    hass: HomeAssistant, entry: HamConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
+) -> None:
+    mgr = entry.runtime_data
+    entities: list[SensorEntity] = [StatusSensor(mgr)]
+    if mgr.updates_module:
+        entities += [UpdateStatusSensor(mgr), NextUpdateSensor(mgr), PendingSensor(mgr)]
+    if mgr.reboot_module:
+        entities += [NextRebootSensor(mgr), LastRebootSensor(mgr)]
+    async_add_entities(entities)
+    for sub_id, wd in mgr.watchdogs.items():
+        async_add_entities(
+            [WatchdogStatusSensor(mgr, wd), WatchdogLastRestartSensor(mgr, wd), WatchdogCountSensor(mgr, wd)],
+            config_subentry_id=sub_id,
+        )
+
+
+class _Sensor(HamEntity, SensorEntity):
+    _domain = "sensor"
+
+
+class StatusSensor(_Sensor):
+    _attr_icon = "mdi:home-heart"
+
+    def __init__(self, mgr: Manager) -> None:
+        super().__init__(mgr, DEV_CORE, "status", "Status", "status")
+
+    def _issues(self) -> list[str]:
+        reg = ir.async_get(self.hass)
+        return [issue_id for (domain, issue_id) in reg.issues if domain == DOMAIN]
+
+    @property
+    def native_value(self) -> str:
+        if self.mgr.busy() or self.mgr.updater.active:
+            return "Updating"
+        if self._issues():
+            return "Attention needed"
+        if self.mgr.own_update_available:
+            return "Integration update available"
+        return "OK"
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        o = self.mgr.options
+        return {
+            "version": VERSION,
+            "integration_update_entity": self.mgr.own_update_entity,
+            "integration_update_available": self.mgr.own_update_available,
+            "old_yaml_automations_on": self.mgr.old_yaml,
+            "repairs": self._issues(),
+            "modules": {
+                "auto_update": self.mgr.updates_module,
+                "maintenance_reboot": self.mgr.reboot_module,
+                "watchdogs": self.mgr.watchdog_module,
+            },
+            "watchdogs": len(self.mgr.watchdogs),
+            "progress_notifications": o.get("notify_progress"),
+        }
+
+
+class UpdateStatusSensor(_Sensor):
+    _attr_icon = "mdi:update"
+
+    def __init__(self, mgr: Manager) -> None:
+        super().__init__(mgr, DEV_UPDATES, "update_status", "Update status", "update_status")
+
+    @property
+    def native_value(self) -> str:
+        return self.mgr.updater.status
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        run = self.mgr.store.data.get("run") or {}
+        counts: dict[str, int] = {}
+        for res in (run.get("results") or {}).values():
+            counts[res.get("result", "?")] = counts.get(res.get("result", "?"), 0) + 1
+        return {
+            "current_item": self.mgr.updater.current,
+            "last_run_state": run.get("state"),
+            "last_run_kind": run.get("kind"),
+            "last_run_month": run.get("month"),
+            "last_run_started": run.get("started"),
+            "last_run_finished": run.get("finished"),
+            "last_run_reason": run.get("reason"),
+            "last_run_resumes": run.get("resumes"),
+            "last_run_results": counts,
+            "last_run_items": {
+                res.get("name", eid): res.get("result") for eid, res in (run.get("results") or {}).items()
+            },
+        }
+
+
+class NextUpdateSensor(_Sensor):
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_icon = "mdi:calendar-clock"
+
+    def __init__(self, mgr: Manager) -> None:
+        super().__init__(mgr, DEV_UPDATES, "next_update", "Next update run", "next_update")
+
+    @property
+    def native_value(self) -> datetime | None:
+        if not self.mgr.updates_enabled:
+            return None
+        return self.mgr.updater.next_run()
+
+
+class PendingSensor(_Sensor):
+    _attr_icon = "mdi:package-up"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = "updates"
+
+    def __init__(self, mgr: Manager) -> None:
+        super().__init__(mgr, DEV_UPDATES, "pending_updates", "Pending updates", "pending_updates")
+
+    @property
+    def native_value(self) -> int:
+        return len(self._items())
+
+    def _items(self) -> list[tuple[str, str]]:
+        exclude = set(self.mgr.options.get("upd_exclude") or [])
+        return [(e, g) for e, g in self.mgr.updater.pending() if e not in exclude]
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        out = {}
+        for eid, group in self._items():
+            st = self.hass.states.get(eid)
+            name = st.attributes.get("friendly_name", eid) if st else eid
+            ver = f"{st.attributes.get('installed_version')} → {st.attributes.get('latest_version')}" if st else ""
+            out[name] = f"{group}: {ver}"
+        return {"items": out}
+
+
+class NextRebootSensor(_Sensor):
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_icon = "mdi:restart"
+
+    def __init__(self, mgr: Manager) -> None:
+        super().__init__(mgr, DEV_UTILITIES, "next_reboot", "Next maintenance reboot", "next_reboot")
+
+    @property
+    def native_value(self) -> datetime | None:
+        if not self.mgr.reboot_enabled:
+            return None
+        return self.mgr.reboot.next_reboot()
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"status": self.mgr.reboot.status, "type": self.mgr.options.get("rb_type")}
+
+
+class LastRebootSensor(_Sensor):
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_icon = "mdi:history"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, mgr: Manager) -> None:
+        super().__init__(mgr, DEV_UTILITIES, "last_reboot", "Last reboot", "last_reboot")
+
+    @property
+    def native_value(self) -> datetime | None:
+        return self.mgr.reboot.last_reboot()
+
+
+# ---------------------------------------------------------------- watchdogs
+class _WdSensor(_Sensor):
+    def __init__(self, mgr: Manager, wd: Watchdog, key: str, name: str) -> None:
+        slug = slugify(wd.name)
+        super().__init__(
+            mgr,
+            f"watchdog_{wd.subentry_id}",
+            f"watchdog_{wd.subentry_id}_{key}",
+            name,
+            f"watchdog_{slug}_{key}",
+            device_name=f"{NAME} – Watchdog: {wd.name}",
+        )
+        self.wd = wd
+
+
+class WatchdogStatusSensor(_WdSensor):
+    _attr_icon = "mdi:dog-service"
+
+    def __init__(self, mgr: Manager, wd: Watchdog) -> None:
+        super().__init__(mgr, wd, "status", "Status")
+
+    @property
+    def native_value(self) -> str:
+        return self.wd.status
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {
+            "watching": self.wd.entity_id,
+            "restarts_addon": self.wd.addon,
+            "down_for_minutes": self.wd.cfg.get("down_for"),
+            "cooldown_minutes": self.wd.cfg.get("cooldown"),
+            "max_restarts_per_hour": self.wd.cfg.get("max_per_hour"),
+            "reboot_host_if_failing": self.wd.cfg.get("escalate"),
+        }
+
+
+class WatchdogLastRestartSensor(_WdSensor):
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_icon = "mdi:restart-alert"
+
+    def __init__(self, mgr: Manager, wd: Watchdog) -> None:
+        super().__init__(mgr, wd, "last_restart", "Last restart")
+
+    @property
+    def native_value(self) -> datetime | None:
+        return self.wd.last_restart
+
+
+class WatchdogCountSensor(_WdSensor):
+    _attr_icon = "mdi:counter"
+    _attr_native_unit_of_measurement = "restarts"
+
+    def __init__(self, mgr: Manager, wd: Watchdog) -> None:
+        super().__init__(mgr, wd, "restarts_today", "Restarts today")
+
+    @property
+    def native_value(self) -> int:
+        return self.wd.restarts_today

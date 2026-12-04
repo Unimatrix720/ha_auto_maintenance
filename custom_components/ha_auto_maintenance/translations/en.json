@@ -1,0 +1,312 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "HA Auto Maintenance",
+        "description": "Sets up monthly updates (26th, 1–6am), a monthly maintenance reboot (13th, 2am) and watchdogs. Everything can be changed afterwards under Configure, and watchdogs are added with the Add watchdog button."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "HA Auto Maintenance is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "HA Auto Maintenance",
+        "menu_options": {
+          "auto_update": "Auto Update",
+          "maintenance_reboot": "Maintenance Reboot",
+          "find_watchdogs": "Find watchdogs",
+          "notifications": "Notifications",
+          "modules": "Modules"
+        }
+      },
+      "auto_update": {
+        "title": "Auto Update",
+        "description": "Monthly updates. Everything installs one item at a time, in order: Core, OS, add-ons, HACS, firmware.",
+        "sections": {
+          "schedule": {
+            "name": "Schedule",
+            "data": {
+              "upd_day": "Day of month",
+              "upd_start": "Start time",
+              "upd_stop": "Stop-by time",
+              "upd_retry_nights": "Retry nights"
+            },
+            "data_description": {
+              "upd_day": "1–28 so it runs every month.",
+              "upd_stop": "Nothing new starts after this. Whatever is left waits for the next retry night.",
+              "upd_retry_nights": "How many following nights to try again if the run did not finish."
+            }
+          },
+          "system": {
+            "name": "System (Core and OS)",
+            "data": {
+              "upd_core": "Update Home Assistant Core",
+              "upd_core_backup": "Back up before updating Core",
+              "upd_os": "Update Home Assistant OS",
+              "upd_min_age_system": "Minimum release age"
+            },
+            "data_description": {
+              "upd_min_age_system": "Days a new Core/OS version must have been available before it is installed. Avoids day-one bugs."
+            }
+          },
+          "apps": {
+            "name": "Apps",
+            "data": {
+              "upd_addons": "Update add-ons",
+              "upd_hacs": "Update HACS items",
+              "upd_firmware": "Update device firmware and other update entities",
+              "upd_min_age_apps": "Minimum release age",
+              "upd_exclude": "Never update these",
+              "upd_timeout": "Timeout per item",
+              "upd_pause": "Pause between items",
+              "upd_wait_inprogress": "Wait for installs already running"
+            },
+            "data_description": {
+              "upd_firmware": "Zigbee2MQTT/ZHA/ESPHome and anything else with an update entity. Zigbee OTA can take a long time.",
+              "upd_wait_inprogress": "E.g. a Zigbee OTA started outside the run.",
+              "upd_exclude": "This integration itself is always skipped – the self-update automation handles it."
+            }
+          },
+          "finish": {
+            "name": "Finish and recovery",
+            "data": {
+              "upd_reboot": "Reboot the host at the end if anything was installed",
+              "upd_max_resumes": "Maximum resume attempts"
+            },
+            "data_description": {
+              "upd_reboot": "One reboot covers add-ons, HACS integrations and firmware. Falls back to an HA restart on non-HAOS installs.",
+              "upd_max_resumes": "How many times a run may carry on after Home Assistant restarts mid-run."
+            }
+          }
+        }
+      },
+      "maintenance_reboot": {
+        "title": "Maintenance Reboot",
+        "data": {
+          "rb_day": "Day of month",
+          "rb_time": "Time",
+          "rb_type": "Type",
+          "rb_skip_days": "Skip if the host rebooted in the last (days)"
+        },
+        "data_description": {
+          "rb_skip_days": "E.g. right after update night. 0 = always reboot.",
+          "rb_type": "Host reboot needs Home Assistant OS or Supervised."
+        }
+      },
+      "confirm_conflict": {
+        "title": "Reboot is close to update night",
+        "description": "The maintenance reboot (day {rb_day} at {rb_time}) is within 24 hours of the update window (day {upd_day} from {upd_start}). It will wait while updates are installing, but you may want to move it. Submit to save anyway, or close this window to go back."
+      },
+      "notifications": {
+        "title": "Notifications",
+        "data": {
+          "notify_progress": "Show progress notifications",
+          "keep_summary": "Keep the summary notification after a run"
+        },
+        "data_description": {
+          "notify_progress": "Persistent notifications on this box only. Logbook entries are always written."
+        }
+      },
+      "modules": {
+        "title": "Modules",
+        "data": {
+          "mod_updates": "Auto Update",
+          "mod_reboot": "Maintenance Reboot",
+          "mod_watchdogs": "Watchdogs"
+        },
+        "data_description": {
+          "mod_updates": "Turning a module off removes its entities. The switches on each device pause a module without removing it."
+        }
+      },
+      "find_watchdogs": {
+        "title": "Find watchdogs",
+        "description": "These were found on this box. Ticked items become watchdogs with default settings; change them afterwards with Reconfigure.",
+        "data": {
+          "watchdogs": "Create watchdogs for"
+        }
+      }
+    },
+    "abort": {
+      "no_watchdogs_found": "No Zigbee2MQTT bridges or add-on running sensors were found. Use Add watchdog on the integration page to add one by hand."
+    }
+  },
+  "config_subentries": {
+    "watchdog": {
+      "entry_type": "Watchdog",
+      "initiate_flow": {
+        "user": "Add watchdog"
+      },
+      "step": {
+        "user": {
+          "title": "Add watchdog",
+          "description": "Restarts one add-on when the entity it serves goes down.",
+          "data": {
+            "name": "Name",
+            "entity_id": "Watch this entity",
+            "bad_states": "Counts as down when the state is",
+            "addon": "Add-on to restart",
+            "down_for": "Down for (minutes) before restarting",
+            "cooldown": "Cooldown after a restart (minutes)",
+            "max_per_hour": "Maximum restarts per hour",
+            "escalate": "Reboot the host if restarts keep failing",
+            "escalate_hours": "Reboot the host at most once every (hours)"
+          },
+          "data_description": {
+            "name": "Shown on the device and in the logbook, e.g. Main House, Shop, Barn.",
+            "entity_id": "For Zigbee2MQTT pick that instance's bridge connection state sensor.",
+            "bad_states": "Pick from the list or type your own state.",
+            "addon": "Only this add-on is restarted.",
+            "down_for": "Short blips are ignored.",
+            "cooldown": "Time the add-on gets to come back before it is tried again.",
+            "max_per_hour": "After this many restarts in an hour the watchdog stops and raises a Repair.",
+            "escalate": "Only after the restart limit is hit.",
+            "escalate_hours": "Prevents a reboot loop."
+          }
+        },
+        "reconfigure": {
+          "title": "Watchdog settings",
+          "data": {
+            "name": "Name",
+            "entity_id": "Watch this entity",
+            "bad_states": "Counts as down when the state is",
+            "addon": "Add-on to restart",
+            "down_for": "Down for (minutes) before restarting",
+            "cooldown": "Cooldown after a restart (minutes)",
+            "max_per_hour": "Maximum restarts per hour",
+            "escalate": "Reboot the host if restarts keep failing",
+            "escalate_hours": "Reboot the host at most once every (hours)"
+          },
+          "data_description": {
+            "name": "Shown on the device and in the logbook, e.g. Main House, Shop, Barn.",
+            "entity_id": "For Zigbee2MQTT pick that instance's bridge connection state sensor.",
+            "bad_states": "Pick from the list or type your own state.",
+            "addon": "Only this add-on is restarted.",
+            "down_for": "Short blips are ignored.",
+            "cooldown": "Time the add-on gets to come back before it is tried again.",
+            "max_per_hour": "After this many restarts in an hour the watchdog stops and raises a Repair.",
+            "escalate": "Only after the restart limit is hit.",
+            "escalate_hours": "Prevents a reboot loop."
+          }
+        }
+      },
+      "abort": {
+        "reconfigure_successful": "Watchdog updated."
+      }
+    }
+  },
+  "selector": {
+    "reboot_type": {
+      "options": {
+        "host": "Reboot the host",
+        "ha": "Restart Home Assistant only"
+      }
+    },
+    "include": {
+      "options": {
+        "all": "Everything",
+        "system": "Core and OS only",
+        "apps": "Add-ons, HACS and firmware only"
+      }
+    }
+  },
+  "issues": {
+    "old_yaml": {
+      "title": "Old PlotAV automations are also running",
+      "description": "These automations are on and do the same job as this integration: {automations}. Turn them off (Settings → Automations) so updates and restarts don't happen twice. The self-update automation stays on."
+    },
+    "core_update_failed": {
+      "title": "Home Assistant Core update failed",
+      "description": "The last update run could not update Core: {error}. If the backup failed, check free space and the backup settings. It will be tried again next month."
+    },
+    "item_failing": {
+      "title": "{name} keeps failing to update",
+      "description": "{name} has failed to update {count} months in a row. Update it by hand or add it to the exclude list."
+    },
+    "watchdog_limit": {
+      "title": "Watchdog {name} gave up",
+      "description": "The {addon} add-on was restarted the maximum number of times in an hour and the problem is still there. Check the add-on log. This clears when the watched entity recovers."
+    },
+    "integration_update_waiting": {
+      "title": "HA Auto Maintenance update not installed",
+      "description": "Version {version} has been waiting in HACS for more than 3 days. Check that the self-update automation (PlotAV Update Self Update) is installed and on."
+    },
+    "not_haos": {
+      "title": "Host reboot not available",
+      "description": "This box is not running Home Assistant OS or Supervised, so Home Assistant was restarted instead of rebooting the host. Set the maintenance reboot type to Restart Home Assistant only to clear this."
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "HA Auto Maintenance is not loaded."
+    },
+    "module_off": {
+      "message": "The Auto Update module is turned off."
+    },
+    "already_running": {
+      "message": "An update run is already in progress."
+    }
+  },
+  "services": {
+    "run_updates": {
+      "name": "Run updates",
+      "description": "Runs the update process now, ignoring the schedule but keeping all other settings.",
+      "fields": {
+        "include": {
+          "name": "Include",
+          "description": "What to update."
+        }
+      }
+    },
+    "stop_updates": {
+      "name": "Stop updates",
+      "description": "Finishes the item being installed, then stops the run."
+    },
+    "reboot": {
+      "name": "Reboot",
+      "description": "Reboots the host or restarts Home Assistant, waiting for nothing if forced.",
+      "fields": {
+        "type": {
+          "name": "Type",
+          "description": "Host reboot or HA restart."
+        },
+        "force": {
+          "name": "Force",
+          "description": "Reboot even if updates are installing."
+        }
+      }
+    },
+    "progress": {
+      "name": "Progress",
+      "description": "Creates or updates an in-place progress notification for your own scripts.",
+      "fields": {
+        "id": {
+          "name": "ID",
+          "description": "Same ID updates the same notification."
+        },
+        "title": {
+          "name": "Title",
+          "description": "Notification title."
+        },
+        "message": {
+          "name": "Message",
+          "description": "Current step text or the final summary."
+        },
+        "step": {
+          "name": "Step",
+          "description": "Current step number."
+        },
+        "total": {
+          "name": "Total",
+          "description": "Total steps (shows a progress bar)."
+        },
+        "done": {
+          "name": "Done",
+          "description": "Marks the final summary (removed if 'keep summary' is off)."
+        }
+      }
+    }
+  }
+}
