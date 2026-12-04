@@ -11,7 +11,7 @@ Hands-off monthly maintenance for Home Assistant boxes:
 
 Everything is set up in the UI. Nothing goes in `configuration.yaml`. The integration never contacts any outside server; the only network traffic is HACS checking GitHub for new versions.
 
-> **Version:** 0.1.0b4 (pre-release). Screenshots will be added in a later release.
+> **Version:** 0.1.0b5 (pre-release). Screenshots will be added in a later release.
 
 ---
 
@@ -134,7 +134,7 @@ The **Maintenance reboot** switch in the Controls card pauses or resumes it. If 
 | Notifications – Progress | `switch.ha_auto_maintenance_notify_progress` | On | The in-place progress notification during update runs. Logbook entries are always written. |
 | Notifications – Keep summary | `switch.ha_auto_maintenance_keep_summary` | On | Off removes the notification when the run ends |
 | Notifications – Watchdogs | `switch.ha_auto_maintenance_notify_watchdogs` | On | The live notification while a watchdog is working (see [Seeing what a watchdog is doing](#seeing-what-a-watchdog-is-doing)) |
-| UPS – Battery entity | `select.ha_auto_maintenance_ups_entity` | None | Pick the UPS entity from the list (NUT / APC UPS status sensors, "on battery" and mains-power binary sensors are detected). While the house is on battery, update runs, the maintenance reboot and watchdog host reboots all wait. `binary_sensor.ha_auto_maintenance_on_battery` shows the result. |
+| UPS – Battery entity | `select.ha_auto_maintenance_ups_entity` | None | Pick the UPS entity from the list. It lists the **Status data** and **Status** sensors from the Network UPS Tools (NUT) integration and the status sensor from APC UPS Daemon – found by integration, so the UPS device can be named anything – plus power binary sensors named UPS / mains power / utility power. Status data (`OL` / `OB`) is the most reliable pick. While the house is on battery, update runs, the maintenance reboot and watchdog host reboots all wait. `binary_sensor.ha_auto_maintenance_on_battery` shows the result. |
 
 ### Gear menu (Configure)
 A few things can't be device settings, so they stay under **Configure**:

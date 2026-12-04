@@ -291,19 +291,42 @@ class Manager:
 
     # ---------------------------------------------------------------- UPS
     def ups_candidates(self) -> dict[str, str]:
-        """UPS entities found on this box: {entity_id: friendly name}."""
+        """UPS entities found on this box: {entity_id: friendly name}.
+
+        Found by the integration they come from (NUT, APC UPS Daemon), not by
+        name, so a UPS device called anything ("Server-Equipment") shows up.
+        """
+        reg = er.async_get(self.hass)
         out: dict[str, str] = {}
-        for state in self.hass.states.async_all(("sensor", "binary_sensor")):
+        for entry in reg.entities.values():
+            if entry.disabled_by or entry.platform == DOMAIN:
+                continue
+            uid = entry.unique_id or ""
+            label = None
+            if entry.platform == "nut" and entry.domain == "sensor":
+                if uid.endswith("_ups.status"):
+                    label = "status codes"
+                elif uid.endswith("_ups.status.display"):
+                    label = "status"
+            elif entry.platform == "apcupsd" and entry.domain == "sensor" and uid.endswith("_status"):
+                label = "status"
+            if label:
+                state = self.hass.states.get(entry.entity_id)
+                name = str(state.attributes.get("friendly_name")) if state else (entry.name or entry.original_name or entry.entity_id)
+                out[entry.entity_id] = name
+        # binary sensors that say mains / UPS power (not this integration's own)
+        for state in self.hass.states.async_all("binary_sensor"):
             eid = state.entity_id
+            if eid in out or eid.startswith(f"binary_sensor.{DOMAIN}_"):
+                continue
+            ent = reg.async_get(eid)
+            if ent and ent.platform == DOMAIN:
+                continue
             name = str(state.attributes.get("friendly_name") or eid)
             low = f"{eid} {name}".lower()
-            dc = state.attributes.get("device_class")
-            if state.domain == "sensor":
-                if ("ups" in low or "apc" in low) and "status" in low:
-                    out[eid] = name
-            elif "battery" in low and ("on_battery" in low or "on battery" in low):
-                out[eid] = name
-            elif dc in ("power", "plug") and ("ups" in low or "apc" in low or "mains" in low or "utility" in low):
+            if state.attributes.get("device_class") in ("power", "plug") and (
+                "ups" in low.replace("_", " ").split() or "mains power" in low or "utility power" in low
+            ):
                 out[eid] = name
         configured = self.options.get(CONF_UPS_ENTITY)
         if configured and configured not in out:

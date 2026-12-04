@@ -1,6 +1,6 @@
 # HA Auto Maintenance — Design
 
-**Status:** Approved Dec 3 2026 · current build **0.1.0b4** (pre-release, test box only)
+**Status:** Approved Dec 3 2026 · current build **0.1.0b5** (pre-release, test box only)
 **Repo:** `Unimatrix720/ha_auto_maintenance` (private while building; switched to public before adding to HACS)
 **Domain:** `ha_auto_maintenance`
 
@@ -235,7 +235,7 @@ Reconfigure = name, watched entity, down states, add-on.
 
 - Versions start at **0.1.0**. Pre-releases are **0.x.ybN**. The first build is **0.1.0b1**.
 - **Test box:** HACS → this repo → turn on its "Pre-release" switch. Only this repo; everything else stays on stable.
-- **Process:** build → pytest (`pytest-homeassistant-custom-component`, 43 tests in 0.1.0b4) → GitHub pre-release → run on the test box for at least one update night and one forced watchdog failure → full release (manifest version without `bN`) → clients pick it up the next night at 12:15am.
+- **Process:** build → pytest (`pytest-homeassistant-custom-component`, 44 tests in 0.1.0b5) → GitHub pre-release → run on the test box for at least one update night and one forced watchdog failure → full release (manifest version without `bN`) → clients pick it up the next night at 12:15am.
 - Every release gets a CHANGELOG entry. The manifest version matches the release tag.
 - **HACS checklist:** repo public, `hacs.json`, a GitHub release (not just a tag), `manifest.json` with version, issue tracker and codeowners, `brand/` icon.
 
@@ -261,4 +261,5 @@ The README covers installation, each options page with every option explained, h
 8. **Firmware on by default, covering every exposed update entity** (0.1.0b3): if HA exposes it, it gets updated; disable the update entity or exclude it to opt out (e.g. UniFi).
 9. **0.1.0b3 (after external review):** never start on top of a running install (timeout = unfinished, retry night); final-reboot re-check; live exclude list; unsure Find-watchdog matches unticked; UPS battery entity (main device) + on-battery sensor; health checks after each update (watchdog entities + gear list) that stop the run without rebooting; separate firmware release age; add-on backups; one shared watchdog host-reboot cooldown (Utilities device); preview and 12-run history attributes; self-update automation v1.2 (partial backup, UPS wait, load check after start).
 10. **0.1.0b4:** Watchdogs summary sensor + main status shows a watchdog that's down; live in-place notification per watchdog (switch *Notifications – Watchdogs*); gear menu labels built in. b3 was not released separately.
-11. **Later / not yet:** week-based schedule, installer "switch client to HACS" option, watchdog dependencies, screenshots.
+11. **0.1.0b5:** UPS dropdown finds NUT / APC UPS Daemon entities by integration (not by name); excludes own entities.
+12. **Later / not yet:** week-based schedule, installer "switch client to HACS" option, watchdog dependencies, screenshots.

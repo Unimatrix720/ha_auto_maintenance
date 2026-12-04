@@ -642,6 +642,7 @@ async def test_addon_backup_and_firmware_age(hass: HomeAssistant, install_calls)
 
 async def test_ups_blocks_run_and_reboot(hass: HomeAssistant, install_calls) -> None:
     _add_update(hass, "update.a_update", "hassio", "a_version_latest")
+    er.async_get(hass).async_get_or_create("sensor", "nut", "abc_ups.status", suggested_object_id="ups_status")
     hass.states.async_set("sensor.ups_status", "OB DISCHRG", {"friendly_name": "UPS Status"})
     entry = await _setup(hass)
     mgr = entry.runtime_data
@@ -804,3 +805,33 @@ async def test_watchdog_notice_switch_off(hass: HomeAssistant) -> None:
         await hass.async_block_till_done()
         pn.async_create.assert_not_called()
     assert hass.states.get("sensor.ha_auto_maintenance_watchdogs").state == "Shop: Down"
+
+
+
+# ------------------------------------------------------------------ 0.1.0b5
+async def test_ups_candidates_by_integration(hass: HomeAssistant) -> None:
+    reg = er.async_get(hass)
+    reg.async_get_or_create("sensor", "nut", "cps123_ups.status", suggested_object_id="server_equipment_status_data")
+    reg.async_get_or_create("sensor", "nut", "cps123_ups.status.display", suggested_object_id="server_equipment_status")
+    reg.async_get_or_create("sensor", "nut", "cps123_battery.charge", suggested_object_id="server_equipment_battery_charge")
+    reg.async_get_or_create("sensor", "apcupsd", "apc1_status", suggested_object_id="rack_status")
+    hass.states.async_set("sensor.server_equipment_status_data", "OL", {"friendly_name": "Server-Equipment Status data"})
+    hass.states.async_set("sensor.server_equipment_status", "Online", {"friendly_name": "Server-Equipment Status"})
+    hass.states.async_set("sensor.server_equipment_battery_charge", "100")
+    hass.states.async_set("sensor.rack_status", "ONLINE", {"friendly_name": "Rack Status"})
+    hass.states.async_set("binary_sensor.range_extender_ac_mains_re_connected", "off",
+                          {"friendly_name": "Range Extender AC mains re-connected", "device_class": "power"})
+    entry = await _setup(hass)
+    mgr = entry.runtime_data
+    found = mgr.ups_candidates()
+    assert set(found) == {"sensor.server_equipment_status_data", "sensor.server_equipment_status", "sensor.rack_status"}
+    mgr.options["ups_entity"] = "sensor.server_equipment_status_data"
+    assert not mgr.on_battery()
+    hass.states.async_set("sensor.server_equipment_status_data", "OB DISCHRG")
+    assert mgr.on_battery()
+    mgr.options["ups_entity"] = "sensor.server_equipment_status"
+    hass.states.async_set("sensor.server_equipment_status", "On Battery Battery Discharging")
+    assert mgr.on_battery()
+    mgr.options["ups_entity"] = "sensor.rack_status"
+    hass.states.async_set("sensor.rack_status", "ONBATT")
+    assert mgr.on_battery()

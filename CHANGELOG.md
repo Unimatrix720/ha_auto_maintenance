@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0b5 – UPS detection fix
+
+- *UPS – Battery entity* now finds NUT (Status data / Status) and APC UPS Daemon status sensors by the integration they come from, so a UPS device named anything (e.g. "Server-Equipment") shows up.
+- No longer lists this integration's own *On UPS battery* sensor or unrelated "AC mains" sensors.
+
 ## 0.1.0b4 – watchdog visibility
 
 Includes everything in 0.1.0b3 (b3 was not released on its own).
