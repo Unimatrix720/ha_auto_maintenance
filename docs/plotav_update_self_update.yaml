@@ -1,11 +1,11 @@
 # ==========================================================================
 # PlotAV Update Self Update
-# Automation Version: 1.2
+# Automation Version: 1.3
 # Calls Script: none (uses HACS's update entity, hassio.backup_partial and
 #   homeassistant.restart)
-# Updates integration: HA Auto Maintenance 0.1.0b3+ (HACS repo
-#   Unimatrix720/ha_auto_maintenance). Works with 0.1.0b1/b2 too, minus the
-#   UPS check (binary_sensor.ha_auto_maintenance_on_battery is new in b3).
+# Updates integration: HA Auto Maintenance 0.1.0b6+ (HACS repo
+#   Unimatrix720/ha_auto_maintenance). Works with earlier betas too; the
+#   automatic entity lookup needs 0.1.0b6 (HACS "marketplace" support).
 # Installer: ha_local_installer.py v1.8+ (drop in C:\HA\plotav)
 #
 # Helper (optional): input_boolean.plotav_update_self_update - if it exists
@@ -14,9 +14,11 @@
 #
 # Keep (per-client, survives upgrades):
 #   integration_update - the HACS update entity for HA Auto Maintenance.
-#                        Default update.ha_auto_maintenance_update. If HACS
-#                        named it differently on a client, set it with
-#                        --set integration_update=update.<entity>
+#                        Default update.ha_auto_maintenance. If that entity
+#                        doesn't exist on a client, the one the integration
+#                        found (attribute integration_update_entity on
+#                        sensor.ha_auto_maintenance_status) is used instead.
+#                        Override with --set integration_update=update.<entity>
 #
 # Behavior:
 #   12:15 AM nightly - asks HACS to check HA Auto Maintenance for a new
@@ -42,11 +44,14 @@
 #         binary_sensor.ha_auto_maintenance_updating is on
 #   1.2 - Partial backup (Home Assistant) before installing; holds off while
 #         on UPS battery; checks the integration loaded after every start
+#   1.3 - Default entity is update.ha_auto_maintenance (v1.0-1.2 pointed at
+#         update.ha_auto_maintenance_update, which HACS doesn't create, so
+#         they did nothing); falls back to the entity the integration reports
 # ==========================================================================
 id: plotav_update_self_update
 alias: PlotAV Update Self Update
 description: >-
-  v1.2 · Updates integration: HA Auto Maintenance 0.1.0b3+. Helpers:
+  v1.3 · Updates integration: HA Auto Maintenance 0.1.0b6+. Helpers:
   input_boolean.plotav_update_self_update (optional – off = skip). Keep:
   integration_update. — Every night at 12:15am: asks HACS to check HA Auto
   Maintenance for a new release and, if there is one, takes a partial backup,
@@ -54,11 +59,15 @@ description: >-
   is updating, the house is on UPS battery, or script "PlotAV Update OS
   Install" v1.3 / "PlotAV Update App Install" v1.3 is running. After every
   start, checks the integration loaded and leaves a notification if it didn't.
-  No script dependency. Changelog: 1.2 backup, UPS check, load check; 1.1
-  points at update.ha_auto_maintenance_update, helper optional; 1.0 initial.
+  No script dependency. Changelog: 1.3 default update.ha_auto_maintenance +
+  fallback to the entity the integration reports; 1.2 backup, UPS check, load
+  check; 1.1 helper optional; 1.0 initial.
 mode: single
 variables:
-  integration_update: update.ha_auto_maintenance_update
+  integration_update: update.ha_auto_maintenance
+  update_entity: >-
+    {% if states(integration_update) not in ['unknown', 'unavailable'] %}{{ integration_update }}
+    {%- else %}{{ state_attr('sensor.ha_auto_maintenance_status', 'integration_update_entity') or integration_update }}{% endif %}
 triggers:
   - alias: Every night at 12:15am
     trigger: time
@@ -82,7 +91,7 @@ actions:
             value_template: "{{ not is_state('input_boolean.plotav_update_self_update', 'off') }}"
           - alias: HA Auto Maintenance is installed through HACS
             condition: template
-            value_template: "{{ states(integration_update) not in ['unknown', 'unavailable'] }}"
+            value_template: "{{ states(update_entity) not in ['unknown', 'unavailable'] }}"
           - alias: Nothing is installing updates and not on UPS battery
             condition: template
             value_template: >-
@@ -95,19 +104,19 @@ actions:
             action: homeassistant.update_entity
             continue_on_error: true
             target:
-              entity_id: "{{ integration_update }}"
+              entity_id: "{{ update_entity }}"
           - alias: Give HACS a minute to check
             delay: "00:01:00"
           - alias: Install a new release if one is waiting
             if:
               - alias: A new HA Auto Maintenance release is available
                 condition: template
-                value_template: "{{ is_state(integration_update, 'on') }}"
+                value_template: "{{ is_state(update_entity, 'on') }}"
             then:
               - alias: Remember which versions this is
                 variables:
-                  from_version: "{{ state_attr(integration_update, 'installed_version') }}"
-                  to_version: "{{ state_attr(integration_update, 'latest_version') }}"
+                  from_version: "{{ state_attr(update_entity, 'installed_version') }}"
+                  to_version: "{{ state_attr(update_entity, 'latest_version') }}"
               - alias: Note the install in the logbook
                 action: logbook.log
                 data:
@@ -123,16 +132,16 @@ actions:
                 action: update.install
                 continue_on_error: true
                 target:
-                  entity_id: "{{ integration_update }}"
+                  entity_id: "{{ update_entity }}"
               - alias: Wait for the download to finish (max 10 minutes)
-                wait_template: "{{ is_state(integration_update, 'off') }}"
+                wait_template: "{{ is_state(update_entity, 'off') }}"
                 timeout: "00:10:00"
                 continue_on_timeout: true
               - alias: Restart to load the new version, or log the failure
                 if:
                   - alias: The new release is installed
                     condition: template
-                    value_template: "{{ is_state(integration_update, 'off') }}"
+                    value_template: "{{ is_state(update_entity, 'off') }}"
                 then:
                   - alias: Note the restart in the logbook
                     action: logbook.log
@@ -159,7 +168,7 @@ actions:
             id: started
           - alias: HA Auto Maintenance is installed through HACS
             condition: template
-            value_template: "{{ states(integration_update) not in ['unknown', 'unavailable'] }}"
+            value_template: "{{ states(update_entity) not in ['unknown', 'unavailable'] }}"
         sequence:
           - alias: Give integrations 5 minutes to load
             delay: "00:05:00"
@@ -175,7 +184,7 @@ actions:
                 data:
                   name: PlotAV Self Update
                   message: >-
-                    HA Auto Maintenance {{ state_attr(integration_update, 'installed_version') }}
+                    HA Auto Maintenance {{ state_attr(update_entity, 'installed_version') }}
                     did not load after Home Assistant started - updates,
                     reboots and watchdogs are not running.
               - alias: Leave a notification on this box
@@ -184,7 +193,7 @@ actions:
                   notification_id: plotav_self_update_load_failed
                   title: HA Auto Maintenance did not load
                   message: >-
-                    Version {{ state_attr(integration_update, 'installed_version') }}
+                    Version {{ state_attr(update_entity, 'installed_version') }}
                     did not load after Home Assistant started, so updates,
                     reboots and watchdogs are not running. Check Settings →
                     System → Logs. A fixed release will install automatically
