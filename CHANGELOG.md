@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0b3 – Safety re-checks
+
+- **Final check right before every install**: Stop, a halted run, UPS on battery, exclude list, integration setting and night window are checked again after waiting for a busy device (which can take up to the item timeout).
+- **Phase-1 reboot** re-checks Stop / halt right before rebooting.
+- **Health check after failed and timed-out items too**, so a coordinator that failed to flash and left its network down stops the run before the next order starts.
+- Installs are tracked per item: two lanes of the same integration (e.g. two Z2M bridges) no longer clear each other's "installing" state.
+- Diagnostics also redact the SMTP server and location name.
+
 ## 0.2.0b2 – Order per integration, diagnostics, fixes
 
 **New**

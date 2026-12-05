@@ -12,7 +12,7 @@ Hands-off monthly maintenance for Home Assistant boxes:
 
 Everything is set up in the UI. Nothing goes in `configuration.yaml`. The integration never contacts any outside server: HACS checks GitHub for new versions, and alerts go only to the mail server / notify service you configure.
 
-> **Version:** 0.2.0b2 (pre-release). Screenshots will be added in a later release.
+> **Version:** 0.2.0b3 (pre-release). Screenshots will be added in a later release.
 
 ---
 
@@ -192,7 +192,9 @@ Each lane installs **one item at a time**; lanes run **in parallel**. Example: a
 ### Rules for every item
 - **Never started on top of another install** – including the item itself, if an earlier attempt timed out but is still running on the device. If it's still busy after the timeout, the run ends as unfinished and continues next time. An item that timed out but finishes later is recorded as installed.
 - **Refresh before calling it failed** – if an install finishes but the entity still shows an update waiting, the entity is asked to refresh and re-checked for up to 5 minutes (some integrations, e.g. SMLIGHT, report the new version slowly).
-- The exclude list is checked before every item; UPS on battery pauses everything; a health check runs after every item.
+- **Checked again right before every install** – Stop, a halted run, UPS on battery, the exclude list, the integration's setting and the night window – because waiting for a busy device can take up to the item timeout.
+- A health check runs after every item, **including failed and timed-out ones** (a coordinator that failed to flash can leave its network down – the run stops instead of going on to the next order).
+- The phase-1 reboot checks Stop and the UPS again right before rebooting.
 
 **Preview** – `sensor.ha_auto_maintenance_os_pending` / `…_other_pending` count what the next run will install; the `preview` attribute shows every pending update with its plan, lane and order.
 **History** – `sensor.ha_auto_maintenance_os_status` / `…_other_status` keep the last 12 runs in `history`.
@@ -220,7 +222,7 @@ The preview shows "waiting – too new (installs from Feb 18)" and history marks
 | When | If something stays down |
 |---|---|
 | **Before starting** | Nothing is installed; postponed to the next night; Repair |
-| **After each update** | All lanes stop, nothing more is installed, no reboot; Repair |
+| **After each update** (installed, failed or timed out) | All lanes finish the item they're on, nothing more is installed, no reboot; Repair |
 | **After a restart** (Core / OS / phase-1 reboot) | Same as above |
 
 Each check looks at every watchdog's watched entity (with that watchdog's "down" states) and the extra **Health check entities** (not `unavailable` / `unknown`), allowing **Runs – Health wait time** to recover.
@@ -357,7 +359,7 @@ It uses `update.ha_auto_maintenance`, or the entity shown in the `integration_up
 
 ## Troubleshooting
 
-- **Diagnostics**: *Settings → Devices & services → HA Auto Maintenance → ⋮ → Download diagnostics* gives one file with run state and history, preview, every integration's mode / age / order / lane, release-age clocks, watchdogs, UPS and email status, and open Repairs. Passwords, the SMTP login and email addresses are removed. Attach it when reporting a problem.
+- **Diagnostics**: *Settings → Devices & services → HA Auto Maintenance → ⋮ → Download diagnostics* gives one file with run state and history, preview, every integration's mode / age / order / lane, release-age clocks, watchdogs, UPS and email status, and open Repairs. Passwords, the SMTP login and server, email addresses and the location name are removed. Attach it when reporting a problem.
 - **Logbook**: filter by *HA Auto Maintenance*.
 - **Last run / lanes**: attributes of `sensor.ha_auto_maintenance_other_status` (`now`, `last_run_items`, `history`).
 - **Debug logs**:

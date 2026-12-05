@@ -608,3 +608,12 @@ async def test_cleanup_keeps_entities_of_unknown_platforms(hass: HomeAssistant) 
     assert reg.async_get_entity_id("switch", DOMAIN, f"{entry.entry_id}_auto_update") is None
     # no "light" platform loaded -> left alone
     assert reg.async_get_entity_id("light", DOMAIN, f"{entry.entry_id}_some_light") is not None
+
+
+async def test_diagnostics_redacts_location_and_smtp_host(hass: HomeAssistant) -> None:
+    from custom_components.ha_auto_maintenance.diagnostics import async_get_config_entry_diagnostics
+
+    entry = await _setup(hass, _opts(smtp_host="mail.smith.example", location_name="Smith Residence"))
+    diag = await async_get_config_entry_diagnostics(hass, entry)
+    assert diag["options"]["smtp_host"] == "**REDACTED**"
+    assert diag["options"]["location_name"] == "**REDACTED**"

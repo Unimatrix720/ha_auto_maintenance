@@ -232,8 +232,10 @@ class Updater:
         self.title = f"HA Auto Maintenance – {'OS Updates' if kind == UPD_OS else 'Other Updates'}"
         self.status = "Idle"
         self.lanes: dict[str, str] = {}  # lane name -> what it's doing
-        self.installing_groups: set[str] = set()
-        self.installing_domains: set[str] = set()
+        # entity_id -> (group, domain) for every install running now; the
+        # group / domain sets are worked out from it, so two lanes of the same
+        # integration (two Z2M bridges) can't clear each other
+        self._installing: dict[str, tuple[str, str]] = {}
         self._rebooting = False
         self._task: asyncio.Task | None = None
         self._stop_requested = False
@@ -368,6 +370,14 @@ class Updater:
         if group == GROUP_HACS:
             return int(o[CONF_OTHER_HACS_AGE])
         return int((o.get(CONF_OTHER_INT_AGE) or {}).get(domain, 0))
+
+    @property
+    def installing_groups(self) -> set[str]:
+        return {g for g, _ in self._installing.values()}
+
+    @property
+    def installing_domains(self) -> set[str]:
+        return {d for _, d in self._installing.values()}
 
     def int_order(self, domain: str) -> int:
         return int((self.options.get(CONF_OTHER_INT_ORDER) or {}).get(domain, 1))
@@ -742,8 +752,7 @@ class Updater:
             _LOGGER.exception("Update run failed")
             await self._end(run, S_UNFINISHED, f"Stopped by an error: {err}")
         finally:
-            self.installing_groups.clear()
-            self.installing_domains.clear()
+            self._installing.clear()
             self._rebooting = False
             self.lanes.clear()
             self._exclusive.set()
@@ -871,6 +880,17 @@ class Updater:
         if not ok:
             self._exclusive.set()
             raise _halt(run, "Another install was still running – continuing on the retry night", S_UNFINISHED)
+        # the wait can take up to the item timeout: check everything again
+        try:
+            go = self._pre_install_gate(run, it)
+        except BaseException:
+            if exclusive:
+                self._exclusive.set()
+            raise
+        if not go:
+            if exclusive:
+                self._exclusive.set()
+            return  # the lane loop picks the next item (or waits / stops)
         self._busy_lanes.add(lane)
         attempts = run["results"].get(eid, {}).get("attempts", 0) + 1
         run["results"][eid] = {
@@ -887,13 +907,11 @@ class Updater:
             await self.mgr.store.flush()  # Core restarts HA, OS reboots the host
         else:
             self.mgr.store.save()
-        self.installing_groups.add(it["group"])
-        self.installing_domains.add(it["domain"])
+        self._installing[eid] = (it["group"], it["domain"])
         try:
             result, error = await self._install(eid, it["group"], it["to"])
         finally:
-            self.installing_groups.discard(it["group"])
-            self.installing_domains.discard(it["domain"])
+            self._installing.pop(eid, None)
             self._busy_lanes.discard(lane)
             if exclusive:
                 self._exclusive.set()
@@ -912,10 +930,29 @@ class Updater:
             self.mgr.tracker.log(f"{name}: {result}{f' – {error}' if error else ''}", eid)
         self.mgr.store.save()
         self._progress()
-        if result == R_INSTALLED and it["group"] not in SYSTEM_GROUPS:
+        # also after a failed / timed-out item: a coordinator that failed to
+        # flash may have left its network down – don't carry on into it
+        if result in (R_INSTALLED, R_FAILED, R_TIMED_OUT) and it["group"] not in SYSTEM_GROUPS:
             if not await self._health_gate(run, f"after {name}"):
                 raise _Halt
         await asyncio.sleep(int(self.options[CONF_OTHER_PAUSE]))
+
+    def _pre_install_gate(self, run: dict, it: dict) -> bool:
+        """Last check right before the install call. Raises to stop the run;
+        False = skip this item for now (the lane loop decides what's next)."""
+        if self._rebooting:
+            raise _Rebooting
+        if self._stop_requested:
+            raise _halt(run, "Stopped by request", S_STOPPED)
+        if run.get("halt"):
+            raise _Halt
+        if self.mgr.on_battery():
+            self.mgr.alert_ups(self.title)
+            raise _halt(run, "Postponed: running on UPS battery", S_UNFINISHED)
+        eid = it["entity_id"]
+        if not any(t["entity_id"] == eid for t in self._todo(run, it["lane"])):
+            return False  # excluded, turned off, installed meanwhile or too new now
+        return self._eligible_now(run, it["mode"], dt_util.utcnow())
 
     async def _wait_idle(self, run: dict, lane: str | None, name: str, exclude_lane: str | None = None) -> bool:
         """Wait until nothing (or nothing in `lane`) is installing.
@@ -947,6 +984,10 @@ class Updater:
         try:
             if not await self._wait_idle(run, None, "the reboot", exclude_lane=LANE_PHASE1):
                 raise _halt(run, "Reboot postponed: an install was still running", S_UNFINISHED)
+            if self._stop_requested:
+                raise _halt(run, "Stopped by request", S_STOPPED)
+            if run.get("halt"):
+                raise _Halt
             if self.mgr.on_battery():
                 raise _halt(run, "Reboot postponed: running on UPS battery", S_UNFINISHED)
             run["planned_restart"] = True

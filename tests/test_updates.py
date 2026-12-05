@@ -506,7 +506,7 @@ async def test_watchdogs_hold_off_during_coordinator_firmware(hass: HomeAssistan
     hass.states.async_set("update.slzb_core", "on", {**st.attributes, "in_progress": True})
     assert mgr.busy_for_watchdog("binary_sensor.z2m_shop_bridge_connection_state")
     hass.states.async_set("update.slzb_core", "on", {**st.attributes, "in_progress": False})
-    mgr.updaters["other"].installing_domains.add("smlight")
+    mgr.updaters["other"]._installing["update.slzb_core"] = ("integration", "smlight")
     assert mgr.busy_for_watchdog("binary_sensor.z2m_shop_bridge_connection_state")
 
 
@@ -541,3 +541,133 @@ async def test_resume_after_startup_delay(hass: HomeAssistant, install_calls, fr
         await upd._task
     assert [c["entity_id"] for c in install_calls] == ["update.home_assistant_operating_system_update"]
     assert upd.run["state"] == "done" and upd.run["resumes"] == 0
+
+
+# ------------------------------------------------------------------ 0.2.0b3
+async def _spin(hass, n: int = 20) -> None:
+    for _ in range(n):
+        await asyncio.sleep(0)
+    await hass.async_block_till_done(wait_background_tasks=False)
+
+
+async def test_two_lanes_same_integration_tracked_per_item(hass: HomeAssistant) -> None:
+    mqtt = MockConfigEntry(domain="mqtt", title="Mosquitto broker")
+    mqtt.add_to_hass(hass)
+    await _add_device_update(hass, "update.a_fw", "mqtt", "a", entry=mqtt, device_ident="bridge_a")
+    await _add_device_update(hass, "update.b_fw", "mqtt", "b", entry=mqtt, device_ident="bridge_b")
+    entry = await _setup(hass)
+    upd = entry.runtime_data.updaters["other"]
+    b_started, a_recorded = asyncio.Event(), asyncio.Event()
+    seen: dict = {}
+
+    async def _install(call: ServiceCall) -> None:
+        eid = call.data["entity_id"]
+        st = hass.states.get(eid)
+        if eid == "update.a_fw":
+            await b_started.wait()  # make sure the two really overlap
+        else:
+            b_started.set()
+            await a_recorded.wait()
+            # A has finished, B still installing: still counted as busy
+            seen["groups"], seen["domains"] = set(upd.installing_groups), set(upd.installing_domains)
+        hass.states.async_set(eid, "off", {**st.attributes, "installed_version": "1.1"})
+
+    def _on_log(msg, *_a, **_k):
+        if "update.a_fw" in msg and msg.startswith("Installed"):
+            hass.loop.call_soon(a_recorded.set)  # after A's install bookkeeping
+
+    hass.services.async_register("update", "install", _install)
+    orig_log = upd.mgr.tracker.log
+    with patch.object(upd.mgr.tracker, "log", side_effect=lambda m, *a, **k: (_on_log(m), orig_log(m, *a, **k))):
+        await _run(upd)
+    assert seen == {"groups": {"integration"}, "domains": {"mqtt"}}
+    assert upd.installing_groups == set()
+
+
+async def test_stop_while_waiting_for_busy_device_installs_nothing(hass: HomeAssistant, install_calls) -> None:
+    await _add_device_update(hass, "update.lamp", "shelly", "s1")
+    st = hass.states.get("update.lamp")
+    hass.states.async_set("update.lamp", "on", {**st.attributes, "in_progress": True})  # earlier attempt still going
+    entry = await _setup(hass)
+    upd = entry.runtime_data.updaters["other"]
+    assert upd.start(kind="manual")
+    await _spin(hass)
+    upd.request_stop()
+    hass.states.async_set("update.lamp", "on", {**st.attributes, "in_progress": False})
+    await upd._task
+    assert install_calls == []
+    assert upd.run["state"] == "stopped"
+
+
+async def test_ups_while_waiting_for_busy_device_installs_nothing(hass: HomeAssistant, install_calls) -> None:
+    await _add_device_update(hass, "update.lamp", "shelly", "s1")
+    st = hass.states.get("update.lamp")
+    hass.states.async_set("update.lamp", "on", {**st.attributes, "in_progress": True})
+    hass.states.async_set("binary_sensor.ups_on_battery", "off")
+    entry = await _setup(hass, _opts(ups_entity="binary_sensor.ups_on_battery"))
+    upd = entry.runtime_data.updaters["other"]
+    assert upd.start(kind="manual")
+    await _spin(hass)
+    hass.states.async_set("binary_sensor.ups_on_battery", "on")
+    hass.states.async_set("update.lamp", "on", {**st.attributes, "in_progress": False})
+    await upd._task
+    assert install_calls == []
+    assert upd.run["state"] == "unfinished"
+    assert "UPS" in upd.run["reason"]
+
+
+async def test_stop_while_waiting_skips_phase1_reboot(hass: HomeAssistant) -> None:
+    _add_update(hass, "update.mosquitto_update", "hassio", "core_mosquitto_version_latest")
+    await _add_device_update(hass, "update.lamp", "shelly", "s1", latest="1.0")  # nothing to install
+    calls: list[str] = []
+
+    async def _install(call: ServiceCall) -> None:
+        eid = call.data["entity_id"]
+        calls.append(eid)
+        st = hass.states.get(eid)
+        hass.states.async_set(eid, "off", {**st.attributes, "installed_version": st.attributes["latest_version"]})
+        # a device starts its own OTA right after: the reboot has to wait for it
+        lamp = hass.states.get("update.lamp")
+        hass.states.async_set("update.lamp", "off", {**lamp.attributes, "in_progress": True})
+
+    hass.services.async_register("update", "install", _install)
+    entry = await _setup(hass)
+    upd = entry.runtime_data.updaters["other"]
+    with patch(f"{SUP}.reboot_host", new=AsyncMock()) as reboot, patch(f"{SUP}.is_supervised", return_value=True):
+        assert upd.start(kind="manual")
+        for _ in range(50):
+            await _spin(hass)
+            if calls:
+                break
+        await _spin(hass)
+        upd.request_stop()
+        lamp = hass.states.get("update.lamp")
+        hass.states.async_set("update.lamp", "off", {**lamp.attributes, "in_progress": False})
+        await upd._task
+        reboot.assert_not_awaited()
+    assert calls == ["update.mosquitto_update"]
+    assert upd.run["state"] == "stopped"
+
+
+async def test_failed_coordinator_with_bridge_down_stops_run(hass: HomeAssistant) -> None:
+    hass.states.async_set("binary_sensor.z2m_shop_bridge_connection_state", "on")
+    await _add_device_update(hass, "update.slzb_core", "smlight", "slzb")
+    await _add_device_update(hass, "update.sw_0", "mqtt", "sw0", device_ident="sw0")
+    calls: list[str] = []
+
+    async def _install(call: ServiceCall) -> None:
+        eid = call.data["entity_id"]
+        calls.append(eid)
+        if eid == "update.slzb_core":
+            hass.states.async_set("binary_sensor.z2m_shop_bridge_connection_state", "off")
+            raise RuntimeError("flash failed")
+        st = hass.states.get(eid)
+        hass.states.async_set(eid, "off", {**st.attributes, "installed_version": "1.1"})
+
+    hass.services.async_register("update", "install", _install)
+    entry = await _setup(hass, _opts(other_int_order={"smlight": 1, "mqtt": 2}, health_wait=0), subentries=[_wd_sub()])
+    upd = entry.runtime_data.updaters["other"]
+    await _run(upd)
+    assert calls == ["update.slzb_core"]  # order 2 never started
+    assert upd.run["state"] == "stopped"
+    assert "health check failed" in upd.run["reason"]

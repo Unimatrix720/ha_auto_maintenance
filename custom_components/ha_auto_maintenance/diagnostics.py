@@ -9,9 +9,20 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
 
 from . import HamConfigEntry
-from .const import CONF_EMAIL_FROM, CONF_EMAIL_TO, CONF_SMTP_PASSWORD, CONF_SMTP_USER, DOMAIN, VERSION
+from .const import (
+    CONF_EMAIL_FROM,
+    CONF_EMAIL_TO,
+    CONF_LOCATION_NAME,
+    CONF_SMTP_HOST,
+    CONF_SMTP_PASSWORD,
+    CONF_SMTP_USER,
+    DOMAIN,
+    VERSION,
+)
 
-TO_REDACT = {CONF_SMTP_PASSWORD, CONF_SMTP_USER, CONF_EMAIL_TO, CONF_EMAIL_FROM}
+TO_REDACT = {
+    CONF_SMTP_PASSWORD, CONF_SMTP_USER, CONF_EMAIL_TO, CONF_EMAIL_FROM, CONF_SMTP_HOST, CONF_LOCATION_NAME,
+}
 
 
 async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: HamConfigEntry) -> dict[str, Any]:
