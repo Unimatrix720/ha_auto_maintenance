@@ -29,8 +29,8 @@ async def async_setup_entry(
         )
     if mgr.reboot_module:
         entities.append(
-            HamSwitch(mgr, DEV_UTILITIES, "maintenance_reboot", "Maintenance reboot",
-                      "maintenance_reboot", "mdi:restart")
+            HamSwitch(mgr, DEV_UTILITIES, "maintenance_reboot", "Reboot – Monthly",
+                      "reboot_monthly", "mdi:restart")
         )
     entities += [OptionSwitch(mgr, s) for s in SWITCHES if device_enabled(mgr, s)]
     if mgr.ihn_module and mgr.ihn.pick_mode:

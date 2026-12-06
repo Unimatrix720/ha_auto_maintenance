@@ -181,12 +181,12 @@ async def test_watchdog_device_settings(hass: HomeAssistant) -> None:
     hass.states.async_set(eid, "on")
     entry = await _setup(hass, subentries=[_wd_sub()])
     mgr = entry.runtime_data
-    for e in ("number.ha_auto_maintenance_watchdog_shop_down_for", "number.ha_auto_maintenance_watchdog_shop_cooldown",
-              "number.ha_auto_maintenance_watchdog_shop_max_per_hour",
-              "switch.ha_auto_maintenance_watchdog_shop_escalate"):
+    for e in ("number.ha_auto_maintenance_watchdog_shop_restart_down_for", "number.ha_auto_maintenance_watchdog_shop_restart_cooldown",
+              "number.ha_auto_maintenance_watchdog_shop_restart_max_per_hour",
+              "switch.ha_auto_maintenance_watchdog_shop_restart_reboot_host"):
         assert hass.states.get(e) is not None, e
     with patch.object(hass.config_entries, "async_schedule_reload") as reload:
-        await hass.services.async_call("number", "set_value", {"entity_id": "number.ha_auto_maintenance_watchdog_shop_down_for", "value": 2}, blocking=True)
+        await hass.services.async_call("number", "set_value", {"entity_id": "number.ha_auto_maintenance_watchdog_shop_restart_down_for", "value": 2}, blocking=True)
         await hass.async_block_till_done()
         reload.assert_not_called()
     wd = next(iter(mgr.watchdogs.values()))
@@ -279,7 +279,7 @@ async def test_watchdog_notice_switch_off(hass: HomeAssistant) -> None:
     eid = "binary_sensor.z2m_shop_bridge_connection_state"
     hass.states.async_set(eid, "on")
     await _setup(hass, subentries=[_wd_sub()])
-    await hass.services.async_call("switch", "turn_off", {"entity_id": "switch.ha_auto_maintenance_notify_watchdogs"}, blocking=True)
+    await hass.services.async_call("switch", "turn_off", {"entity_id": "switch.ha_auto_maintenance_notifications_watchdogs"}, blocking=True)
     await hass.async_block_till_done()
     with patch("custom_components.ha_auto_maintenance.watchdog.persistent_notification") as pn:
         hass.states.async_set(eid, "off")
@@ -363,15 +363,15 @@ async def test_setup_creates_entities(hass: HomeAssistant) -> None:
         "binary_sensor.ha_auto_maintenance_updating": "off",
         "binary_sensor.ha_auto_maintenance_on_battery": "off",
         "sensor.ha_auto_maintenance_watchdogs": "No watchdogs",
-        "switch.ha_auto_maintenance_health_check": "on",
-        "number.ha_auto_maintenance_health_wait": "5.0",
-        "number.ha_auto_maintenance_max_resumes": "3.0",
-        "switch.ha_auto_maintenance_notify_progress": "on",
+        "switch.ha_auto_maintenance_runs_health_check": "on",
+        "number.ha_auto_maintenance_runs_health_wait": "5.0",
+        "number.ha_auto_maintenance_runs_max_resumes": "3.0",
+        "switch.ha_auto_maintenance_notifications_progress": "on",
         "switch.ha_auto_maintenance_email_problems": "on",
-        "select.ha_auto_maintenance_email_summary": "Problems only",
-        "switch.ha_auto_maintenance_email_wd_reboot": "on",
-        "switch.ha_auto_maintenance_email_ups": "off",
-        "button.ha_auto_maintenance_send_test_email": None,
+        "select.ha_auto_maintenance_email_run_summary": "Problems only",
+        "switch.ha_auto_maintenance_email_watchdog_host_reboot": "on",
+        "switch.ha_auto_maintenance_email_ups_on_battery": "off",
+        "button.ha_auto_maintenance_email_send_test": None,
         # OS Updates
         "switch.ha_auto_maintenance_os_auto_update": "on",
         "sensor.ha_auto_maintenance_os_status": "Idle",
@@ -383,26 +383,26 @@ async def test_setup_creates_entities(hass: HomeAssistant) -> None:
         "time.ha_auto_maintenance_os_start": "01:00:00",
         "time.ha_auto_maintenance_os_stop": "03:00:00",
         "number.ha_auto_maintenance_os_retry_nights": "1.0",
-        "number.ha_auto_maintenance_os_catchup": "2.0",
-        "switch.ha_auto_maintenance_os_core": "on",
+        "number.ha_auto_maintenance_os_release_age_catchup": "2.0",
+        "switch.ha_auto_maintenance_os_core_update": "on",
         "switch.ha_auto_maintenance_os_core_backup": "on",
-        "switch.ha_auto_maintenance_os_os": "on",
-        "number.ha_auto_maintenance_os_age": "3.0",
+        "switch.ha_auto_maintenance_os_os_update": "on",
+        "number.ha_auto_maintenance_os_release_age": "3.0",
         # Other Updates
         "switch.ha_auto_maintenance_other_auto_update": "on",
         "sensor.ha_auto_maintenance_other_status": "Idle",
         "time.ha_auto_maintenance_other_start": "02:00:00",
         "time.ha_auto_maintenance_other_stop": "06:00:00",
-        "switch.ha_auto_maintenance_other_addons": "on",
+        "switch.ha_auto_maintenance_other_addons_update": "on",
         "switch.ha_auto_maintenance_other_addon_backup": "on",
         "number.ha_auto_maintenance_other_addon_age": "0.0",
         "number.ha_auto_maintenance_other_addon_order": "1.0",
-        "switch.ha_auto_maintenance_other_marketplace": "on",
+        "switch.ha_auto_maintenance_other_marketplace_update": "on",
         "number.ha_auto_maintenance_other_marketplace_age": "0.0",
         "number.ha_auto_maintenance_other_marketplace_order": "1.0",
-        "number.ha_auto_maintenance_other_anytime_days": "5.0",
-        "number.ha_auto_maintenance_other_timeout": "30.0",
-        "switch.ha_auto_maintenance_other_reboot": "on",
+        "number.ha_auto_maintenance_other_run_anytime_days": "5.0",
+        "number.ha_auto_maintenance_other_run_timeout": "30.0",
+        "switch.ha_auto_maintenance_other_run_reboot": "on",
         # Utilities
         "number.ha_auto_maintenance_reboot_day": "13.0",
         "select.ha_auto_maintenance_reboot_type": "Reboot the host",
@@ -424,7 +424,7 @@ async def test_modules_off_removes_devices(hass: HomeAssistant) -> None:
     await _setup(hass, _opts(mod_os=False, mod_other=False, mod_reboot=False))
     assert hass.states.get("switch.ha_auto_maintenance_os_auto_update") is None
     assert hass.states.get("switch.ha_auto_maintenance_other_auto_update") is None
-    assert hass.states.get("number.ha_auto_maintenance_health_wait") is None
+    assert hass.states.get("number.ha_auto_maintenance_runs_health_wait") is None
     assert hass.states.get("sensor.ha_auto_maintenance_status") is not None
 
 
@@ -433,14 +433,14 @@ async def test_integration_dropdowns_and_ages(hass: HomeAssistant) -> None:
     await _add_device_update(hass, "update.u7_pro", "unifi", "u7")
     _add_update(hass, "update.mosquitto_update", "hassio", "core_mosquitto_version_latest")
     entry = await _setup(hass)
-    sel = hass.states.get("select.ha_auto_maintenance_other_integration_mqtt")
+    sel = hass.states.get("select.ha_auto_maintenance_other_integration_mqtt_mode")
     assert sel.state == "Night window"
     assert sel.attributes["options"] == ["Off", "Night window", "Any time"]
-    assert hass.states.get("select.ha_auto_maintenance_other_integration_unifi") is not None
-    assert hass.states.get("select.ha_auto_maintenance_other_integration_hassio") is None
+    assert hass.states.get("select.ha_auto_maintenance_other_integration_unifi_mode") is not None
+    assert hass.states.get("select.ha_auto_maintenance_other_integration_hassio_mode") is None
     assert hass.states.get("number.ha_auto_maintenance_other_integration_unifi_age").state == "0.0"
     with patch.object(hass.config_entries, "async_schedule_reload") as reload:
-        await hass.services.async_call("select", "select_option", {"entity_id": "select.ha_auto_maintenance_other_integration_unifi", "option": "Off"}, blocking=True)
+        await hass.services.async_call("select", "select_option", {"entity_id": "select.ha_auto_maintenance_other_integration_unifi_mode", "option": "Off"}, blocking=True)
         await hass.services.async_call("number", "set_value", {"entity_id": "number.ha_auto_maintenance_other_integration_mqtt_age", "value": 14}, blocking=True)
         await hass.async_block_till_done()
         reload.assert_not_called()
@@ -497,7 +497,7 @@ async def test_email_setup_and_test_button(hass: HomeAssistant) -> None:
     await hass.async_block_till_done()
     assert entry.options["smtp_password"] == "secret"
     with patch("custom_components.ha_auto_maintenance.notifier.smtplib.SMTP") as smtp:
-        await hass.services.async_call("button", "press", {"entity_id": "button.ha_auto_maintenance_send_test_email"}, blocking=True)
+        await hass.services.async_call("button", "press", {"entity_id": "button.ha_auto_maintenance_email_send_test"}, blocking=True)
         server = smtp.return_value
         server.starttls.assert_called_once()
         server.login.assert_called_once_with("alerts@example.com", "secret")
@@ -513,7 +513,7 @@ async def test_email_setup_and_test_button(hass: HomeAssistant) -> None:
     await hass.async_block_till_done()
     assert entry.options["smtp_password"] == "secret"
     with patch("custom_components.ha_auto_maintenance.notifier.smtplib.SMTP_SSL", side_effect=OSError("refused")):
-        await hass.services.async_call("button", "press", {"entity_id": "button.ha_auto_maintenance_send_test_email"}, blocking=False)
+        await hass.services.async_call("button", "press", {"entity_id": "button.ha_auto_maintenance_email_send_test"}, blocking=False)
         await hass.async_block_till_done()
     assert ir.async_get(hass).async_get_issue(DOMAIN, "email_failed") is not None
 
@@ -620,3 +620,63 @@ async def test_diagnostics_redacts_location_and_smtp_host(hass: HomeAssistant) -
     diag = await async_get_config_entry_diagnostics(hass, entry)
     assert diag["options"]["smtp_host"] == "**REDACTED**"
     assert diag["options"]["location_name"] == "**REDACTED**"
+
+
+# ------------------------------------------------------------------ 0.3.1
+async def test_entity_ids_follow_the_new_names(hass: HomeAssistant) -> None:
+    """IDs still on the old default move; an ID the user changed stays."""
+    entry = MockConfigEntry(domain=DOMAIN, title="HA Auto Maintenance", data={}, options=_opts())
+    entry.add_to_hass(hass)
+    reg = er.async_get(hass)
+    eid = entry.entry_id
+
+    def old(domain, key, obj):
+        return reg.async_get_or_create(domain, DOMAIN, f"{eid}_{key}", config_entry=entry,
+                                       suggested_object_id=f"ha_auto_maintenance_{obj}").entity_id
+
+    old("switch", "cfg_os_core", "os_core")
+    old("number", "cfg_other_timeout", "other_timeout")
+    old("switch", "maintenance_reboot", "maintenance_reboot")
+    old("select", "cfg_email_summary", "email_summary")
+    custom = reg.async_get_or_create("number", DOMAIN, f"{eid}_cfg_os_age", config_entry=entry,
+                                     suggested_object_id="my_os_age").entity_id
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert reg.async_get_entity_id("switch", DOMAIN, f"{eid}_cfg_os_core") == "switch.ha_auto_maintenance_os_core_update"
+    assert reg.async_get_entity_id("number", DOMAIN, f"{eid}_cfg_other_timeout") == "number.ha_auto_maintenance_other_run_timeout"
+    assert reg.async_get_entity_id("switch", DOMAIN, f"{eid}_maintenance_reboot") == "switch.ha_auto_maintenance_reboot_monthly"
+    assert reg.async_get_entity_id("select", DOMAIN, f"{eid}_cfg_email_summary") == "select.ha_auto_maintenance_email_run_summary"
+    assert reg.async_get_entity_id("number", DOMAIN, f"{eid}_cfg_os_age") == custom == "number.my_os_age"
+    # the name follows too
+    assert hass.states.get("switch.ha_auto_maintenance_os_core_update").attributes["friendly_name"].endswith("Core – Update")
+
+
+async def test_entity_ids_per_integration_and_watchdog(hass: HomeAssistant) -> None:
+    from custom_components.ha_auto_maintenance import _rename_entity_ids
+
+    entry = MockConfigEntry(domain=DOMAIN, title="HA Auto Maintenance", data={}, options=_opts())
+    entry.add_to_hass(hass)
+    reg = er.async_get(hass)
+    eid = entry.entry_id
+
+    def make(domain, uid, obj):
+        return reg.async_get_or_create(domain, DOMAIN, f"{eid}_{uid}", config_entry=entry,
+                                       suggested_object_id=f"ha_auto_maintenance_{obj}").entity_id
+
+    make("select", "int_mode_shelly", "other_integration_shelly")
+    make("number", "int_age_shelly", "other_integration_shelly_age")  # unchanged
+    make("number", "watchdog_SUB1_down_for", "watchdog_shop_down_for")
+    make("number", "watchdog_SUB1_cooldown", "watchdog_shop_cooldown")
+    make("number", "watchdog_SUB1_max_per_hour", "watchdog_shop_max_per_hour")
+    make("switch", "watchdog_SUB1_escalate", "watchdog_shop_escalate")
+    _rename_entity_ids(hass, entry)
+    _rename_entity_ids(hass, entry)  # running twice changes nothing more
+    ids = {e.entity_id for e in er.async_entries_for_config_entry(reg, eid)}
+    assert ids == {
+        "select.ha_auto_maintenance_other_integration_shelly_mode",
+        "number.ha_auto_maintenance_other_integration_shelly_age",
+        "number.ha_auto_maintenance_watchdog_shop_restart_down_for",
+        "number.ha_auto_maintenance_watchdog_shop_restart_cooldown",
+        "number.ha_auto_maintenance_watchdog_shop_restart_max_per_hour",
+        "switch.ha_auto_maintenance_watchdog_shop_restart_reboot_host",
+    }

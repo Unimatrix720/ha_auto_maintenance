@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "ha_auto_maintenance"
 NAME = "HA Auto Maintenance"
-VERSION = "0.3.0"
+VERSION = "0.3.1b1"
 
 SIGNAL_UPDATE = f"{DOMAIN}_update"
 STORAGE_VERSION = 1
@@ -68,7 +68,9 @@ CONF_IHN_WATCH = "ihn_watch"  # all / pick
 CONF_IHN_AFTER = "ihn_after"  # minutes a problem must last before it's reported
 CONF_IHN_SCHEDULE = "ihn_schedule"  # hourly / daily
 CONF_IHN_TIME = "ihn_time"  # daily email time
-CONF_IHN_REMINDERS = "ihn_reminders"  # list problems still failing again
+CONF_IHN_REMINDERS = "ihn_reminders"  # off / every / weekly (was a switch: True/False)
+CONF_IHN_REMINDER_DAY = "ihn_reminder_day"  # mon..sun, weekly reminders
+CONF_IHN_WEEKLY_DAY = "ihn_weekly_day"  # mon..sun, weekly email schedule
 CONF_IHN_BACK = "ihn_back"  # back-to-normal section (Watch = all)
 CONF_IHN_INT_WATCH = "ihn_int_watch"  # {domain: bool}, pick list (default on)
 CONF_IHN_INT_BACK = "ihn_int_back"  # {domain: bool}, pick list (default on)
@@ -77,7 +79,14 @@ IHN_PICK = "pick"
 IHN_WATCH_LABELS = {IHN_ALL: "All integrations", IHN_PICK: "Pick list"}
 IHN_HOURLY = "hourly"
 IHN_DAILY = "daily"
-IHN_SCHEDULE_LABELS = {IHN_HOURLY: "Hourly", IHN_DAILY: "Daily"}
+IHN_WEEKLY = "weekly"
+IHN_SCHEDULE_LABELS = {IHN_HOURLY: "Hourly", IHN_DAILY: "Daily", IHN_WEEKLY: "Weekly"}
+REMIND_OFF = "off"
+REMIND_EVERY = "every"
+REMIND_WEEKLY = "weekly"
+IHN_REMINDER_LABELS = {REMIND_OFF: "Off", REMIND_EVERY: "Every report", REMIND_WEEKLY: "Weekly"}
+WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")  # = datetime.weekday()
+WEEKDAY_LABELS = dict(zip(WEEKDAYS, ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"), strict=True))
 IHN_STARTUP_GRACE = 15 * 60  # seconds after start before anything is judged
 
 # both update devices use "<kind>_<key>" (kind = os / other)
@@ -167,7 +176,9 @@ DEFAULT_OPTIONS: dict = {
     CONF_IHN_AFTER: 30,
     CONF_IHN_SCHEDULE: "daily",
     CONF_IHN_TIME: "07:00:00",
-    CONF_IHN_REMINDERS: True,
+    CONF_IHN_REMINDERS: "every",
+    CONF_IHN_REMINDER_DAY: "mon",
+    CONF_IHN_WEEKLY_DAY: "mon",
     CONF_IHN_BACK: True,
     CONF_IHN_INT_WATCH: {},
     CONF_IHN_INT_BACK: {},

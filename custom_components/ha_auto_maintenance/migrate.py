@@ -19,7 +19,11 @@ RENAMED_KEYS = {"other_hacs": "other_marketplace", "other_hacs_age": "other_mark
 
 
 def needs_migration(options: dict) -> bool:
-    return any(k in options for k in OLD_KEYS) or any(k in options for k in RENAMED_KEYS)
+    return (
+        any(k in options for k in OLD_KEYS)
+        or any(k in options for k in RENAMED_KEYS)
+        or isinstance(options.get("ihn_reminders"), bool)  # 0.3.0 switch
+    )
 
 
 def rename_keys(options: dict) -> dict:
@@ -29,6 +33,9 @@ def rename_keys(options: dict) -> dict:
         if old in new:
             value = new.pop(old)
             new.setdefault(key, value)
+    # 0.3.1: Reminders switch -> Off / Every report / Weekly
+    if isinstance(new.get("ihn_reminders"), bool):
+        new["ihn_reminders"] = "every" if new["ihn_reminders"] else "off"
     return new
 
 

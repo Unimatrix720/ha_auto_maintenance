@@ -11,10 +11,15 @@ from homeassistant.util import slugify
 from . import HamConfigEntry
 from .const import (
     CONF_EMAIL_SUMMARY,
+    CONF_IHN_REMINDER_DAY,
+    CONF_IHN_REMINDERS,
     CONF_IHN_SCHEDULE,
     CONF_IHN_WATCH,
+    CONF_IHN_WEEKLY_DAY,
+    IHN_REMINDER_LABELS,
     IHN_SCHEDULE_LABELS,
     IHN_WATCH_LABELS,
+    WEEKDAY_LABELS,
     CONF_OTHER_INT_MODE,
     CONF_RB_TYPE,
     MODE_LABELS,
@@ -33,7 +38,7 @@ async def async_setup_entry(
     entities: list[SelectEntity] = [
         LabelSelect(
             mgr,
-            SwitchSetting(CONF_EMAIL_SUMMARY, DEV_CORE, "Email – Run summary", "email_summary", "mdi:email-newsletter"),
+            SwitchSetting(CONF_EMAIL_SUMMARY, DEV_CORE, "Email – Run summary", "email_run_summary", "mdi:email-newsletter"),
             SUMMARY_LABELS,
         )
     ]
@@ -50,10 +55,16 @@ async def async_setup_entry(
             entities.append(IntegrationModeSelect(mgr, domain))
     if mgr.ihn_module:
         entities += [
-            LabelSelect(mgr, SwitchSetting(CONF_IHN_WATCH, DEV_IHN, "Watch", "ihn_watch", "mdi:format-list-checks"),
-                        IHN_WATCH_LABELS),
-            LabelSelect(mgr, SwitchSetting(CONF_IHN_SCHEDULE, DEV_IHN, "Email schedule", "ihn_email_schedule",
+            LabelSelect(mgr, SwitchSetting(CONF_IHN_WATCH, DEV_IHN, "Watch – Mode", "ihn_watch_mode",
+                                           "mdi:format-list-checks"), IHN_WATCH_LABELS),
+            LabelSelect(mgr, SwitchSetting(CONF_IHN_SCHEDULE, DEV_IHN, "Email – Schedule", "ihn_email_schedule",
                                            "mdi:calendar-clock"), IHN_SCHEDULE_LABELS),
+            LabelSelect(mgr, SwitchSetting(CONF_IHN_WEEKLY_DAY, DEV_IHN, "Email – Weekly day", "ihn_email_weekly_day",
+                                           "mdi:calendar-week"), WEEKDAY_LABELS),
+            LabelSelect(mgr, SwitchSetting(CONF_IHN_REMINDERS, DEV_IHN, "Reminders – Frequency", "ihn_reminders",
+                                           "mdi:email-sync-outline"), IHN_REMINDER_LABELS),
+            LabelSelect(mgr, SwitchSetting(CONF_IHN_REMINDER_DAY, DEV_IHN, "Reminders – Day", "ihn_reminders_day",
+                                           "mdi:calendar-week"), WEEKDAY_LABELS),
         ]
     async_add_entities(entities)
     mgr_ = entry.runtime_data
@@ -90,8 +101,8 @@ class IntegrationModeSelect(HamEntity, SelectEntity):
 
     def __init__(self, mgr, domain: str) -> None:
         super().__init__(
-            mgr, DEV_OTHER, f"int_mode_{domain}", f"Integrations – {mgr.integration_name(domain)}",
-            f"other_integration_{slugify(domain)}",
+            mgr, DEV_OTHER, f"int_mode_{domain}", f"Integrations – {mgr.integration_name(domain)} mode",
+            f"other_integration_{slugify(domain)}_mode",
         )
         self.int_domain = domain
 

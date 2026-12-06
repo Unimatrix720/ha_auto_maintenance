@@ -1,11 +1,12 @@
 """Integration Health Notifications.
 
 Watches the state of every integration entry (config entry) on the box and
-emails a report on a schedule (hourly, or daily at a set time) listing:
+emails a report on a schedule (hourly, daily or weekly at a set time) listing:
 
 - New problems: entries that failed to set up / are retrying / hit a
   migration error / failed to unload, for at least *Alert after* minutes
-- Still failing: problems already reported (only with *Reminders* on)
+- Still failing: problems already reported (Reminders: every report, or
+  weekly on a set day – then a reminder-only email if that isn't a report day)
 - Back to normal: reported-worthy problems that recovered since the last
   report (per integration in Pick list mode)
 
@@ -21,7 +22,7 @@ from typing import TYPE_CHECKING
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.event import async_track_time_change, async_track_time_interval
+from homeassistant.helpers.event import async_track_time_change
 from homeassistant.util import dt as dt_util
 
 from .const import (
@@ -29,16 +30,24 @@ from .const import (
     CONF_IHN_BACK,
     CONF_IHN_INT_BACK,
     CONF_IHN_INT_WATCH,
+    CONF_IHN_REMINDER_DAY,
     CONF_IHN_REMINDERS,
     CONF_IHN_SCHEDULE,
     CONF_IHN_TIME,
     CONF_IHN_WATCH,
+    CONF_IHN_WEEKLY_DAY,
     DOMAIN,
     IHN_HOURLY,
     IHN_PICK,
+    IHN_WEEKLY,
     IHN_STARTUP_GRACE,
     IHN_WATCH_LABELS,
+    REMIND_EVERY,
+    REMIND_OFF,
+    REMIND_WEEKLY,
     VERSION,
+    WEEKDAY_LABELS,
+    WEEKDAYS,
 )
 
 if TYPE_CHECKING:
@@ -48,7 +57,6 @@ _LOGGER = logging.getLogger(__name__)
 
 TITLE = "Integration Health Notifications"
 STORE_KEY = "ihn"
-POLL_INTERVAL = timedelta(minutes=1)
 
 PROBLEM_STATES = {
     ConfigEntryState.SETUP_RETRY: "Failed to set up, retrying",
@@ -77,7 +85,6 @@ class IntegrationHealth:
         self.hass = hass
         self.mgr = mgr
         self._unsubs: list = []
-        self._schedule_unsub = None
 
     # ------------------------------------------------------------ state
     @property
@@ -108,6 +115,37 @@ class IntegrationHealth:
         return bool((self.options.get(CONF_IHN_INT_BACK) or {}).get(domain, True))
 
     @property
+    def reminders(self) -> str:
+        value = self.options.get(CONF_IHN_REMINDERS, REMIND_EVERY)
+        if isinstance(value, bool):  # 0.3.0 switch
+            return REMIND_EVERY if value else REMIND_OFF
+        return value if value in (REMIND_OFF, REMIND_EVERY, REMIND_WEEKLY) else REMIND_EVERY
+
+    @property
+    def schedule(self) -> str:
+        return self.options.get(CONF_IHN_SCHEDULE) or "daily"
+
+    def _email_time(self):
+        t = dt_util.parse_time(str(self.options.get(CONF_IHN_TIME) or "07:00:00"))
+        return (t.hour, t.minute) if t else (7, 0)
+
+    def slots(self, now: datetime) -> tuple[bool, bool]:
+        """(report slot, weekly reminder slot) for this minute."""
+        local = dt_util.as_local(now)
+        at_time = (local.hour, local.minute) == self._email_time()
+        day = WEEKDAYS[local.weekday()]
+        if self.schedule == IHN_HOURLY:
+            report = local.minute == 0
+        elif self.schedule == IHN_WEEKLY:
+            report = at_time and day == (self.options.get(CONF_IHN_WEEKLY_DAY) or "mon")
+        else:
+            report = at_time
+        reminder = (
+            self.reminders == REMIND_WEEKLY and at_time and day == (self.options.get(CONF_IHN_REMINDER_DAY) or "mon")
+        )
+        return report, reminder
+
+    @property
     def after(self) -> timedelta:
         return timedelta(minutes=int(self.options.get(CONF_IHN_AFTER) or 0))
 
@@ -133,31 +171,18 @@ class IntegrationHealth:
     # -------------------------------------------------------- lifecycle
     @callback
     def async_start(self) -> None:
-        self._unsubs.append(async_track_time_interval(self.hass, self._poll, POLL_INTERVAL))
-        self.reschedule()
+        # every minute: check the entries, then send if this minute is a slot
+        self._unsubs.append(async_track_time_change(self.hass, self._tick, second=0))
 
     @callback
     def reschedule(self) -> None:
-        if self._schedule_unsub is not None:
-            self._schedule_unsub()
-            self._schedule_unsub = None
-        if self.options.get(CONF_IHN_SCHEDULE) == IHN_HOURLY:
-            self._schedule_unsub = async_track_time_change(self.hass, self._on_schedule, minute=0, second=0)
-        else:
-            t = dt_util.parse_time(str(self.options.get(CONF_IHN_TIME) or "07:00:00"))
-            hour, minute = (t.hour, t.minute) if t else (7, 0)
-            self._schedule_unsub = async_track_time_change(
-                self.hass, self._on_schedule, hour=hour, minute=minute, second=0
-            )
+        """Settings are read every minute – nothing to move."""
 
     @callback
     def async_stop(self) -> None:
         for unsub in self._unsubs:
             unsub()
         self._unsubs.clear()
-        if self._schedule_unsub is not None:
-            self._schedule_unsub()
-            self._schedule_unsub = None
 
     # ------------------------------------------------------------ check
     def _in_startup_grace(self, now: datetime) -> bool:
@@ -165,8 +190,14 @@ class IntegrationHealth:
         return started is None or (now - started).total_seconds() < IHN_STARTUP_GRACE
 
     @callback
-    def _poll(self, _now=None) -> None:
-        self.poll()
+    def _tick(self, now: datetime) -> None:
+        self.poll(now)
+        report, reminder = self.slots(now)
+        if report or reminder:
+            kind = {IHN_HOURLY: "Hourly", IHN_WEEKLY: "Weekly"}.get(self.schedule, "Daily")
+            if not report:
+                kind = "Weekly reminder"
+            self.hass.async_create_task(self.async_report(kind, report_slot=report, reminder_slot=reminder))
 
     @callback
     def poll(self, now: datetime | None = None) -> None:
@@ -212,11 +243,6 @@ class IntegrationHealth:
             self.mgr.async_notify_entities()
 
     # ----------------------------------------------------------- report
-    @callback
-    def _on_schedule(self, now: datetime) -> None:
-        kind = "Hourly" if self.options.get(CONF_IHN_SCHEDULE) == IHN_HOURLY else "Daily"
-        self.hass.async_create_task(self.async_report(kind))
-
     def _when(self, iso: str, report_time: datetime) -> str:
         t = dt_util.as_local(dt_util.parse_datetime(iso) or report_time)
         if t.date() == dt_util.as_local(report_time).date():
@@ -271,23 +297,40 @@ class IntegrationHealth:
     def settings_line(self) -> str:
         o = self.options
         watching = IHN_WATCH_LABELS.get(o.get(CONF_IHN_WATCH), "All integrations").lower()
-        if o.get(CONF_IHN_SCHEDULE) != IHN_HOURLY:
-            t = dt_util.parse_time(str(o.get(CONF_IHN_TIME) or "07:00:00"))
-            schedule = f"Daily at {t:%H:%M}" if t else "Daily"
-        else:
+        hh, mm = self._email_time()
+        if self.schedule == IHN_HOURLY:
             schedule = "Hourly"
-        reminders = "Reminders on" if o.get(CONF_IHN_REMINDERS) else "Reminders off"
+        elif self.schedule == IHN_WEEKLY:
+            schedule = f"Weekly on {WEEKDAY_LABELS.get(o.get(CONF_IHN_WEEKLY_DAY) or 'mon')} at {hh:02d}:{mm:02d}"
+        else:
+            schedule = f"Daily at {hh:02d}:{mm:02d}"
+        if self.reminders == REMIND_WEEKLY:
+            day = WEEKDAY_LABELS.get(o.get(CONF_IHN_REMINDER_DAY) or "mon")
+            reminders = f"Reminders weekly on {day} at {hh:02d}:{mm:02d}"
+        elif self.reminders == REMIND_EVERY:
+            reminders = "Reminders every report"
+        else:
+            reminders = "Reminders off"
         return f"Watching: {watching} · Alert after {int(o.get(CONF_IHN_AFTER) or 0)} min · {schedule} · {reminders}"
 
-    def build_report(self, kind: str, now: datetime | None = None, *, manual: bool = False) -> tuple[str, str] | None:
-        """Subject and body, or None when there's nothing to say."""
+    def build_report(
+        self, kind: str, now: datetime | None = None, *, manual: bool = False,
+        report_slot: bool = True, reminder_slot: bool = False,
+    ) -> tuple[str, str] | None:
+        """Subject and body, or None when there's nothing to say.
+
+        A report slot carries new problems and back to normal (and the
+        still-failing list with Reminders = Every report). A weekly reminder
+        slot adds the still-failing list; on its own it carries only that,
+        so a weekly schedule never sends new problems early."""
         now = now or dt_util.utcnow()
         current = self.problems(now)
-        new = [p for p in current if not p.get("reported")]
+        include_main = manual or report_slot
+        new = [p for p in current if not p.get("reported")] if include_main else []
         still = [p for p in current if p.get("reported")]
-        if not (self.options.get(CONF_IHN_REMINDERS) or manual):
+        if not (manual or reminder_slot or (report_slot and self.reminders == REMIND_EVERY)):
             still = []
-        back = [r for r in self.data["recovered"] if self.back_on(r["domain"])]
+        back = [r for r in self.data["recovered"] if self.back_on(r["domain"])] if include_main else []
         if not (new or still or back) and not manual:
             return None
 
@@ -326,18 +369,21 @@ class IntegrationHealth:
         # reported now: next time they're "still failing"; recoveries are done
         for p in new:
             self.data["problems"][p["entry_id"]]["reported"] = True
-        self.data["recovered"] = []
+        if include_main:
+            self.data["recovered"] = []
         self.data["last_report"] = now.isoformat()
         self.mgr.store.save()
         return subject, "\n".join(lines).rstrip()
 
-    async def async_report(self, kind: str = "Daily", *, manual: bool = False) -> bool:
+    async def async_report(
+        self, kind: str = "Daily", *, manual: bool = False, report_slot: bool = True, reminder_slot: bool = False
+    ) -> bool:
         """Check, then send the report (if there's anything to say)."""
         if not self.mgr.notifier.configured:
             self.mgr.tracker.log(f"{TITLE}: no email or notify service set up – report not sent")
             return False
         self.poll()
-        report = self.build_report(kind, manual=manual)
+        report = self.build_report(kind, manual=manual, report_slot=report_slot, reminder_slot=reminder_slot)
         self.mgr.async_notify_entities()
         if report is None:
             return False

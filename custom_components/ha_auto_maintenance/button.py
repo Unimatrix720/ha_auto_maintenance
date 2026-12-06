@@ -96,7 +96,7 @@ class TestEmailButton(_Button):
     _attr_entity_category = EntityCategory.CONFIG
 
     def __init__(self, mgr: Manager) -> None:
-        super().__init__(mgr, DEV_CORE, "send_test_email", "Email – Send test", "send_test_email")
+        super().__init__(mgr, DEV_CORE, "send_test_email", "Email – Send test", "email_send_test")
 
     async def async_press(self) -> None:
         if not self.mgr.notifier.configured:
@@ -113,7 +113,7 @@ class RebootNowButton(_Button):
     _attr_icon = "mdi:restart"
 
     def __init__(self, mgr: Manager) -> None:
-        super().__init__(mgr, DEV_UTILITIES, "reboot_now", "Reboot now", "reboot_now")
+        super().__init__(mgr, DEV_UTILITIES, "reboot_now", "Reboot – Now", "reboot_now")
 
     async def async_press(self) -> None:
         await self.mgr.reboot.async_attempt(scheduled=False)

@@ -206,7 +206,7 @@ class NextRebootSensor(_Sensor):
     _attr_icon = "mdi:restart"
 
     def __init__(self, mgr: Manager) -> None:
-        super().__init__(mgr, DEV_UTILITIES, "next_reboot", "Next maintenance reboot", "next_reboot")
+        super().__init__(mgr, DEV_UTILITIES, "next_reboot", "Reboot – Next", "reboot_next")
 
     @property
     def native_value(self) -> datetime | None:
@@ -225,7 +225,7 @@ class LastRebootSensor(_Sensor):
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def __init__(self, mgr: Manager) -> None:
-        super().__init__(mgr, DEV_UTILITIES, "last_reboot", "Last reboot", "last_reboot")
+        super().__init__(mgr, DEV_UTILITIES, "last_reboot", "Reboot – Last", "reboot_last")
 
     @property
     def native_value(self) -> datetime | None:

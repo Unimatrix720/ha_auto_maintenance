@@ -44,7 +44,7 @@ class HamEntity(Entity):
                  device_name: str | None = None) -> None:
         self.mgr = manager
         self._attr_unique_id = f"{manager.entry.entry_id}_{key}"
-        manager.created_unique_ids.add(self._attr_unique_id)
+        manager.created_unique_ids.add((self._domain, self._attr_unique_id))
         self._attr_name = name
         self._attr_device_info = device_info(manager.entry.entry_id, device, device_name)
         # Preferred entity ID (users can still rename it)

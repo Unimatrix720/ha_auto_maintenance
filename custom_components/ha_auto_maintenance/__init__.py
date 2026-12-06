@@ -41,6 +41,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry: HamConfigEntry) -> bool:
     """Set up from a config entry."""
     _migrate_options(hass, entry)
+    _rename_entity_ids(hass, entry)
     manager = Manager(hass, entry)
     await manager.async_setup()
     entry.runtime_data = manager
@@ -67,6 +68,78 @@ def _migrate_options(hass: HomeAssistant, entry: ConfigEntry) -> None:
     hass.config_entries.async_update_entry(entry, options=migrate_options(dict(entry.options), domains))
 
 
+# 0.3.1: names start with their topic so they group on the device page; the
+# entity IDs follow. (domain, old object id) -> new object id, after the
+# "ha_auto_maintenance_" prefix. Only IDs still on the old default move.
+ENTITY_ID_RENAMES = {
+    ("select", "email_summary"): "email_run_summary",
+    ("button", "send_test_email"): "email_send_test",
+    ("switch", "email_ups"): "email_ups_on_battery",
+    ("switch", "email_wd_reboot"): "email_watchdog_host_reboot",
+    ("switch", "keep_summary"): "notifications_keep_summary",
+    ("switch", "notify_progress"): "notifications_progress",
+    ("switch", "notify_watchdogs"): "notifications_watchdogs",
+    ("switch", "health_check"): "runs_health_check",
+    ("number", "health_wait"): "runs_health_wait",
+    ("number", "max_resumes"): "runs_max_resumes",
+    ("switch", "os_core"): "os_core_update",
+    ("switch", "os_os"): "os_os_update",
+    ("number", "os_age"): "os_release_age",
+    ("number", "os_catchup"): "os_release_age_catchup",
+    ("switch", "other_addons"): "other_addons_update",
+    ("switch", "other_marketplace"): "other_marketplace_update",
+    ("number", "other_catchup"): "other_release_age_catchup",
+    ("number", "other_timeout"): "other_run_timeout",
+    ("number", "other_pause"): "other_run_pause",
+    ("number", "other_anytime_days"): "other_run_anytime_days",
+    ("switch", "other_reboot"): "other_run_reboot",
+    ("switch", "maintenance_reboot"): "reboot_monthly",
+    ("sensor", "next_reboot"): "reboot_next",
+    ("sensor", "last_reboot"): "reboot_last",
+    ("select", "ihn_watch"): "ihn_watch_mode",
+    ("number", "ihn_alert_after"): "ihn_watch_alert_after",
+    ("time", "ihn_daily_time"): "ihn_email_time",
+    ("switch", "ihn_back_to_normal"): "ihn_email_back_to_normal",
+}
+# per-integration / per-watchdog: (domain, unique-id piece, old ending, new ending)
+ENTITY_ID_PATTERNS = (
+    ("select", "_int_mode_", "", "_mode"),
+    ("number", "_down_for", "_down_for", "_restart_down_for"),
+    ("number", "_cooldown", "_cooldown", "_restart_cooldown"),
+    ("number", "_max_per_hour", "_max_per_hour", "_restart_max_per_hour"),
+    ("switch", "_escalate", "_escalate", "_restart_reboot_host"),
+)
+
+
+def _rename_entity_ids(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """0.3.1: move entity IDs that are still on the old default."""
+    reg = er.async_get(hass)
+    prefix = f"{DOMAIN}_"
+    for ent in er.async_entries_for_config_entry(reg, entry.entry_id):
+        domain, obj = ent.entity_id.split(".", 1)
+        if not obj.startswith(prefix):
+            continue  # renamed by the user: leave it
+        obj = obj[len(prefix):]
+        new = ENTITY_ID_RENAMES.get((domain, obj))
+        if new is None:
+            for p_domain, piece, old_end, new_end in ENTITY_ID_PATTERNS:
+                if domain != p_domain or piece not in ent.unique_id:
+                    continue
+                if piece == "_int_mode_":
+                    # other_integration_<x> -> other_integration_<x>_mode
+                    if obj.startswith("other_integration_") and not obj.endswith("_mode"):
+                        new = obj + new_end
+                elif ent.unique_id.startswith(f"{entry.entry_id}_watchdog_") and obj.endswith(old_end) \
+                        and not obj.endswith(new_end):
+                    new = obj[: -len(old_end)] + new_end
+                break
+        if not new:
+            continue
+        new_id = f"{domain}.{prefix}{new}"
+        if reg.async_get(new_id) is None:
+            reg.async_update_entity(ent.entity_id, new_entity_id=new_id)
+
+
 def _remove_stale(hass: HomeAssistant, entry: ConfigEntry, manager: Manager) -> None:
     """Remove entities / devices this version no longer creates (settings
     that moved, the old Updates device, integrations' old entities)."""
@@ -74,7 +147,9 @@ def _remove_stale(hass: HomeAssistant, entry: ConfigEntry, manager: Manager) -> 
     for ent in er.async_entries_for_config_entry(ereg, entry.entry_id):
         # only where that platform set up fine – a platform that hit an error
         # keeps its entities (and any names / IDs you customised)
-        if ent.unique_id not in manager.created_unique_ids and ent.domain in manager.platforms_ok:
+        # by type too: a setting that changed type (0.3.1 Reminders switch ->
+        # dropdown) keeps its key, so the old entity goes
+        if (ent.domain, ent.unique_id) not in manager.created_unique_ids and ent.domain in manager.platforms_ok:
             ereg.async_remove(ent.entity_id)
     dreg = dr.async_get(hass)
     for dev in dr.async_entries_for_config_entry(dreg, entry.entry_id):

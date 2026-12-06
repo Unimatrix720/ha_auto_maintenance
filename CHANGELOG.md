@@ -1,5 +1,52 @@
 # Changelog
 
+## 0.3.1b1
+
+**Integration Health Notifications**
+- **Email – Schedule** can now be **Weekly**, with **Email – Weekly day** (default Monday). *Daily email time* is now **Email – Time** (used for Daily and Weekly).
+- **Reminders – Frequency** replaces the Reminders switch: **Off / Every report / Weekly**, with **Reminders – Day** (default Monday). Weekly reminders go out that day at *Email – Time*. Always one email per slot; a reminder-only email lists only what's still failing, so a weekly schedule never sends new problems early. Reminders on → *Every report*, off → *Off*.
+
+**Entity names and IDs** – names now start with their topic, so related settings group together on each device page, and entity IDs follow. On upgrade, IDs still on the old default are renamed; IDs you changed yourself are left alone. **Update dashboards, automations and scripts that use the old IDs** (all start with `ha_auto_maintenance_`):
+
+| Old ID | New ID | New name |
+|---|---|---|
+| `select.…_email_summary` | `select.…_email_run_summary` | Email – Run summary |
+| `button.…_send_test_email` | `button.…_email_send_test` | Email – Send test |
+| `switch.…_email_ups` | `switch.…_email_ups_on_battery` | Email – UPS on battery during a run |
+| `switch.…_email_wd_reboot` | `switch.…_email_watchdog_host_reboot` | Email – Watchdog host reboot |
+| `switch.…_keep_summary` | `switch.…_notifications_keep_summary` | Notifications – Keep summary |
+| `switch.…_notify_progress` | `switch.…_notifications_progress` | Notifications – Progress |
+| `switch.…_notify_watchdogs` | `switch.…_notifications_watchdogs` | Notifications – Watchdogs |
+| `switch.…_health_check` | `switch.…_runs_health_check` | Runs – Health check after each update |
+| `number.…_health_wait` | `number.…_runs_health_wait` | Runs – Health wait time |
+| `number.…_max_resumes` | `number.…_runs_max_resumes` | Runs – Maximum resume attempts |
+| `switch.…_os_core` | `switch.…_os_core_update` | Core – Update |
+| `switch.…_os_core_backup` | (same) | Core – Back up first |
+| `switch.…_os_os` | `switch.…_os_os_update` | OS – Update |
+| `number.…_os_age` | `number.…_os_release_age` | Release age – Minimum |
+| `number.…_os_catchup` / `…_other_catchup` | `number.…_os_release_age_catchup` / `…_other_release_age_catchup` | Release age – Catch-up (× age) |
+| `switch.…_other_addons` | `switch.…_other_addons_update` | Add-ons – Update |
+| `switch.…_other_marketplace` | `switch.…_other_marketplace_update` | Marketplace – Update |
+| `select.…_other_integration_<domain>` | `select.…_other_integration_<domain>_mode` | Integrations – *name* mode |
+| `number.…_other_timeout` | `number.…_other_run_timeout` | Run – Timeout per item |
+| `number.…_other_pause` | `number.…_other_run_pause` | Run – Pause between items |
+| `number.…_other_anytime_days` | `number.…_other_run_anytime_days` | Run – Any time keeps going for |
+| `switch.…_other_reboot` | `switch.…_other_run_reboot` | Run – Reboot after add-ons / Marketplace |
+| `switch.…_maintenance_reboot` | `switch.…_reboot_monthly` | Reboot – Monthly |
+| `sensor.…_next_reboot` | `sensor.…_reboot_next` | Reboot – Next |
+| `sensor.…_last_reboot` | `sensor.…_reboot_last` | Reboot – Last |
+| `button.…_reboot_now` | (same) | Reboot – Now |
+| `select.…_ihn_watch` | `select.…_ihn_watch_mode` | Watch – Mode |
+| `number.…_ihn_alert_after` | `number.…_ihn_watch_alert_after` | Watch – Alert after |
+| `select.…_ihn_email_schedule` | (same) | Email – Schedule |
+| `time.…_ihn_daily_time` | `time.…_ihn_email_time` | Email – Time |
+| `switch.…_ihn_back_to_normal` | `switch.…_ihn_email_back_to_normal` | Email – Back to normal |
+| `switch.…_ihn_reminders` | `select.…_ihn_reminders` (now a dropdown) | Reminders – Frequency |
+| `number.…_watchdog_<name>_down_for` / `_cooldown` / `_max_per_hour` | `…_restart_down_for` / `…_restart_cooldown` / `…_restart_max_per_hour` | Restart – Down for / Cooldown / Maximum per hour |
+| `switch.…_watchdog_<name>_escalate` | `switch.…_watchdog_<name>_restart_reboot_host` | Restart – Reboot host if they keep failing |
+
+Unchanged: the controls and sensors (Auto update, Run now, Stop, Status, Next run, Pending updates, Updating, On UPS battery, Integration problems, Send report now) and the `binary_sensor.…_updating`, `binary_sensor.…_on_battery` and `sensor.…_status` IDs used by self-update automations.
+
 ## 0.3.0
 
 Full release of 0.3.0b1 (no code changes).

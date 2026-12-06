@@ -13,7 +13,7 @@ Hands-off monthly maintenance for Home Assistant boxes:
 
 Everything is set up in the UI. Nothing goes in `configuration.yaml`. The integration never contacts any outside server: the Marketplace (HACS) checks GitHub for new versions, and alerts go only to the mail server / notify service you configure.
 
-> **Version:** 0.3.0. Screenshots will be added in a later release.
+> **Version:** 0.3.1b1 (pre-release). Screenshots will be added in a later release.
 
 ---
 
@@ -75,7 +75,7 @@ Setup is one click. Defaults (change any time on the device pages):
 | **HA Auto Maintenance** | Overall status, *Updating*, *On UPS battery*, *Watchdogs* summary; shared settings for runs, notifications and email; *Email – Send test* |
 | **HA Auto Maintenance – OS Updates** | Auto update switch, Run now / Stop, status (+ history), next run, pending (+ preview), schedule and Core / OS settings |
 | **HA Auto Maintenance – Other Updates** | The same controls and sensors, schedule, add-on / Marketplace settings and **one dropdown + one age + one order per integration** |
-| **HA Auto Maintenance – Utilities** | Maintenance reboot, watchdog host-reboot cooldown |
+| **HA Auto Maintenance – Utilities** | Monthly reboot, watchdog host-reboot cooldown |
 | **HA Auto Maintenance – Watchdog: *name*** | One per watchdog |
 | **HA Auto Maintenance – Integration Health Notifications** | Only when that module is on (gear → Modules) |
 
@@ -110,9 +110,9 @@ Settings live on the device they belong to, under **Configuration**. They save t
 | Schedule – Day of month | 26 | 1–28 so it exists every month |
 | Schedule – Start time / Stop-by time | 01:00 / 03:00 | Nothing new starts after stop-by |
 | Schedule – Retry nights | 1 | Following nights that continue an unfinished run |
-| Update Core / Back up before Core / Update OS | On / On / On | |
-| Minimum release age | 3 days | See [Release age](#release-age-and-catch-up) |
-| Catch-up (× age) | 2 | 0 = never |
+| Core – Update / Core – Back up first / OS – Update | On / On / On | |
+| Release age – Minimum | 3 days | See [Release age](#release-age-and-catch-up) |
+| Release age – Catch-up (× age) | 2 | 0 = never |
 | **Schedule – Reset this month's run** (button) | | Forgets this month's run so the schedule fires again at the Day / Start time set now – e.g. after changing the time for a test. A start time that has already passed today isn't caught up; it waits for the next start. Does nothing while a run is going (press Stop first). History is kept. |
 
 The Supervisor is never touched – it updates itself.
@@ -126,14 +126,14 @@ The Supervisor is never touched – it updates itself.
 | **Add-ons – Order** | 1 | Stage 1–10 for all add-ons (see *How updates run*) |
 | Marketplace – Update / Minimum release age | On / 0 | Marketplace (HACS) items; they show as `marketplace` or `hacs` – both work. This integration itself is always skipped |
 | **Marketplace – Order** | 1 | Stage 1–10 for all Marketplace items |
-| **Integrations – *name*** (one per integration) | Night window | **Off** never updated · **Night window** only between start and stop-by (and retry nights) · **Any time** keeps going around the clock after stop-by |
+| **Integrations – *name* mode** (one per integration) | Night window | **Off** never updated · **Night window** only between start and stop-by (and retry nights) · **Any time** keeps going around the clock after stop-by |
 | **Integrations – *name* age** (one per integration) | 0 days | Minimum release age for that integration |
 | **Integrations – *name* order** (one per integration) | 1 | Stage 1–10. **Every integration in a lower order is finished before a higher order starts** (see below) |
-| Any time – Keep going for | 5 days | How long *Any time* items keep going after the start; the rest waits for next month |
-| Catch-up (× age) | 2 | 0 = never |
+| Run – Any time keeps going for | 5 days | How long *Any time* items keep going after the start; the rest waits for next month |
+| Release age – Catch-up (× age) | 2 | 0 = never |
 | **Schedule – Reset this month's run** (button) | | Same as on OS Updates |
-| Timeout per item / Pause between items | 30 min / 30 s | |
-| Reboot after add-ons / Marketplace | On | One host reboot after the last stage with add-ons / Marketplace items, before that stage's device firmware |
+| Run – Timeout per item / Run – Pause between items | 30 min / 30 s | |
+| Run – Reboot after add-ons / Marketplace | On | One host reboot after the last stage with add-ons / Marketplace items, before that stage's device firmware |
 
 Integrations are found automatically from the update entities on the box. A new one gets its dropdown (Night window), age 0 and order 1 within the hour. To keep one device out, disable its update entity or add it to the **Exclude list**.
 
@@ -173,7 +173,7 @@ A Repair warns if the reboot falls within 24 hours of an update window (includin
 ### OS Updates
 Core (backup first) → OS, one at a time. Core restarts Home Assistant; progress is saved first and the run continues 10 minutes after Home Assistant is back.
 
-**OS: the new version only runs after a reboot.** The Supervisor may just *stage* it (`version_pending` in `ha os info`) without rebooting. The run waits 3 minutes for the Supervisor to reboot; if it doesn't, the run reboots the host itself – with the same checks as every reboot: never on UPS battery (it waits, until stop-by), never on top of another install (it waits up to *Timeout per item*), and never after **Stop**. If it can't reboot, the OS is recorded as **staged** (*starts at the next reboot*) and the next run checks it again. After the reboot the **running** OS version is checked: only then is the OS recorded as installed. If the box came back on the old version (HAOS fell back), it's recorded as failed and isn't tried again that month.
+**OS: the new version only runs after a reboot.** The Supervisor may just *stage* it (`version_pending` in `ha os info`) without rebooting. The run waits 3 minutes for the Supervisor to reboot; if it doesn't, the run reboots the host itself – with the same checks as every reboot: never on UPS battery (it waits, until stop-by), never on top of another install (it waits up to *Run – Timeout per item*), and never after **Stop**. If it can't reboot, the OS is recorded as **staged** (*starts at the next reboot*) and the next run checks it again. After the reboot the **running** OS version is checked: only then is the OS recorded as installed. If the box came back on the old version (HAOS fell back), it's recorded as failed and isn't tried again that month.
 
 ### Other Updates
 **Stages by order number.** Add-ons, Marketplace items and every integration have an order (1–10, default 1). Order 1 runs first; order 2 only starts when **everything in order 1 is finished** – installed, failed, timed out, too new, excluded or off all count as finished. If the night ends, a stage carries on the next night (retry night / any-time days) and later stages wait for it.
@@ -203,7 +203,7 @@ Within one stage, integration items go in **lanes**:
 Each lane installs **one item at a time**; lanes run **in parallel**. Example: a box with two Z2M bridges and a ZHA stick does up to three OTAs at once, one per network, plus one "everything else" item.
 
 - *Night window* items stop at stop-by and continue on retry nights.
-- *Any time* items keep going around the clock for up to *Any time – Keep going for* days.
+- *Any time* items keep going around the clock for up to *Run – Any time keeps going for* days.
 - No reboot after firmware – devices restart themselves.
 - SMLIGHT / ZBT-1 coordinator firmware is a normal integration in the "everything else" lane. Give coordinators a lower order than MQTT / ZHA so no OTA is running while a coordinator flashes. While coordinator firmware installs, **all watchdogs hold off**.
 
@@ -281,8 +281,8 @@ A watchdog watches one entity and restarts one add-on when that entity stays dow
 
 ### Rules
 - Only restarts its own add-on; nothing in the first 10 minutes after HA starts.
-- **Holds off** while Core / OS / an add-on / a Marketplace item is installing (they restart what's being watched), while **coordinator firmware** is installing (SMLIGHT, ZBT-1 / ZBT-2, Yellow – all watchdogs, since HA can't tell which bridge a coordinator serves), and while an **OTA is running on its own network** (same Z2M bridge, ZHA or Z-Wave entry). Watchdogs for other networks keep working. If "in progress" sticks longer than *Timeout per item*, the OTA is treated as dead and the watchdog acts.
-- Host reboot only if *Reboot host if restarts keep failing* is on, after the restart limit, once per *Watchdogs – Host reboot at most every* across all watchdogs, never while installing or on UPS battery.
+- **Holds off** while Core / OS / an add-on / a Marketplace item is installing (they restart what's being watched), while **coordinator firmware** is installing (SMLIGHT, ZBT-1 / ZBT-2, Yellow – all watchdogs, since HA can't tell which bridge a coordinator serves), and while an **OTA is running on its own network** (same Z2M bridge, ZHA or Z-Wave entry). Watchdogs for other networks keep working. If "in progress" sticks longer than *Run – Timeout per item*, the OTA is treated as dead and the watchdog acts.
+- Host reboot only if *Restart – Reboot host if they keep failing* is on, after the restart limit, once per *Watchdogs – Host reboot at most every* across all watchdogs, never while installing or on UPS battery.
 
 ### Seeing what's happening
 - **Watchdogs** sensor on the main device; **Status** shows *Watchdog: name down*.
@@ -295,25 +295,37 @@ A watchdog watches one entity and restarts one add-on when that entity stays dow
 
 Off by default – turn it on in **gear → Modules**. It watches the state of every integration entry on the box and emails a report on a schedule.
 
-**What counts as a problem:** an entry that *failed to set up, retrying*, *failed to set up*, hit a *migration error* or *failed to unload* – for at least **Alert after**. Entries you disabled are ignored, and nothing is judged in the first 15 minutes after Home Assistant starts. Shorter blips never appear.
+**What counts as a problem:** an entry that *failed to set up, retrying*, *failed to set up*, hit a *migration error* or *failed to unload* – for at least **Watch – Alert after**. Entries you disabled are ignored, and nothing is judged in the first 15 minutes after Home Assistant starts. Shorter blips never appear.
 
 ### Settings (Integration Health Notifications device)
 
 | Setting | Default | What it does |
 |---|---|---|
-| Watch | All integrations | *All integrations* or *Pick list* |
-| Alert after | 30 min | How long an entry must be failing before it's reported |
-| Email schedule | Daily | *Hourly* (on the hour) or *Daily* |
-| Daily email time | 07:00 | Used with *Daily* |
-| Reminders | On | Problems still failing are listed again in every report |
-| Back to normal | On | Recoveries are listed in the next report (Watch = All integrations) |
+| Watch – Mode | All integrations | *All integrations* or *Pick list* |
+| Watch – Alert after | 30 min | How long an entry must be failing before it's reported |
+| Email – Schedule | Daily | *Hourly* (on the hour), *Daily* or *Weekly* – when new problems and back-to-normal are sent |
+| Email – Time | 07:00 | Used with *Daily* and *Weekly*, and for weekly reminders |
+| Email – Weekly day | Monday | Used with *Weekly* |
+| Email – Back to normal | On | Recoveries are listed in the next report (Watch = All integrations) |
+| Reminders – Frequency | Every report | *Off*, *Every report* (problems still failing are listed again in every report) or *Weekly* |
+| Reminders – Day | Monday | Used with *Weekly* reminders: the still-failing list is sent that day at *Email – Time* |
+
+**How schedule and reminders combine** – always one email per slot:
+
+| Email – Schedule | Reminders | You get |
+|---|---|---|
+| Daily | Weekly (Monday) | New problems each morning; Monday's email also lists everything still failing |
+| Hourly | Weekly (Monday) | New problems every hour, plus a reminder email on Monday at *Email – Time* |
+| Weekly (Monday) | Weekly (Monday) | One email on Mondays with everything |
+| Weekly (Monday) | Weekly (Thursday) | Mondays: new problems and back to normal. Thursdays: only what's still failing – never new problems early |
+| Weekly | Every report | The reminders come with each weekly email |
 | Send report now (button) | | Sends the report straight away, even if there's nothing to report |
 
 **Pick list:** every integration on the box gets **Integrations – *name*** (watch it) and **Integrations – *name* back to normal**, both **on** by default – turn off the ones you don't want. A new integration gets its switches (on) within the hour.
 
 ### The report
 
-One email per schedule slot, only when there's something to say: **New problems**, **Still failing** (with Reminders on) and **Back to normal**, each grouped by integration with the affected entries listed:
+One email per schedule slot, only when there's something to say: **New problems**, **Still failing** (see *Reminders – Frequency*) and **Back to normal**, each grouped by integration with the affected entries listed:
 
 ```
 Subject: [Smith Residence] Integration health: 1 new problem, 1 back to normal
@@ -339,7 +351,7 @@ UniFi Protect – 1 of 1 entry
 Where to look: Settings → Devices & services.
 ```
 
-*Hourly* with *Reminders* on means an email every hour while something stays broken.
+*Hourly* with *Reminders – Frequency* = *Every report* means an email every hour while something stays broken – use *Weekly* reminders to avoid that.
 
 ## Entities
 
@@ -355,14 +367,14 @@ Where to look: Settings → Devices & services.
 | `sensor.ha_auto_maintenance_os_pending` / `…_other_pending` | Will install; attribute `preview` |
 | `button.ha_auto_maintenance_os_run_now` / `…_other_run_now`, `…_os_stop` / `…_other_stop` | |
 | `button.ha_auto_maintenance_os_reset_run` / `…_other_reset_run` | Schedule – Reset this month's run |
-| `select.ha_auto_maintenance_other_integration_<domain>` | Off / Night window / Any time |
+| `select.ha_auto_maintenance_other_integration_<domain>_mode` | Off / Night window / Any time |
 | `number.ha_auto_maintenance_other_integration_<domain>_age` | Days |
 | `number.ha_auto_maintenance_other_integration_<domain>_order` | 1–10 |
 | `number.ha_auto_maintenance_other_addon_order` / `…_other_marketplace_order` | 1–10 |
-| `switch.ha_auto_maintenance_other_marketplace`, `number.…_other_marketplace_age` | Marketplace update on/off, age |
-| `switch.ha_auto_maintenance_maintenance_reboot`, `sensor.ha_auto_maintenance_next_reboot` / `last_reboot`, `button.ha_auto_maintenance_reboot_now` | Utilities |
+| `switch.ha_auto_maintenance_other_marketplace_update`, `number.…_other_marketplace_age` | Marketplace update on/off, age |
+| `switch.ha_auto_maintenance_reboot_monthly`, `sensor.ha_auto_maintenance_reboot_next` / `reboot_last`, `button.ha_auto_maintenance_reboot_now` | Utilities |
 | `switch.ha_auto_maintenance_watchdog_<name>` + its sensors and timings | Per watchdog |
-| `sensor.ha_auto_maintenance_ihn_problems` | Integration problems (entries failing past *Alert after*). Attributes: `problems`, `waiting`, `back_to_normal_next_report`, `last_report` |
+| `sensor.ha_auto_maintenance_ihn_problems` | Integration problems (entries failing past *Watch – Alert after*). Attributes: `problems`, `waiting`, `back_to_normal_next_report`, `last_report` |
 | `button.ha_auto_maintenance_ihn_send_report` | Send report now |
 | `switch.ha_auto_maintenance_ihn_<domain>` / `…_back_to_normal` | Pick list switches |
 

@@ -123,7 +123,7 @@ class Manager:
         self.integration_entities: set[str] = set()  # domains with settings entities
         self._network_busy_since: dict[str, object] = {}
         self.platforms_ready = False
-        self.created_unique_ids: set[str] = set()
+        self.created_unique_ids: set[tuple[str, str]] = set()  # (domain, unique id)
         self.platforms_ok: set[str] = set()
         self.watchdogs: dict[str, Watchdog] = {}
         self.started_at = None

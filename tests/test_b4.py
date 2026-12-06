@@ -373,7 +373,7 @@ async def test_hacs_options_and_results_move_to_marketplace(hass: HomeAssistant)
     o = entry.options
     assert o["other_marketplace"] is False and o["other_marketplace_age"] == 2
     assert "other_hacs" not in o and "other_hacs_age" not in o
-    assert hass.states.get("switch.ha_auto_maintenance_other_marketplace").state == "off"
+    assert hass.states.get("switch.ha_auto_maintenance_other_marketplace_update").state == "off"
     assert hass.states.get("switch.ha_auto_maintenance_other_hacs") is None
 
 

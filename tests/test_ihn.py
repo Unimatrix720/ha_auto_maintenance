@@ -42,17 +42,20 @@ async def _report(mgr, kind="Daily", **kw):
 async def test_module_off_by_default_no_entities(hass: HomeAssistant) -> None:
     await _setup(hass)
     assert hass.states.get("sensor.ha_auto_maintenance_ihn_problems") is None
-    assert hass.states.get("select.ha_auto_maintenance_ihn_watch") is None
+    assert hass.states.get("select.ha_auto_maintenance_ihn_watch_mode") is None
 
 
 async def test_device_settings_created(hass: HomeAssistant) -> None:
     await _setup(hass, _opts(mod_ihn=True, **EMAIL))
-    assert hass.states.get("select.ha_auto_maintenance_ihn_watch").state == "All integrations"
+    assert hass.states.get("select.ha_auto_maintenance_ihn_watch_mode").state == "All integrations"
     assert hass.states.get("select.ha_auto_maintenance_ihn_email_schedule").state == "Daily"
-    assert hass.states.get("number.ha_auto_maintenance_ihn_alert_after").state == "30.0"
-    assert hass.states.get("time.ha_auto_maintenance_ihn_daily_time").state == "07:00:00"
-    assert hass.states.get("switch.ha_auto_maintenance_ihn_reminders").state == "on"
-    assert hass.states.get("switch.ha_auto_maintenance_ihn_back_to_normal").state == "on"
+    assert hass.states.get("number.ha_auto_maintenance_ihn_watch_alert_after").state == "30.0"
+    assert hass.states.get("time.ha_auto_maintenance_ihn_email_time").state == "07:00:00"
+    assert hass.states.get("select.ha_auto_maintenance_ihn_email_weekly_day").state == "Monday"
+    assert hass.states.get("select.ha_auto_maintenance_ihn_reminders").state == "Every report"
+    assert hass.states.get("select.ha_auto_maintenance_ihn_reminders_day").state == "Monday"
+    assert hass.states.get("switch.ha_auto_maintenance_ihn_reminders") is None
+    assert hass.states.get("switch.ha_auto_maintenance_ihn_email_back_to_normal").state == "on"
     assert hass.states.get("button.ha_auto_maintenance_ihn_send_report") is not None
     assert hass.states.get("sensor.ha_auto_maintenance_ihn_problems").state == "0"
 
@@ -82,7 +85,7 @@ async def test_report_new_still_back_to_normal(hass: HomeAssistant, freezer) -> 
     assert "Error: Device not found" in body
     assert "UniFi Protect – 1 of 1 entry" in body and "Failed to set up – since" in body
     assert "Where to look: Settings → Devices & services." in body
-    assert "Watching: all integrations · Alert after 30 min · Daily at 07:00 · Reminders on" in body
+    assert "Watching: all integrations · Alert after 30 min · Daily at 07:00 · Reminders every report" in body
 
     # next report: reminders list them again
     freezer.tick(timedelta(hours=1))
@@ -101,7 +104,7 @@ async def test_report_new_still_back_to_normal(hass: HomeAssistant, freezer) -> 
     assert "Working again at" in body and "was down 1 h 36 min" in body
 
     # reminders off and nothing new: no email
-    mgr.async_set_option("ihn_reminders", False)
+    mgr.async_set_option("ihn_reminders", "off")
     await hass.async_block_till_done()
     assert await _report(mgr) is None
 
@@ -154,7 +157,7 @@ async def test_pick_list_switches(hass: HomeAssistant, freezer) -> None:
     assert hass.states.get("switch.ha_auto_maintenance_ihn_fakebot").state == "on"
     assert hass.states.get("switch.ha_auto_maintenance_ihn_fakebot_back_to_normal").state == "on"
     assert hass.states.get("switch.ha_auto_maintenance_ihn_fakenvr").state == "on"
-    assert hass.states.get("switch.ha_auto_maintenance_ihn_back_to_normal") is None
+    assert hass.states.get("switch.ha_auto_maintenance_ihn_email_back_to_normal") is None
 
     await hass.services.async_call("switch", "turn_off", {"entity_id": "switch.ha_auto_maintenance_ihn_fakebot"}, blocking=True)
     await hass.services.async_call(
@@ -224,3 +227,85 @@ async def test_turning_on_with_email_saves_straight_away(hass: HomeAssistant) ->
     form = {"mod_os": True, "mod_other": True, "mod_reboot": True, "mod_watchdogs": True, "mod_ihn": True}
     result = await hass.config_entries.options.async_configure(result["flow_id"], form)
     assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+# ------------------------------------------------------------ 0.3.1
+async def test_weekly_schedule_and_weekly_reminders(hass: HomeAssistant, freezer) -> None:
+    """Weekly email on Monday, reminders weekly on Thursday: Thursday only
+    repeats what's still failing, never new problems early."""
+    freezer.move_to("2026-12-07T15:00:00+00:00")  # Mon Dec 7, 07:00 Pacific
+    _entry(hass, "fakebot", "Front Door Lock", ConfigEntryState.SETUP_RETRY)
+    entry = await _setup(hass, _opts(mod_ihn=True, ihn_schedule="weekly", ihn_weekly_day="mon",
+                                     ihn_reminders="weekly", ihn_reminder_day="thu", **EMAIL))
+    mgr = entry.runtime_data
+    _names(mgr)
+    ihn = mgr.ihn
+    ihn.poll()
+    freezer.tick(timedelta(minutes=40))  # past Alert after
+
+    # Tue 07:00: no slot at all
+    tue = dt_util.parse_datetime("2026-12-08T15:00:00+00:00")
+    assert ihn.slots(tue) == (False, False)
+    # Thu 07:00: reminder only – the new problem isn't reported early
+    thu = dt_util.parse_datetime("2026-12-10T15:00:00+00:00")
+    assert ihn.slots(thu) == (False, True)
+    assert ihn.build_report("Weekly reminder", thu, report_slot=False, reminder_slot=True) is None
+    # next Mon 07:00: the weekly report
+    mon = dt_util.parse_datetime("2026-12-14T15:00:00+00:00")
+    assert ihn.slots(mon) == (True, False)
+    subject, body = ihn.build_report("Weekly", mon, report_slot=True)
+    assert subject == "Integration health: 1 new problem" and "Weekly report" in body
+    assert "Weekly on Monday at 07:00 · Reminders weekly on Thursday at 07:00" in body
+    # following Thu: reminder-only email with just Still failing
+    thu2 = dt_util.parse_datetime("2026-12-17T15:00:00+00:00")
+    subject, body = ihn.build_report("Weekly reminder", thu2, report_slot=False, reminder_slot=True)
+    assert subject == "Integration health: 1 still failing"
+    assert "STILL FAILING (1)" in body and "NEW PROBLEMS" not in body and "Weekly reminder report" in body
+
+
+async def test_daily_with_weekly_reminders_on_the_same_day(hass: HomeAssistant, freezer) -> None:
+    freezer.move_to("2026-12-07T15:00:00+00:00")
+    _entry(hass, "fakebot", "Front Door Lock", ConfigEntryState.SETUP_RETRY)
+    entry = await _setup(hass, _opts(mod_ihn=True, ihn_reminders="weekly", ihn_reminder_day="wed", **EMAIL))
+    ihn = entry.runtime_data.ihn
+    ihn.poll()
+    freezer.tick(timedelta(minutes=40))
+    assert ihn.build_report("Daily", report_slot=True) is not None  # Tue-ish: new problem reported
+    tue = dt_util.parse_datetime("2026-12-08T15:00:00+00:00")
+    assert ihn.slots(tue) == (True, False)
+    assert ihn.build_report("Daily", tue, report_slot=True) is None  # no daily repeat
+    wed = dt_util.parse_datetime("2026-12-09T15:00:00+00:00")
+    assert ihn.slots(wed) == (True, True)  # one email for both
+    subject, _ = ihn.build_report("Daily", wed, report_slot=True, reminder_slot=True)
+    assert subject == "Integration health: 1 still failing"
+
+
+async def test_tick_sends_one_email_per_slot(hass: HomeAssistant, freezer) -> None:
+    entry = await _setup(hass, _opts(mod_ihn=True, ihn_schedule="hourly", **EMAIL))
+    ihn = entry.runtime_data.ihn
+    with patch.object(ihn, "async_report", AsyncMock(return_value=True)) as report:
+        ihn._tick(dt_util.parse_datetime("2026-12-07T15:30:00+00:00"))
+        await hass.async_block_till_done()
+        assert not report.await_count
+        ihn._tick(dt_util.parse_datetime("2026-12-07T16:00:00+00:00"))
+        await hass.async_block_till_done()
+        assert report.await_count == 1 and report.await_args.args[0] == "Hourly"
+
+
+async def test_reminders_switch_migrates_to_dropdown(hass: HomeAssistant) -> None:
+    from homeassistant.helpers import entity_registry as er
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from custom_components.ha_auto_maintenance.const import DOMAIN
+
+    entry = MockConfigEntry(domain=DOMAIN, title="HA Auto Maintenance", data={},
+                            options=_opts(mod_ihn=True, ihn_reminders=False, **EMAIL))
+    entry.add_to_hass(hass)
+    reg = er.async_get(hass)
+    reg.async_get_or_create("switch", DOMAIN, f"{entry.entry_id}_cfg_ihn_reminders", config_entry=entry,
+                            suggested_object_id="ha_auto_maintenance_ihn_reminders")
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.options["ihn_reminders"] == "off"
+    assert hass.states.get("select.ha_auto_maintenance_ihn_reminders").state == "Off"
+    assert reg.async_get("switch.ha_auto_maintenance_ihn_reminders") is None  # old switch gone
