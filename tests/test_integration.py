@@ -396,8 +396,10 @@ async def test_setup_creates_entities(hass: HomeAssistant) -> None:
         "switch.ha_auto_maintenance_other_addons": "on",
         "switch.ha_auto_maintenance_other_addon_backup": "on",
         "number.ha_auto_maintenance_other_addon_age": "0.0",
-        "switch.ha_auto_maintenance_other_hacs": "on",
-        "number.ha_auto_maintenance_other_hacs_age": "0.0",
+        "number.ha_auto_maintenance_other_addon_order": "1.0",
+        "switch.ha_auto_maintenance_other_marketplace": "on",
+        "number.ha_auto_maintenance_other_marketplace_age": "0.0",
+        "number.ha_auto_maintenance_other_marketplace_order": "1.0",
         "number.ha_auto_maintenance_other_anytime_days": "5.0",
         "number.ha_auto_maintenance_other_timeout": "30.0",
         "switch.ha_auto_maintenance_other_reboot": "on",
@@ -560,7 +562,8 @@ async def test_migrate_from_0_1(hass: HomeAssistant) -> None:
     assert (o["os_day"], o["other_day"], o["os_retry_nights"]) == (20, 20, 2)
     assert (o["os_start"], o["os_stop"], o["other_start"], o["other_stop"]) == ("01:30:00", "03:30:00", "02:30:00", "05:00:00")
     assert o["os_core_backup"] is False and o["os_age"] == 7
-    assert o["other_hacs"] is False and o["other_addon_age"] == 1 and o["other_hacs_age"] == 1
+    assert o["other_marketplace"] is False and o["other_addon_age"] == 1 and o["other_marketplace_age"] == 1
+    assert "other_hacs" not in o and "other_hacs_age" not in o
     assert o["other_int_mode"] == {"mqtt": "night"} and o["other_int_age"] == {"mqtt": 4}
     assert o["exclude"] == ["update.x"] and o["other_timeout"] == 45 and o["max_resumes"] == 2
     assert reg.async_get_entity_id("switch", DOMAIN, f"{entry.entry_id}_auto_update") is None

@@ -24,10 +24,12 @@ from .const import (
     CONF_OS_OS,
     CONF_OTHER_ADDON_AGE,
     CONF_OTHER_ADDON_BACKUP,
+    CONF_OTHER_ADDON_ORDER,
     CONF_OTHER_ADDONS,
     CONF_OTHER_ANYTIME_DAYS,
-    CONF_OTHER_HACS,
-    CONF_OTHER_HACS_AGE,
+    CONF_OTHER_MARKETPLACE,
+    CONF_OTHER_MARKETPLACE_AGE,
+    CONF_OTHER_MARKETPLACE_ORDER,
     CONF_OTHER_PAUSE,
     CONF_OTHER_REBOOT,
     CONF_OTHER_TIMEOUT,
@@ -109,7 +111,9 @@ NUMBERS = [
     # Other Updates
     *_OTHER_NUM,
     NumberSetting(CONF_OTHER_ADDON_AGE, DEV_OTHER, "Add-ons – Minimum release age", "other_addon_age", "mdi:timer-sand", 0, 60, "days"),
-    NumberSetting(CONF_OTHER_HACS_AGE, DEV_OTHER, "HACS – Minimum release age", "other_hacs_age", "mdi:timer-sand", 0, 60, "days"),
+    NumberSetting(CONF_OTHER_ADDON_ORDER, DEV_OTHER, "Add-ons – Order", "other_addon_order", "mdi:order-numeric-ascending", 1, 10),
+    NumberSetting(CONF_OTHER_MARKETPLACE_AGE, DEV_OTHER, "Marketplace – Minimum release age", "other_marketplace_age", "mdi:timer-sand", 0, 60, "days"),
+    NumberSetting(CONF_OTHER_MARKETPLACE_ORDER, DEV_OTHER, "Marketplace – Order", "other_marketplace_order", "mdi:order-numeric-ascending", 1, 10),
     NumberSetting(CONF_OTHER_ANYTIME_DAYS, DEV_OTHER, "Any time – Keep going for", "other_anytime_days", "mdi:calendar-clock", 1, 14, "days"),
     NumberSetting(CONF_OTHER_TIMEOUT, DEV_OTHER, "Timeout per item", "other_timeout", "mdi:timer-alert-outline", 5, 240, "min"),
     NumberSetting(CONF_OTHER_PAUSE, DEV_OTHER, "Pause between items", "other_pause", "mdi:pause-circle-outline", 0, 600, "s"),
@@ -135,8 +139,8 @@ SWITCHES = [
     # Other Updates
     SwitchSetting(CONF_OTHER_ADDONS, DEV_OTHER, "Add-ons – Update", "other_addons", "mdi:puzzle"),
     SwitchSetting(CONF_OTHER_ADDON_BACKUP, DEV_OTHER, "Add-ons – Back up first", "other_addon_backup", "mdi:backup-restore"),
-    SwitchSetting(CONF_OTHER_HACS, DEV_OTHER, "HACS – Update", "other_hacs", "mdi:package-variant"),
-    SwitchSetting(CONF_OTHER_REBOOT, DEV_OTHER, "Reboot after add-ons / HACS", "other_reboot", "mdi:restart"),
+    SwitchSetting(CONF_OTHER_MARKETPLACE, DEV_OTHER, "Marketplace – Update", "other_marketplace", "mdi:package-variant"),
+    SwitchSetting(CONF_OTHER_REBOOT, DEV_OTHER, "Reboot after add-ons / Marketplace", "other_reboot", "mdi:restart"),
 ]
 
 TIMES = [

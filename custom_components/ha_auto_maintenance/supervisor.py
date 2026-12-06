@@ -41,6 +41,20 @@ def is_haos(hass: HomeAssistant) -> bool:
     return bool(info.get("board") or info.get("version"))
 
 
+def os_version(hass: HomeAssistant) -> str | None:
+    """The Home Assistant OS version that is running right now."""
+    if not is_supervised(hass):
+        return None
+    try:
+        from homeassistant.components.hassio import get_os_info
+
+        info = get_os_info(hass) or {}
+    except Exception:  # noqa: BLE001
+        return None
+    version = info.get("version")
+    return str(version) if version else None
+
+
 def addons(hass: HomeAssistant) -> dict[str, str]:
     """Return installed add-ons as {slug: name}."""
     result: dict[str, str] = {}

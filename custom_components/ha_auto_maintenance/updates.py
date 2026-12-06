@@ -5,9 +5,11 @@ before anything that can restart Home Assistant, so it continues by itself
 after Home Assistant comes back.
 
 OS Updates:     Core (backup first) -> OS, one at a time.
-Other Updates:  phase 1 – add-ons and HACS, one at a time with nothing else
-                running, then a host reboot if needed;
-                phase 2 – lanes: one per Zigbee2MQTT bridge / ZHA coordinator /
+Other Updates:  stages 1, 2, 3… by order number (add-ons, Marketplace and
+                each integration have one). Within a stage: add-ons, then
+                Marketplace items, one at a time with nothing else running;
+                one host reboot after the last stage that has any of them;
+                then lanes: one per Zigbee2MQTT bridge / ZHA coordinator /
                 Z-Wave JS controller plus one for everything else. Each lane
                 installs one item at a time; lanes run in parallel.
 """
@@ -42,10 +44,12 @@ from .const import (
     CONF_OS_OS,
     CONF_OTHER_ADDON_AGE,
     CONF_OTHER_ADDON_BACKUP,
+    CONF_OTHER_ADDON_ORDER,
     CONF_OTHER_ADDONS,
     CONF_OTHER_ANYTIME_DAYS,
-    CONF_OTHER_HACS,
-    CONF_OTHER_HACS_AGE,
+    CONF_OTHER_MARKETPLACE,
+    CONF_OTHER_MARKETPLACE_AGE,
+    CONF_OTHER_MARKETPLACE_ORDER,
     CONF_OTHER_INT_AGE,
     CONF_OTHER_INT_MODE,
     CONF_OTHER_INT_ORDER,
@@ -57,8 +61,8 @@ from .const import (
     FAIL_STREAK_LIMIT,
     GROUP_ADDON,
     GROUP_CORE,
-    GROUP_HACS,
     GROUP_INTEGRATION,
+    GROUP_MARKETPLACE,
     GROUP_ORDER,
     GROUP_OS,
     HISTORY_LENGTH,
@@ -71,10 +75,12 @@ from .const import (
     K_RETRY,
     K_START,
     K_STOP,
+    MARKETPLACE_PLATFORMS,
     MODE_ANYTIME,
     MODE_NIGHT,
     MODE_OFF,
     NETWORK_PLATFORMS,
+    OS_REBOOT_WAIT,
     PHASE1_GROUPS,
     R_EXCLUDED,
     R_FAILED,
@@ -87,6 +93,7 @@ from .const import (
     SYSTEM_GROUPS,
     UPD_OS,
     UPD_OTHER,
+    WAIT_LOG_AFTER,
 )
 
 if TYPE_CHECKING:
@@ -105,7 +112,7 @@ GROUP_LABEL = {
     GROUP_CORE: "Core",
     GROUP_OS: "Operating System",
     GROUP_ADDON: "Add-ons",
-    GROUP_HACS: "HACS",
+    GROUP_MARKETPLACE: "Marketplace",
     GROUP_INTEGRATION: "Integrations",
 }
 
@@ -118,8 +125,8 @@ POLL = 15
 REFRESH_WAIT = 300
 REFRESH_POLL = 30
 
-# HACS update entities come from "hacs" or, on newer installs, "marketplace"
-HACS_PLATFORMS = ("hacs", "marketplace")
+# Marketplace (HACS) update entities: "marketplace", or "hacs" on older installs
+HACS_PLATFORMS = MARKETPLACE_PLATFORMS
 
 
 # ---------------------------------------------------------------- helpers
@@ -244,7 +251,9 @@ class Updater:
         self._exclusive = asyncio.Event()  # set = lanes may start items
         self._exclusive.set()
         self._busy_lanes: set[str] = set()
+        self._lane_names: dict[str, str] = {}  # lane key -> lane name
         self._health_lock = asyncio.Lock()
+        self._waiting_for_partner = False
 
     # ---------------------------------------------------------- basics
     @property
@@ -269,6 +278,27 @@ class Updater:
     @property
     def active(self) -> bool:
         return self._task is not None and not self._task.done()
+
+    @property
+    def awaiting_resume(self) -> bool:
+        """A run is in progress but waiting for Home Assistant / the host to
+        come back (restart, reboot) before it carries on."""
+        run = self.run
+        return bool(run and run.get("state") in (S_RUNNING, S_REBOOTING) and not self.active)
+
+    @property
+    def busy_for_partner(self) -> bool:
+        """Should the other update device wait for this one?"""
+        if not self.mgr.module_on(self.kind):
+            return False
+        return self.awaiting_resume or (self.active and not self._waiting_for_partner)
+
+    @callback
+    def set_resuming(self, when: datetime) -> None:
+        """Status while a run waits to carry on after a restart."""
+        text = f"Resuming at {dt_util.as_local(when):%H:%M} (after restart)"
+        self._set_status(text)
+        self.mgr.tracker.progress(self.kind, self.title, f"Home Assistant restarted – carrying on at {dt_util.as_local(when):%H:%M}…")
 
     @property
     def enabled(self) -> bool:
@@ -332,8 +362,8 @@ class Updater:
             group = GROUP_OS
         elif platform is None and entity_id == "update.home_assistant_supervisor_update":
             return None
-        elif platform in HACS_PLATFORMS:
-            group = GROUP_HACS
+        elif platform in MARKETPLACE_PLATFORMS:
+            group = GROUP_MARKETPLACE
         else:
             group = GROUP_INTEGRATION
         if (group in SYSTEM_GROUPS) != (self.kind == UPD_OS):
@@ -348,8 +378,8 @@ class Updater:
             return bool(o[CONF_OS_OS])
         if group == GROUP_ADDON:
             return bool(o[CONF_OTHER_ADDONS])
-        if group == GROUP_HACS:
-            return bool(o[CONF_OTHER_HACS])
+        if group == GROUP_MARKETPLACE:
+            return bool(o[CONF_OTHER_MARKETPLACE])
         return self.int_mode(domain) != MODE_OFF
 
     def int_mode(self, domain: str) -> str:
@@ -367,8 +397,8 @@ class Updater:
             return int(o[CONF_OS_AGE])
         if group == GROUP_ADDON:
             return int(o[CONF_OTHER_ADDON_AGE])
-        if group == GROUP_HACS:
-            return int(o[CONF_OTHER_HACS_AGE])
+        if group == GROUP_MARKETPLACE:
+            return int(o[CONF_OTHER_MARKETPLACE_AGE])
         return int((o.get(CONF_OTHER_INT_AGE) or {}).get(domain, 0))
 
     @property
@@ -383,16 +413,20 @@ class Updater:
         return int((self.options.get(CONF_OTHER_INT_ORDER) or {}).get(domain, 1))
 
     def item_order(self, group: str, domain: str) -> int:
-        """Stage: 0 = add-ons / HACS (and OS Updates), then integration order."""
+        """Stage 1–10 (OS Updates: always 0)."""
         if group == GROUP_INTEGRATION:
             return self.int_order(domain)
+        if group == GROUP_ADDON:
+            return int(self.options.get(CONF_OTHER_ADDON_ORDER) or 1)
+        if group == GROUP_MARKETPLACE:
+            return int(self.options.get(CONF_OTHER_MARKETPLACE_ORDER) or 1)
         return 0
 
     def lane_for(self, eid: str, group: str) -> tuple[str, str]:
         if self.kind == UPD_OS:
             return LANE_SYSTEM, "System"
         if group in PHASE1_GROUPS:
-            return LANE_PHASE1, "Add-ons and HACS"
+            return LANE_PHASE1, "Add-ons and Marketplace"
         return lane_of(self.hass, eid)
 
     # ------------------------------------------------- age and catch-up
@@ -593,8 +627,25 @@ class Updater:
         if self.should_start(dt_util.as_local(now)):
             self.start(kind="scheduled")
 
+    @callback
+    def catch_up_missed(self, now: datetime | None = None) -> bool:
+        """Start a scheduled run whose start time was missed (Home Assistant
+        wasn't running then) while its window is still open."""
+        if not self.enabled or self.active or self.awaiting_resume:
+            return False
+        now = dt_util.as_local(now or dt_util.now())
+        for day in (now.date(), now.date() - timedelta(days=1)):
+            begin, end = kind_window(self.options, self.kind, day)
+            if begin <= now < end and self.should_start(begin):
+                self.mgr.tracker.log(
+                    f"{self.title}: the {dt_util.as_local(begin):%H:%M} start was missed "
+                    "(Home Assistant wasn't running) – starting now"
+                )
+                return self.start(kind="scheduled", first_day=day)
+        return False
+
     # ------------------------------------------------------------ start
-    def start(self, kind: str = "manual") -> bool:
+    def start(self, kind: str = "manual", first_day: date | None = None) -> bool:
         """Start a run. Returns False if one is already running."""
         if self.active:
             return False
@@ -616,7 +667,7 @@ class Updater:
             nights = []
             anytime_until = None
             if kind == "scheduled":
-                first = now.date()
+                first = first_day or now.date()
                 nights = [(a.isoformat(), b.isoformat()) for a, b in self._nights(first)]
                 anytime_until = (
                     kind_window(self.options, self.kind, first)[0]
@@ -675,8 +726,24 @@ class Updater:
         if isinstance(current, str):  # 0.1.x
             current = {"x": current}
         run["current"] = {}
+        switch = run.pop("os_switch", None) or {}
         for eid in current.values():
             res = run["results"].get(eid, {})
+            if switch.get("entity_id") == eid:
+                running = supervisor.os_version(self.hass)
+                if running == switch.get("to") or (running is None and self._is_done(eid, res.get("to"))):
+                    res["result"] = R_INSTALLED
+                    res.pop("error", None)
+                    self.mgr.tracker.log(f"Installed {res.get('name', eid)} {res.get('from')} → {res.get('to')}", eid)
+                else:
+                    # the new version didn't start (HAOS fell back): don't
+                    # reboot into it again this month
+                    res["result"] = R_FAILED
+                    res["attempts"] = ITEM_ATTEMPTS
+                    res["error"] = f"Still running {running} after the reboot – {switch.get('to')} didn't start"
+                    self.mgr.tracker.log(f"{res.get('name', eid)}: {res['error']}", eid)
+                run["results"][eid] = res
+                continue
             if self._is_done(eid, res.get("to")):
                 res["result"] = R_INSTALLED
                 self.mgr.tracker.log(f"Installed {res.get('name', eid)} {res.get('from')} → {res.get('to')}", eid)
@@ -759,22 +826,34 @@ class Updater:
             self._busy_lanes.clear()
 
     async def _wait_for_partner(self, run: dict) -> None:
+        """Never at the same time as the other update device – including while
+        its run waits to carry on after a restart / reboot."""
         partner = self.mgr.updaters.get(UPD_OTHER if self.kind == UPD_OS else UPD_OS)
-        while partner and partner.active:
-            if self._all_windows_over(run):
-                break
-            self._set_status(f"Waiting for {partner.title.split('– ')[-1]} to finish")
-            await asyncio.sleep(POLL)
+        self._waiting_for_partner = True
+        try:
+            while partner and partner.busy_for_partner:
+                if self._all_windows_over(run):
+                    break
+                self._set_status(f"Waiting for {partner.title.split('– ')[-1]} to finish")
+                await asyncio.sleep(POLL)
+        finally:
+            self._waiting_for_partner = False
 
     async def _run_other(self, run: dict) -> None:
-        """Strict stages: add-ons / HACS (then the reboot), then integration
-        order 1, 2, 3… Each stage is finished (installed, failed, timed out,
-        too new, excluded or off) before the next starts – across nights if
-        need be. Within a stage, network lanes run in parallel."""
-        await self._lane(run, LANE_PHASE1, exclusive=True)
-        orders = sorted({it["order"] for it in self._items() if it["lane"] != LANE_PHASE1})
+        """Strict stages by order number (1, 2, 3…). Each stage is finished
+        (installed, failed, timed out, too new, excluded or off) before the
+        next starts – across nights if need be. Within a stage: add-ons, then
+        Marketplace items (one at a time, nothing else running); the host
+        reboot after the last stage that has add-ons / Marketplace items;
+        then the network lanes, in parallel."""
+        orders = sorted({it["order"] for it in self._items()})
         for order in orders:
             run["stage"] = order
+            if any(it["lane"] == LANE_PHASE1 and it["order"] == order for it in self._items()):
+                await self._lane(run, LANE_PHASE1, exclusive=True, order=order)
+            later = [it for it in self._todo(run, LANE_PHASE1) if it["order"] > order]
+            if not later and await self._maybe_reboot(run):
+                raise _Rebooting
             lanes = sorted({it["lane"] for it in self._items() if it["order"] == order and it["lane"] != LANE_PHASE1})
             tasks = [asyncio.create_task(self._lane(run, lane, order=order)) for lane in lanes]
             try:
@@ -791,6 +870,9 @@ class Updater:
                 if isinstance(exc, BaseException):
                     raise exc
         run.pop("stage", None)
+        # nothing left in any stage, but something still needs the reboot
+        if await self._maybe_reboot(run):
+            raise _Rebooting
 
     def _todo(self, run: dict, lane: str, order: int | None = None) -> list[dict]:
         """Items of a lane (and stage) still to do this run (any window)."""
@@ -840,10 +922,12 @@ class Updater:
             now = dt_util.utcnow()
             ready = [it for it in todo if self._eligible_now(run, it["mode"], now)]
             if not ready:
+                if not todo:
+                    self._lane_done(run, lane)
+                    return
+                # add-ons / Marketplace done for tonight: reboot before waiting
                 if exclusive and await self._maybe_reboot(run):
                     raise _Rebooting
-                if not todo:
-                    return
                 nxt = self._next_night(run, now)
                 if nxt is None:
                     return  # nothing left in any window
@@ -856,6 +940,19 @@ class Updater:
                 self.mgr.alert_ups(self.title)
                 raise _halt(run, "Postponed: running on UPS battery", S_UNFINISHED)
             await self._install_item(run, it, exclusive, ready, todo)
+
+    def _lane_done(self, run: dict, lane: str) -> None:
+        """Show a finished lane as done in the progress notification."""
+        name = self._lane_names.get(lane)
+        if not name or name not in self.lanes:
+            return
+        counts: dict[str, int] = {}
+        for res in run.get("results", {}).values():
+            if res.get("lane") == name:
+                counts[res.get("result")] = counts.get(res.get("result"), 0) + 1
+        parts = [f"{counts[r]} {r}" for r in (R_INSTALLED, R_FAILED, R_TIMED_OUT) if counts.get(r)]
+        self.lanes[name] = "✓ done" + (f" – {', '.join(parts)}" if parts else "")
+        self._progress()
 
     async def _sleep_until(self, run: dict, when: datetime) -> None:
         """Sleep in short steps so a stop or halt is noticed."""
@@ -899,6 +996,7 @@ class Updater:
             "lane": it["lane_name"], **({"catchup": True} if it.get("catchup") else {}),
         }
         run["current"][lane] = eid
+        self._lane_names[lane] = it["lane_name"]
         done_count = len([r for r in run["results"].values() if r.get("lane") == it["lane_name"] and r.get("result") == R_INSTALLED])
         self.lanes[it["lane_name"]] = f"{name} ({done_count + 1}/{done_count + len(todo)})"
         self._set_status("Installing")
@@ -915,13 +1013,17 @@ class Updater:
             self._busy_lanes.discard(lane)
             if exclusive:
                 self._exclusive.set()
+        if result == R_INSTALLED and it["group"] == GROUP_OS and supervisor.is_haos(self.hass):
+            # the Supervisor may only stage the new OS: make sure the box
+            # boots into it (raises _Rebooting when it reboots)
+            result, error = await self._os_switch_over(run, it, lane)
         res = run["results"][eid]
         res["result"] = result
         if error:
             res["error"] = error
         run["current"].pop(lane, None)
         if result == R_INSTALLED:
-            if it["group"] in {GROUP_ADDON, GROUP_HACS}:
+            if it["group"] in PHASE1_GROUPS:
                 run["installed_since_restart"] = True
             self.mgr.tracker.log(
                 f"Installed {name} {it['from']} → {it['to']}" + (" (catch-up)" if it.get("catchup") else ""), eid
@@ -936,6 +1038,46 @@ class Updater:
             if not await self._health_gate(run, f"after {name}"):
                 raise _Halt
         await asyncio.sleep(int(self.options[CONF_OTHER_PAUSE]))
+
+    async def _os_switch_over(self, run: dict, it: dict, lane: str) -> tuple[str, str | None]:
+        """After an OS install: the new version only runs after a reboot.
+
+        Wait a little for the Supervisor to reboot by itself; if it doesn't,
+        reboot the host (never on UPS battery). After the reboot the running
+        version is checked before the OS counts as installed.
+        """
+        eid, target = it["entity_id"], str(it["to"])
+        if supervisor.os_version(self.hass) == target:
+            return R_INSTALLED, None
+        res = run["results"][eid]
+        res["result"] = R_INSTALLING
+        run["current"][lane] = eid
+        run["os_switch"] = {"entity_id": eid, "to": target}
+        run["planned_restart"] = True
+        await self.mgr.store.flush()
+        self._set_status(f"Operating System {target} staged – waiting for the reboot")
+        self.mgr.tracker.progress(self.kind, self.title, f"Operating System {target} staged – waiting for the reboot…")
+        waited = 0
+        while waited < OS_REBOOT_WAIT:
+            await asyncio.sleep(POLL)
+            waited += POLL
+        # scheduled: wait until stop-by; Run now (no window): up to the item timeout
+        give_up = None if run.get("nights") else dt_util.utcnow() + timedelta(minutes=self.timeout_min)
+        while self.mgr.on_battery():
+            now = dt_util.utcnow()
+            if not self._night_ok(run, now) or (give_up and now > give_up):
+                run.pop("os_switch", None)
+                run.pop("planned_restart", None)
+                return R_FAILED, f"{target} staged but not started – the box was on UPS battery (it starts at the next reboot)"
+            self._set_status("Reboot postponed: running on UPS battery")
+            await asyncio.sleep(POLL)
+        self._rebooting = True
+        await self.mgr.store.flush()
+        self._set_status("Rebooting")
+        self.mgr.tracker.progress(self.kind, self.title, f"Operating System {target} staged – rebooting to start it…")
+        self.mgr.tracker.log(f"Operating System {target} staged – rebooting to switch over", eid)
+        await supervisor.reboot_host(self.hass)
+        raise _Rebooting
 
     def _pre_install_gate(self, run: dict, it: dict) -> bool:
         """Last check right before the install call. Raises to stop the run;
@@ -961,23 +1103,39 @@ class Updater:
         be running on the device and must never be started again on top of
         itself. False if still busy when the item timeout runs out.
         """
-        limit = dt_util.utcnow() + timedelta(minutes=self.timeout_min)
+        started = dt_util.utcnow()
+        limit = started + timedelta(minutes=self.timeout_min)
+        logged = False
         while True:
             if lane is None:
-                busy = self.in_progress() + [f"lane {b}" for b in self._busy_lanes if b != exclude_lane]
+                busy = self.in_progress() + [
+                    f"lane {self._lane_names.get(b, b)}" for b in self._busy_lanes if b != exclude_lane
+                ]
                 busy += self.mgr.partner_busy(self.kind)
             else:
                 busy = self.in_progress(lane)
             if not busy:
+                if logged:
+                    self._set_status("Installing")
                 return True
+            names = ", ".join(self._friendly(b) for b in busy)
             if dt_util.utcnow() > limit:
-                self.mgr.tracker.log(f"Still installing: {', '.join(busy)} – not starting {name}")
+                self.mgr.tracker.log(f"Still installing: {names} – not starting {name}")
                 return False
+            if not logged and (dt_util.utcnow() - started).total_seconds() >= WAIT_LOG_AFTER:
+                logged = True
+                self.mgr.tracker.log(f"{self.title}: waiting for {names} to finish before starting {name}")
+                self._set_status(f"Waiting for {self._friendly(busy[0])} to finish")
             await asyncio.sleep(POLL)
 
+    def _friendly(self, eid: str) -> str:
+        st = self.hass.states.get(eid) if "." in eid and " " not in eid else None
+        return str(st.attributes.get("friendly_name") or eid) if st else eid
+
     async def _maybe_reboot(self, run: dict) -> bool:
-        """Phase 1: reboot the host once add-ons / HACS are done (if needed).
-        Returns True if the host is rebooting."""
+        """Reboot the host once add-ons / Marketplace items are done (if
+        anything was installed since the last restart). Returns True if the
+        host is rebooting."""
         if self.kind != UPD_OTHER or not run.get("installed_since_restart") or not self.options[CONF_OTHER_REBOOT]:
             return False
         self._exclusive.clear()
@@ -995,8 +1153,8 @@ class Updater:
             self._rebooting = True
             await self.mgr.store.flush()
             self._set_status("Rebooting")
-            self.mgr.tracker.progress(self.kind, self.title, "Add-ons / HACS done – rebooting before device firmware…")
-            self.mgr.tracker.log(f"{self.title}: rebooting after add-ons / HACS")
+            self.mgr.tracker.progress(self.kind, self.title, "Add-ons / Marketplace done – rebooting…")
+            self.mgr.tracker.log(f"{self.title}: rebooting after add-ons / Marketplace")
             if supervisor.is_supervised(self.hass):
                 await supervisor.reboot_host(self.hass)
             else:

@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.2.0b4 – Test-box findings
+
+**New**
+- **HACS is now the Marketplace** everywhere (names, entity IDs, settings), as in Home Assistant. Settings move automatically with their values: `…_other_hacs` → `…_other_marketplace`, `…_other_hacs_age` → `…_other_marketplace_age`.
+- **Add-ons – Order** and **Marketplace – Order** (1–10, default 1). Stages run by order; within a stage: add-ons, then Marketplace (one at a time, nothing else running), then the integration lanes. **One host reboot**, after the last stage that has add-ons / Marketplace items. Everything at 1 behaves as before.
+- **OS updates are switched over**: when the Supervisor only stages a new OS and doesn't reboot, the run reboots the host after 3 minutes (never on UPS battery), then checks the **running** version before recording it as installed. Came back on the old version → failed, not retried that month.
+- **Missed start time**: a scheduled run whose start time passed while Home Assistant was down starts when HA is back, if the window is still open.
+- **Never at the same time, also across restarts**: Other Updates waits while OS Updates is waiting to carry on after a Core restart / OS reboot.
+- **Repair: Automatic backups aren't set up** (reads HA's backup settings only; link to Backups settings; updates still run).
+- **Next run** `note` attribute explains when / why (e.g. *this month's run is done – Run now to install sooner*).
+- Logbook + status when an item waits more than a minute for another install (*waiting for X to finish before starting Y*).
+- Status shows *Resuming at HH:MM (after restart)* while a run waits after a restart (was *Idle*).
+
+**Fixes**
+- **Find watchdogs** silently skipped ticked items with no add-on found – now the form says which ones and to use **Add watchdog**.
+- The **Add watchdog** add-on dropdown showed the slug (`core_configurator`) – it shows the add-on's name.
+- A finished lane stayed in the progress notification as if still installing – it shows *✓ done – n installed*.
+- **Pending updates / preview** didn't recount after a reboot (e.g. MQTT devices loading late) – they follow the update entities live.
+- *Unable to remove unknown job listener … _on_ha_started* error in the log when the entry reloaded after startup.
+
 ## 0.2.0b3 – Safety re-checks
 
 - **Final check right before every install**: Stop, a halted run, UPS on battery, exclude list, integration setting and night window are checked again after waiting for a busy device (which can take up to the item timeout).

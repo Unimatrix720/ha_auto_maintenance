@@ -4,16 +4,21 @@ from __future__ import annotations
 
 DOMAIN = "ha_auto_maintenance"
 NAME = "HA Auto Maintenance"
-VERSION = "0.2.0b3"
+VERSION = "0.2.0b4"
 
 SIGNAL_UPDATE = f"{DOMAIN}_update"
 STORAGE_VERSION = 1
 
 # Seconds to wait after Home Assistant starts before resuming an update run
 STARTUP_DELAY = 600
+# After an OS install: seconds to wait for the Supervisor to reboot the host
+# before the run reboots it to switch to the new version
+OS_REBOOT_WAIT = 180
+# A lane that has waited this long for another install is logged
+WAIT_LOG_AFTER = 60
 # Watchdogs do nothing for this many seconds after Home Assistant starts
 WATCHDOG_STARTUP_GRACE = 600
-# Days an integration update may wait in HACS before a Repair is raised
+# Days an integration update may wait in the Marketplace before a Repair is raised
 SELF_UPDATE_WAIT_DAYS = 3
 # Months in a row an item may fail before a Repair is raised
 FAIL_STREAK_LIMIT = 3
@@ -74,8 +79,10 @@ CONF_OS_AGE = "os_age"
 CONF_OTHER_ADDONS = "other_addons"
 CONF_OTHER_ADDON_BACKUP = "other_addon_backup"
 CONF_OTHER_ADDON_AGE = "other_addon_age"
-CONF_OTHER_HACS = "other_hacs"
-CONF_OTHER_HACS_AGE = "other_hacs_age"
+CONF_OTHER_ADDON_ORDER = "other_addon_order"
+CONF_OTHER_MARKETPLACE = "other_marketplace"
+CONF_OTHER_MARKETPLACE_AGE = "other_marketplace_age"
+CONF_OTHER_MARKETPLACE_ORDER = "other_marketplace_order"
 CONF_OTHER_INT_MODE = "other_int_mode"  # {integration domain: off/night/anytime}
 CONF_OTHER_INT_AGE = "other_int_age"  # {integration domain: days}
 CONF_OTHER_INT_ORDER = "other_int_order"  # {integration domain: 1..10}
@@ -154,8 +161,10 @@ DEFAULT_OPTIONS: dict = {
     CONF_OTHER_ADDONS: True,
     CONF_OTHER_ADDON_BACKUP: True,
     CONF_OTHER_ADDON_AGE: 0,
-    CONF_OTHER_HACS: True,
-    CONF_OTHER_HACS_AGE: 0,
+    CONF_OTHER_ADDON_ORDER: 1,
+    CONF_OTHER_MARKETPLACE: True,
+    CONF_OTHER_MARKETPLACE_AGE: 0,
+    CONF_OTHER_MARKETPLACE_ORDER: 1,
     CONF_OTHER_INT_MODE: {},
     CONF_OTHER_INT_AGE: {},
     CONF_OTHER_INT_ORDER: {},
@@ -195,11 +204,15 @@ WD_DEFAULTS: dict = {
 GROUP_CORE = "core"
 GROUP_OS = "os"
 GROUP_ADDON = "addon"
-GROUP_HACS = "hacs"
+GROUP_MARKETPLACE = "marketplace"
 GROUP_INTEGRATION = "integration"
-GROUP_ORDER = [GROUP_CORE, GROUP_OS, GROUP_ADDON, GROUP_HACS, GROUP_INTEGRATION]
+GROUP_ORDER = [GROUP_CORE, GROUP_OS, GROUP_ADDON, GROUP_MARKETPLACE, GROUP_INTEGRATION]
 SYSTEM_GROUPS = {GROUP_CORE, GROUP_OS}
-PHASE1_GROUPS = {GROUP_ADDON, GROUP_HACS}
+# add-ons and Marketplace items: one at a time with nothing else running,
+# and a host reboot after the last of them
+PHASE1_GROUPS = {GROUP_ADDON, GROUP_MARKETPLACE}
+# update entities of the Marketplace (HACS); older installs still use "hacs"
+MARKETPLACE_PLATFORMS = ("marketplace", "hacs")
 # integrations whose devices form their own network (one OTA at a time each)
 NETWORK_PLATFORMS = ("mqtt", "zha", "zwave_js")
 # integrations whose update entities are Zigbee / Thread coordinators: while
@@ -234,6 +247,7 @@ ISSUE_NOT_HAOS = "not_haos"
 ISSUE_REBOOT_NEAR_UPDATES = "reboot_near_updates"
 ISSUE_HEALTH_FAILED = "health_check_failed"
 ISSUE_EMAIL_FAILED = "email_failed"
+ISSUE_BACKUPS_NOT_SET_UP = "backups_not_set_up"
 
 HISTORY_LENGTH = 12
 # watchdog "back online" notification is removed after this many seconds

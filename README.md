@@ -5,14 +5,14 @@
 Hands-off monthly maintenance for Home Assistant boxes:
 
 - **OS Updates**: Home Assistant Core (with a backup first) and Home Assistant OS, once a month.
-- **Other Updates**: add-ons, HACS items and every integration's update entities (Zigbee2MQTT, ZHA, Z-Wave JS, Shelly, UniFi, ESPHome…), with a choice per integration of *Off*, *Night window* or *Any time*. Zigbee and Z-Wave networks update in parallel, one device at a time per coordinator.
+- **Other Updates**: add-ons, Marketplace (HACS) items and every integration's update entities (Zigbee2MQTT, ZHA, Z-Wave JS, Shelly, UniFi, ESPHome…), with a choice per integration of *Off*, *Night window* or *Any time*. Zigbee and Z-Wave networks update in parallel, one device at a time per coordinator.
 - **Maintenance Reboot**: a monthly host reboot (or HA restart).
 - **Watchdogs**: restart an add-on (e.g. Zigbee2MQTT) when the thing it serves goes down. As many as you need, e.g. one per Zigbee coordinator.
 - **Alerts**: in-place progress notifications, logbook entries for every action, and optional **email** (your own SMTP server) and/or any **notify service**.
 
-Everything is set up in the UI. Nothing goes in `configuration.yaml`. The integration never contacts any outside server: HACS checks GitHub for new versions, and alerts go only to the mail server / notify service you configure.
+Everything is set up in the UI. Nothing goes in `configuration.yaml`. The integration never contacts any outside server: the Marketplace (HACS) checks GitHub for new versions, and alerts go only to the mail server / notify service you configure.
 
-> **Version:** 0.2.0b3 (pre-release). Screenshots will be added in a later release.
+> **Version:** 0.2.0b4 (pre-release). Screenshots will be added in a later release.
 
 ---
 
@@ -44,13 +44,13 @@ Everything is set up in the UI. Nothing goes in `configuration.yaml`. The integr
 |---|---|
 | Home Assistant | 2025.6 or newer (the integration icon shows from 2026.3) |
 | Install type | Home Assistant OS recommended. Supervised works. On Container/Core installs, add-on updates, watchdogs and host reboots are not available (HA restarts are used instead). |
-| HACS | Needed to install the integration and to update HACS items |
+| Marketplace (HACS) | Needed to install the integration and to update Marketplace items |
 
 ## Installation
 
-1. In HACS, open the **⋮** menu → **Custom repositories**.
+1. In the Marketplace (HACS), open the **⋮** menu → **Custom repositories**.
 2. Repository: `https://github.com/Unimatrix720/ha_auto_maintenance`, Type: **Integration** → **Add**.
-3. Search HACS for **HA Auto Maintenance** → **Download**.
+3. Search the Marketplace for **HA Auto Maintenance** → **Download**.
 4. **Restart Home Assistant.**
 5. **Settings → Devices & services → Add integration → HA Auto Maintenance.**
 
@@ -74,7 +74,7 @@ Setup is one click. Defaults (change any time on the device pages):
 |---|---|
 | **HA Auto Maintenance** | Overall status, *Updating*, *On UPS battery*, *Watchdogs* summary; shared settings for runs, notifications and email; *Email – Send test* |
 | **HA Auto Maintenance – OS Updates** | Auto update switch, Run now / Stop, status (+ history), next run, pending (+ preview), schedule and Core / OS settings |
-| **HA Auto Maintenance – Other Updates** | The same controls and sensors, schedule, add-on / HACS settings and **one dropdown + one age per integration** |
+| **HA Auto Maintenance – Other Updates** | The same controls and sensors, schedule, add-on / Marketplace settings and **one dropdown + one age + one order per integration** |
 | **HA Auto Maintenance – Utilities** | Maintenance reboot, watchdog host-reboot cooldown |
 | **HA Auto Maintenance – Watchdog: *name*** | One per watchdog |
 
@@ -92,7 +92,7 @@ Settings live on the device they belong to, under **Configuration**. They save t
 |---|---|---|
 | Runs – Health check after each update | On | See [Health checks](#health-checks) |
 | Runs – Health wait time | 5 min | How long health entities get to come back |
-| Runs – Maximum resume attempts | 3 | How often a run may continue after an *unplanned* restart (planned Core / OS / phase-1 reboots don't count) |
+| Runs – Maximum resume attempts | 3 | How often a run may continue after an *unplanned* restart (planned Core / OS / add-on and Marketplace reboots don't count) |
 | Notifications – Progress | On | In-place progress notification during runs |
 | Notifications – Keep summary | On | Keep the summary notification after a run |
 | Notifications – Watchdogs | On | Live watchdog notification |
@@ -121,14 +121,16 @@ The Supervisor is never touched – it updates itself.
 |---|---|---|
 | Schedule – Day / Start / Stop-by / Retry nights | 26 / 02:00 / 06:00 / 1 | Night window |
 | Add-ons – Update / Back up first / Minimum release age | On / On / 0 | |
-| HACS – Update / Minimum release age | On / 0 | HACS shows as `hacs` or `marketplace` – both work. This integration itself is always skipped |
+| **Add-ons – Order** | 1 | Stage 1–10 for all add-ons (see *How updates run*) |
+| Marketplace – Update / Minimum release age | On / 0 | Marketplace (HACS) items; they show as `marketplace` or `hacs` – both work. This integration itself is always skipped |
+| **Marketplace – Order** | 1 | Stage 1–10 for all Marketplace items |
 | **Integrations – *name*** (one per integration) | Night window | **Off** never updated · **Night window** only between start and stop-by (and retry nights) · **Any time** keeps going around the clock after stop-by |
 | **Integrations – *name* age** (one per integration) | 0 days | Minimum release age for that integration |
 | **Integrations – *name* order** (one per integration) | 1 | Stage 1–10. **Every integration in a lower order is finished before a higher order starts** (see below) |
 | Any time – Keep going for | 5 days | How long *Any time* items keep going after the start; the rest waits for next month |
 | Catch-up (× age) | 2 | 0 = never |
 | Timeout per item / Pause between items | 30 min / 30 s | |
-| Reboot after add-ons / HACS | On | One host reboot after phase 1, before device firmware starts |
+| Reboot after add-ons / Marketplace | On | One host reboot after the last stage with add-ons / Marketplace items, before that stage's device firmware |
 
 Integrations are found automatically from the update entities on the box. A new one gets its dropdown (Night window), age 0 and order 1 within the hour. To keep one device out, disable its update entity or add it to the **Exclude list**.
 
@@ -138,6 +140,8 @@ Integrations are found automatically from the update entities on the box. A new 
 |---|---|
 | Reboot – Day of month / Time / Type / Skip if rebooted within | 13 / 02:00 / Reboot the host / 3 days |
 | Watchdogs – Host reboot at most every | 12 h – one cooldown shared by all watchdogs |
+
+**Next run** has a `note` attribute that says why the next run is when it is – e.g. *"This month's run is done (Dec 5, 18:20) – the schedule runs once a month. Next run Jan 5 at 18:20. Press Run now to install sooner."* Each schedule runs once a month; a retry night only continues a run that ended unfinished.
 
 A Repair warns if the reboot falls within 24 hours of an update window (including retry nights and any-time days). While updates are installing, the reboot waits and retries every 15 minutes until 5:00am.
 
@@ -157,23 +161,34 @@ A Repair warns if the reboot falls within 24 hours of an update window (includin
 
 ## How updates run
 
-**The two update devices never run at the same time.** If OS Updates is still going when Other Updates is due, Other waits (within its own window). Same night: OS first, then Other.
+**The two update devices never run at the same time.** If OS Updates is still going – or waiting to carry on after a Core restart / OS reboot – when Other Updates is due, Other waits (within its own window). Same night: OS first, then Other.
+
+**A missed start time still runs.** If Home Assistant wasn't running at the start time (a restart, a reboot, a power cut), the run starts as soon as HA is back – as long as that night's window is still open. Retry nights only continue a run that ended unfinished.
+
+**While a run waits after a restart**, its status says *Resuming at HH:MM (after restart)*.
 
 ### OS Updates
-Core (backup first) → OS, one at a time. Core restarts Home Assistant and OS reboots the host; progress is saved first and the run continues 10 minutes after Home Assistant is back.
+Core (backup first) → OS, one at a time. Core restarts Home Assistant; progress is saved first and the run continues 10 minutes after Home Assistant is back.
+
+**OS: the new version only runs after a reboot.** The Supervisor may just *stage* it (`version_pending` in `ha os info`) without rebooting. The run waits 3 minutes for the Supervisor to reboot; if it doesn't, the run reboots the host itself (never on UPS battery – it waits instead, until stop-by). After the reboot the **running** OS version is checked: only then is the OS recorded as installed. If the box came back on the old version (HAOS fell back), it's recorded as failed and isn't tried again that month.
 
 ### Other Updates
-**Phase 1 – add-ons and HACS** (night window): one at a time with nothing else running. Add-ons are backed up first. Then **one host reboot** if anything was installed, and the run continues after startup.
+**Stages by order number.** Add-ons, Marketplace items and every integration have an order (1–10, default 1). Order 1 runs first; order 2 only starts when **everything in order 1 is finished** – installed, failed, timed out, too new, excluded or off all count as finished. If the night ends, a stage carries on the next night (retry night / any-time days) and later stages wait for it.
 
-**Phase 2 – integrations, by order, in lanes.** Order 1 runs first; order 2 only starts when **everything in order 1 is finished** – installed, failed, timed out, too new, excluded or off all count as finished. If the night ends, order 1 carries on the next night (retry night / any-time days) and order 2 waits for it. All integrations start at order 1 (everything in parallel). A typical setup:
+Within a stage:
+1. **Add-ons**, then **Marketplace items** – one at a time with nothing else running (night window). Add-ons are backed up first.
+2. **One host reboot** – after the **last** stage that has add-ons or Marketplace items, if anything was installed. The run continues after startup.
+3. **Integrations in lanes** (below).
 
-| Order | Integrations |
+With everything at 1 (the default): add-ons → Marketplace → reboot → all device firmware. A typical setup:
+
+| Order | What |
 |---|---|
-| 1 | Coordinators – SMLIGHT, ZBT-1 / ZBT-2, Yellow |
-| 2 | Everything else – UniFi, Shelly, ESPHome, WLED… |
+| 1 | Add-ons · coordinators (SMLIGHT, ZBT-1 / ZBT-2, Yellow) · UniFi, Shelly, ESPHome… |
+| 2 | Marketplace → **reboot** |
 | 3 | Zigbee / Z-Wave OTAs (MQTT, ZHA, Z-Wave JS) – the slow ones |
 
-Within one order, items go in **lanes**:
+Within one stage, integration items go in **lanes**:
 
 | Lane | Made of |
 |---|---|
@@ -194,9 +209,12 @@ Each lane installs **one item at a time**; lanes run **in parallel**. Example: a
 - **Refresh before calling it failed** – if an install finishes but the entity still shows an update waiting, the entity is asked to refresh and re-checked for up to 5 minutes (some integrations, e.g. SMLIGHT, report the new version slowly).
 - **Checked again right before every install** – Stop, a halted run, UPS on battery, the exclude list, the integration's setting and the night window – because waiting for a busy device can take up to the item timeout.
 - A health check runs after every item, **including failed and timed-out ones** (a coordinator that failed to flash can leave its network down – the run stops instead of going on to the next order).
-- The phase-1 reboot checks Stop and the UPS again right before rebooting.
+- The add-on / Marketplace reboot checks Stop and the UPS again right before rebooting.
+- **Waiting is explained** – if an item waits more than a minute for another install, the logbook says *waiting for X to finish before starting Y* and the status shows it.
 
-**Preview** – `sensor.ha_auto_maintenance_os_pending` / `…_other_pending` count what the next run will install; the `preview` attribute shows every pending update with its plan, lane and order.
+**Progress** – one notification per device, one line per lane; a finished lane shows *✓ done – 3 installed, 1 failed*.
+
+**Preview** – `sensor.ha_auto_maintenance_os_pending` / `…_other_pending` count what the next run will install; the `preview` attribute shows every pending update with its plan, lane and order. Both follow the update entities live (e.g. MQTT devices that load late after a reboot).
 **History** – `sensor.ha_auto_maintenance_os_status` / `…_other_status` keep the last 12 runs in `history`.
 **Run now** ignores the schedule and stop-by; everything else applies. **Stop** (and a failed health check or UPS on battery) lets **every lane finish the item it's on**, then stops – nothing is cut off mid-install.
 
@@ -223,7 +241,7 @@ The preview shows "waiting – too new (installs from Feb 18)" and history marks
 |---|---|
 | **Before starting** | Nothing is installed; postponed to the next night; Repair |
 | **After each update** (installed, failed or timed out) | All lanes finish the item they're on, nothing more is installed, no reboot; Repair |
-| **After a restart** (Core / OS / phase-1 reboot) | Same as above |
+| **After a restart** (Core / OS / add-on and Marketplace reboot) | Same as above |
 
 Each check looks at every watchdog's watched entity (with that watchdog's "down" states) and the extra **Health check entities** (not `unavailable` / `unknown`), allowing **Runs – Health wait time** to recover.
 
@@ -254,13 +272,13 @@ If sending fails, the *alerts are not being sent* Repair appears. If the integra
 A watchdog watches one entity and restarts one add-on when that entity stays down.
 
 ### Adding
-- **Configure → Find watchdogs** lists every Zigbee2MQTT bridge connection sensor (paired with the most likely Z2M add-on – unsure matches start unticked with ⚠) and enabled add-on *running* sensors for Mosquitto / Z-Wave JS / Zigbee / Matter.
+- **Configure → Find watchdogs** lists every Zigbee2MQTT bridge connection sensor (paired with the most likely Z2M add-on – unsure matches start unticked with ⚠) and enabled add-on *running* sensors for Mosquitto / Z-Wave JS / Zigbee / Matter. A sensor with **no add-on found** can't be created there (you get a message naming it) – use **Add watchdog** and pick the add-on.
 - **Add watchdog** on the integration page: name, entity, *down* states, add-on, timings.
 - Timings are on the watchdog's device page; **Reconfigure** changes name / entity / down states / add-on.
 
 ### Rules
 - Only restarts its own add-on; nothing in the first 10 minutes after HA starts.
-- **Holds off** while Core / OS / an add-on / a HACS item is installing (they restart what's being watched), while **coordinator firmware** is installing (SMLIGHT, ZBT-1 / ZBT-2, Yellow – all watchdogs, since HA can't tell which bridge a coordinator serves), and while an **OTA is running on its own network** (same Z2M bridge, ZHA or Z-Wave entry). Watchdogs for other networks keep working. If "in progress" sticks longer than *Timeout per item*, the OTA is treated as dead and the watchdog acts.
+- **Holds off** while Core / OS / an add-on / a Marketplace item is installing (they restart what's being watched), while **coordinator firmware** is installing (SMLIGHT, ZBT-1 / ZBT-2, Yellow – all watchdogs, since HA can't tell which bridge a coordinator serves), and while an **OTA is running on its own network** (same Z2M bridge, ZHA or Z-Wave entry). Watchdogs for other networks keep working. If "in progress" sticks longer than *Timeout per item*, the OTA is treated as dead and the watchdog acts.
 - Host reboot only if *Reboot host if restarts keep failing* is on, after the restart limit, once per *Watchdogs – Host reboot at most every* across all watchdogs, never while installing or on UPS battery.
 
 ### Seeing what's happening
@@ -280,12 +298,14 @@ A watchdog watches one entity and restarts one add-on when that entity stays dow
 | `sensor.ha_auto_maintenance_watchdogs` | All OK / name: status / N down |
 | `switch.ha_auto_maintenance_os_auto_update` / `…_other_auto_update` | Pause / resume each schedule |
 | `sensor.ha_auto_maintenance_os_status` / `…_other_status` | Idle / Installing / Waiting… / Finished / Stopped / Unfinished. Attributes: `now` (per lane), last run, `history` |
-| `sensor.ha_auto_maintenance_os_next_run` / `…_other_next_run` | Next start |
+| `sensor.ha_auto_maintenance_os_next_run` / `…_other_next_run` | Next start; attribute `note` explains it |
 | `sensor.ha_auto_maintenance_os_pending` / `…_other_pending` | Will install; attribute `preview` |
 | `button.ha_auto_maintenance_os_run_now` / `…_other_run_now`, `…_os_stop` / `…_other_stop` | |
 | `select.ha_auto_maintenance_other_integration_<domain>` | Off / Night window / Any time |
 | `number.ha_auto_maintenance_other_integration_<domain>_age` | Days |
 | `number.ha_auto_maintenance_other_integration_<domain>_order` | 1–10 |
+| `number.ha_auto_maintenance_other_addon_order` / `…_other_marketplace_order` | 1–10 |
+| `switch.ha_auto_maintenance_other_marketplace`, `number.…_other_marketplace_age` | Marketplace update on/off, age |
 | `switch.ha_auto_maintenance_maintenance_reboot`, `sensor.ha_auto_maintenance_next_reboot` / `last_reboot`, `button.ha_auto_maintenance_reboot_now` | Utilities |
 | `switch.ha_auto_maintenance_watchdog_<name>` + its sensors and timings | Per watchdog |
 
@@ -317,7 +337,8 @@ A watchdog watches one entity and restarts one add-on when that entity stays dow
 | Home Assistant Core update failed | Core (or its backup) failed | After Core updates |
 | *Item* keeps failing to update | 3 months in a row | After it installs |
 | Watchdog *name* gave up | Restart limit reached | When the entity recovers |
-| HA Auto Maintenance update not installed | A new version waited 3+ days in HACS | After it's installed |
+| HA Auto Maintenance update not installed | A new version waited 3+ days in the Marketplace | After it's installed |
+| Automatic backups aren't set up | Home Assistant's automatic backups are off / never set up (read only – nothing is changed; updates still run) | Within an hour of setting them up (link in the Repair) |
 | Host reboot not available | Host reboot asked for on a non-HAOS box | Change the type |
 | Update run health check failed | Before starting / after an update / after a restart | After the next check passes |
 | Maintenance reboot is close to update night | Within 24 h of an update window | When moved |
@@ -325,12 +346,16 @@ A watchdog watches one entity and restarts one add-on when that entity stays dow
 
 ---
 
+## Moving from 0.2.0b3 or earlier
+
+**HACS is called the Marketplace** (as in Home Assistant). Updating moves the settings automatically, keeping their values: `switch.…_other_hacs` → `switch.…_other_marketplace`, `number.…_other_hacs_age` → `number.…_other_marketplace_age`. The old entities are removed – update dashboard cards that used them.
+
 ## Moving from 0.1.x
 
 Updating from 0.1.0b1–b6 moves everything automatically:
 
 - The *Updates* device is replaced by **OS Updates** and **Other Updates**. The schedule is copied to both: OS keeps your start time with stop-by 2 hours later; Other starts 1 hour after it and keeps your stop-by.
-- Core / OS / backup / system age → OS Updates. Add-ons / HACS / timeout / pause / reboot / add-on backup → Other Updates. Apps age → add-ons and HACS age. Firmware on/off and firmware age → every integration's dropdown (on = Night window) and age.
+- Core / OS / backup / system age → OS Updates. Add-ons / HACS (now Marketplace) / timeout / pause / reboot / add-on backup → Other Updates. Apps age → add-ons and Marketplace age. Firmware on/off and firmware age → every integration's dropdown (on = Night window) and age.
 - Health check, wait time and resume attempts move to the main device. Exclude list, health entities and UPS stay in the gear.
 - Run history is kept (on Other Updates). A run that was in progress when you updated is marked unfinished and continues on the next run.
 - **Entity IDs change** (e.g. `switch.ha_auto_maintenance_auto_update` → `…_os_auto_update` / `…_other_auto_update`). Old entities and the old device are removed. Update dashboard cards that used them. The self-update automation is unaffected.
@@ -346,14 +371,14 @@ The integration and the old `plotav_*` automations can be installed side by side
 
 ## Keeping this integration updated
 
-The integration never updates itself during a run. The YAML automation **PlotAV Update Self Update** (installed by the PlotAV Python installer, v1.3+) checks HACS nightly at 12:15am, takes a partial backup, installs a new version and restarts Home Assistant. It waits while anything is updating (`binary_sensor.ha_auto_maintenance_updating` – note this stays on while *Any time* firmware is still going) or the house is on UPS battery, and after every start it checks the integration loaded.
+The integration never updates itself during a run. The YAML automation **PlotAV Update Self Update** (installed by the PlotAV Python installer, v1.3+) checks the Marketplace (HACS) nightly at 12:15am, takes a partial backup, installs a new version and restarts Home Assistant. It waits while anything is updating (`binary_sensor.ha_auto_maintenance_updating` – note this stays on while *Any time* firmware is still going) or the house is on UPS battery, and after every start it checks the integration loaded.
 
 It uses `update.ha_auto_maintenance`, or the entity shown in the `integration_update_entity` attribute of `sensor.ha_auto_maintenance_status`.
 
 ## Testing new versions (pre-releases)
 
 1. New versions are published as GitHub **pre-releases** first (e.g. `0.2.0b1`).
-2. On the **test box only**: HACS → HA Auto Maintenance → turn on its **Pre-release** switch.
+2. On the **test box only**: Marketplace (HACS) → HA Auto Maintenance → turn on its **Pre-release** switch.
 3. Test at least one update night and one forced watchdog failure.
 4. Publish the full release; clients install it the next night.
 

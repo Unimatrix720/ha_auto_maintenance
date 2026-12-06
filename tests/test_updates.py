@@ -350,7 +350,7 @@ async def test_own_entity_and_marketplace(hass: HomeAssistant, install_calls) ->
     entry = await _setup(hass)
     mgr = entry.runtime_data
     upd = mgr.updaters["other"]
-    assert upd.classify("update.sonos_card_update") == ("hacs", "marketplace")
+    assert upd.classify("update.sonos_card_update") == ("marketplace", "marketplace")
     assert upd.classify("update.ha_auto_maintenance") is None
     mgr._hourly(None)
     assert mgr.own_update_entity == "update.ha_auto_maintenance"

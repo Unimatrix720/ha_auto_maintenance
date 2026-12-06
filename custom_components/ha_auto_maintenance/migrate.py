@@ -1,4 +1,4 @@
-"""Move settings and stored state from 0.1.x to 0.2.x."""
+"""Move settings and stored state from older versions."""
 
 from __future__ import annotations
 
@@ -14,12 +14,28 @@ OLD_KEYS = (
 )
 
 
+# 0.2.0b4: HACS is called the Marketplace
+RENAMED_KEYS = {"other_hacs": "other_marketplace", "other_hacs_age": "other_marketplace_age"}
+
+
 def needs_migration(options: dict) -> bool:
-    return any(k in options for k in OLD_KEYS)
+    return any(k in options for k in OLD_KEYS) or any(k in options for k in RENAMED_KEYS)
+
+
+def rename_keys(options: dict) -> dict:
+    """0.2.0b4: other_hacs* -> other_marketplace* (values kept)."""
+    new = dict(options)
+    for old, key in RENAMED_KEYS.items():
+        if old in new:
+            value = new.pop(old)
+            new.setdefault(key, value)
+    return new
 
 
 def migrate_options(old: dict, integration_domains: list[str]) -> dict:
-    """Return 0.2 options built from 0.1.x options."""
+    """Return current options built from older options."""
+    if not any(k in old for k in OLD_KEYS):
+        return {**DEFAULT_OPTIONS, **rename_keys(old)}
     new = {k: v for k, v in old.items() if k not in OLD_KEYS}
 
     def get(key, default=None):
@@ -50,8 +66,8 @@ def migrate_options(old: dict, integration_domains: list[str]) -> dict:
         "upd_min_age_system": "os_age",
         "upd_addons": "other_addons",
         "upd_addon_backup": "other_addon_backup",
-        "upd_min_age_apps": ("other_addon_age", "other_hacs_age"),
-        "upd_hacs": "other_hacs",
+        "upd_min_age_apps": ("other_addon_age", "other_marketplace_age"),
+        "upd_hacs": "other_marketplace",
         "upd_timeout": "other_timeout",
         "upd_pause": "other_pause",
         "upd_reboot": "other_reboot",
@@ -67,7 +83,7 @@ def migrate_options(old: dict, integration_domains: list[str]) -> dict:
     fw_age = get("upd_min_age_firmware", 0)
     new["other_int_mode"] = {d: mode for d in integration_domains}
     new["other_int_age"] = {d: fw_age for d in integration_domains}
-    return {**DEFAULT_OPTIONS, **new}
+    return {**DEFAULT_OPTIONS, **rename_keys(new)}
 
 
 def migrate_store(data: dict) -> bool:
@@ -91,6 +107,13 @@ def migrate_store(data: dict) -> bool:
             if rec.get("version") and rec.get("first"):
                 sv.setdefault(f"e:{eid}:{rec['version']}", rec["first"])
         changed = True
+    # 0.2.0b4: results of the HACS group are Marketplace results
+    for key in ("run_os", "run_other"):
+        run = data.get(key) or {}
+        for res in (run.get("results") or {}).values():
+            if res.get("group") == "hacs":
+                res["group"] = "marketplace"
+                changed = True
     switches = data.get("switches", {})
     if "auto_update" in switches:
         val = switches.pop("auto_update")

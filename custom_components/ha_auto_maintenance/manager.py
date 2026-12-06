@@ -9,11 +9,12 @@ import re
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
     EVENT_HOMEASSISTANT_STARTED,
+    EVENT_STATE_CHANGED,
     STATE_ON,
     STATE_UNAVAILABLE,
     STATE_UNKNOWN,
 )
-from homeassistant.core import CoreState, HomeAssistant, callback
+from homeassistant.core import CoreState, Event, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_call_later, async_track_time_interval
@@ -35,7 +36,9 @@ from .const import (
     COORDINATOR_PLATFORMS,
     CONF_OTHER_INT_MODE,
     CONF_OTHER_TIMEOUT,
+    MARKETPLACE_PLATFORMS,
     MODE_NIGHT,
+    PHASE1_GROUPS,
     SUMMARY_EVERY,
     SUMMARY_OFF,
     UPD_OS,
@@ -45,6 +48,7 @@ from .const import (
     CONF_WD_HOST_REBOOT_HOURS,
     DEFAULT_OPTIONS,
     DOMAIN,
+    ISSUE_BACKUPS_NOT_SET_UP,
     ISSUE_OLD_YAML,
     ISSUE_REBOOT_NEAR_UPDATES,
     ISSUE_SELF_UPDATE,
@@ -122,6 +126,8 @@ class Manager:
         self.own_update_entity: str | None = None
         self.own_update_available = False
         self._unsubs: list = []
+        self._started_unsub = None
+        self._refresh_unsub = None
         self._snapshot = self._structure()
 
     # ------------------------------------------------------- live changes
@@ -265,6 +271,12 @@ class Manager:
         self._unsubs.append(
             async_track_time_interval(self.hass, self._hourly, timedelta(hours=1))
         )
+        # pending counts / previews follow every update entity live
+        self._unsubs.append(
+            self.hass.bus.async_listen(
+                EVENT_STATE_CHANGED, self._on_update_entity_changed, event_filter=_is_update_entity
+            )
+        )
         self._check_schedule_clash()
 
         if self.hass.state is CoreState.running:
@@ -272,14 +284,28 @@ class Manager:
             self.started_at = dt_util.utcnow() - timedelta(days=1)
             self._start_running(resume=False)
         else:
-            self._unsubs.append(
-                self.hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, self._on_ha_started)
+            # kept apart from _unsubs: once it has fired it removes itself,
+            # and removing it again on unload would log an error
+            self._started_unsub = self.hass.bus.async_listen_once(
+                EVENT_HOMEASSISTANT_STARTED, self._on_ha_started
             )
 
     @callback
     def _on_ha_started(self, _event) -> None:
+        self._started_unsub = None
         self.started_at = dt_util.utcnow()
         self._start_running(resume=True)
+
+    @callback
+    def _on_update_entity_changed(self, _event: Event) -> None:
+        """Debounced: refresh pending counts / previews / next run."""
+        if self._refresh_unsub is None:
+            self._refresh_unsub = async_call_later(self.hass, 2, self._refresh_entities)
+
+    @callback
+    def _refresh_entities(self, _now) -> None:
+        self._refresh_unsub = None
+        self.async_notify_entities()
 
     @callback
     def _start_running(self, resume: bool) -> None:
@@ -290,12 +316,13 @@ class Manager:
             self._unsubs.append(
                 async_call_later(self.hass, STARTUP_DELAY, self._on_startup_delay)
             )
+            when = dt_util.utcnow() + timedelta(seconds=STARTUP_DELAY)
+            for upd in self.active_updaters:
+                if upd.awaiting_resume:
+                    upd.set_resuming(when)
         elif self.updates_module:
             # e.g. a reload while a run was waiting to resume
-            for upd in self.active_updaters:
-                run = upd.run
-                if run and run.get("state") in ("running", "rebooting") and not upd.active:
-                    self.hass.async_create_task(upd.async_on_started())
+            self.hass.async_create_task(self._resume_and_catch_up())
 
     @callback
     def _on_startup_delay(self, _now) -> None:
@@ -304,13 +331,31 @@ class Manager:
 
     async def _delayed_start(self) -> None:
         self._hourly(None)
-        for upd in self.active_updaters:
-            await upd.async_on_started()
+        await self._resume_and_catch_up()
+
+    async def _resume_and_catch_up(self) -> None:
+        """Carry on interrupted runs (OS Updates first), then start any
+        scheduled run whose start time was missed while HA was down."""
+        for upd in sorted(self.active_updaters, key=lambda u: u.kind != UPD_OS):
+            if upd.awaiting_resume:
+                await upd.async_on_started()
+        self._catch_up_missed()
+
+    @callback
+    def _catch_up_missed(self) -> None:
+        for upd in sorted(self.active_updaters, key=lambda u: u.kind != UPD_OS):
+            upd.catch_up_missed()
 
     async def async_unload(self) -> None:
         for unsub in self._unsubs:
             unsub()
         self._unsubs.clear()
+        if self._started_unsub is not None:
+            self._started_unsub()
+            self._started_unsub = None
+        if self._refresh_unsub is not None:
+            self._refresh_unsub()
+            self._refresh_unsub = None
         for upd in self.updaters.values():
             await upd.async_stop()
         await self.reboot.async_stop()
@@ -350,13 +395,13 @@ class Manager:
     def busy_for_watchdog(self, entity_id: str) -> bool:
         """Should a watchdog for `entity_id` hold off right now?
 
-        Yes while Core / OS / an add-on / HACS item is installing (they restart
+        Yes while Core / OS / an add-on / Marketplace item is installing (they restart
         what is being watched), or while an OTA is running on the watchdog's
         own Zigbee / Z-Wave network – but only up to the item timeout, so a
         stuck "in progress" flag can't switch a watchdog off for days.
         """
         for upd in self.updaters.values():
-            if upd.installing_groups & {"core", "os", "addon", "hacs"}:
+            if upd.installing_groups & ({"core", "os"} | PHASE1_GROUPS):
                 return True
             # coordinator firmware takes its bridge offline, and HA can't tell
             # which bridge a coordinator serves: every watchdog holds off
@@ -592,7 +637,35 @@ class Manager:
         self._check_new_integrations()
         self._check_old_yaml()
         self._check_self_update()
+        self._check_backups()
+        if _now is not None and self.started_at is not None and self.seconds_since_start_needed(STARTUP_DELAY) <= 0:
+            self._catch_up_missed()
         self.async_notify_entities()
+
+    @callback
+    def _check_backups(self) -> None:
+        """Repair while Home Assistant's automatic backups aren't set up.
+        Only reads the backup settings; never changes them."""
+        try:
+            from homeassistant.components.backup import async_get_manager
+            from homeassistant.components.backup.config import ScheduleRecurrence
+
+            data = async_get_manager(self.hass).config.data
+            set_up = data.schedule.recurrence != ScheduleRecurrence.NEVER and bool(data.create_backup.agent_ids)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("Backup settings not readable: %s", err)
+            return  # backup integration not loaded / changed: no opinion
+        if set_up:
+            ir.async_delete_issue(self.hass, DOMAIN, ISSUE_BACKUPS_NOT_SET_UP)
+        else:
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                ISSUE_BACKUPS_NOT_SET_UP,
+                is_fixable=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key=ISSUE_BACKUPS_NOT_SET_UP,
+            )
 
     @callback
     def _check_old_yaml(self) -> None:
@@ -622,7 +695,7 @@ class Manager:
         reg = er.async_get(self.hass)
         found = None
         for entry in reg.entities.values():
-            if entry.domain != "update" or entry.platform not in ("hacs", "marketplace"):
+            if entry.domain != "update" or entry.platform not in MARKETPLACE_PLATFORMS:
                 continue
             name = (entry.original_name or entry.name or "").lower()
             if DOMAIN in entry.entity_id or NAME.lower() in name:
@@ -726,3 +799,8 @@ def _best_match(text: str, addons: dict[str, str]) -> tuple[str | None, bool]:
         if not words and len(plain) == 1:
             return plain[0], True
     return best, sure
+
+
+@callback
+def _is_update_entity(event_data) -> bool:
+    return str(event_data.get("entity_id", "")).startswith("update.")

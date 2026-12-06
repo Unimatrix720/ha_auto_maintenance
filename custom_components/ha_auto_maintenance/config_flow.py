@@ -259,11 +259,19 @@ class HamOptionsFlow(OptionsFlow):
         if not suggestions:
             return self.async_abort(reason="no_watchdogs_found")
         by_eid = {s["entity_id"]: s for s in suggestions}
+        errors: dict[str, str] = {}
+        placeholders = {"names": ""}
         if user_input is not None:
-            for eid in user_input.get("watchdogs", []):
-                sug = by_eid.get(eid)
-                if not sug or not sug.get("addon"):
-                    continue
+            picked = [by_eid[eid] for eid in user_input.get("watchdogs", []) if eid in by_eid]
+            no_addon = [s["name"] for s in picked if not s.get("addon")]
+            if no_addon:
+                # never drop a ticked item silently
+                errors["watchdogs"] = "no_addon"
+                placeholders["names"] = ", ".join(no_addon)
+                picked = []
+        if user_input is not None and not errors:
+            for sug in picked:
+                eid = sug["entity_id"]
                 data = {**WD_DEFAULTS, WD_NAME: sug["name"], WD_ENTITY: eid,
                         WD_ADDON: sug["addon"], WD_BAD_STATES: sug["bad_states"]}
                 self.hass.config_entries.async_add_subentry(
@@ -281,7 +289,7 @@ class HamOptionsFlow(OptionsFlow):
             selector.SelectOptionDict(
                 value=s["entity_id"],
                 label=f"{s['name']} ({s['entity_id']}) → "
-                + (addons.get(s["addon"], s["addon"]) if s.get("addon") else "no add-on found – add manually")
+                + (addons.get(s["addon"], s["addon"]) if s.get("addon") else "no add-on found – use Add watchdog")
                 + ("" if s.get("sure") or not s.get("addon") else "  ⚠ check the add-on (unsure match)"),
             )
             for s in suggestions
@@ -298,6 +306,8 @@ class HamOptionsFlow(OptionsFlow):
                     )
                 }
             ),
+            errors=errors,
+            description_placeholders=placeholders,
         )
 
 
@@ -306,11 +316,14 @@ class WatchdogSubentryFlow(ConfigSubentryFlow):
 
     def _schema(self, defaults: dict) -> vol.Schema:
         addons = supervisor.addons(self.hass)
+        d = {**WD_DEFAULTS, **defaults}
+        current = d.get(WD_ADDON)
+        if current and current not in addons:
+            addons = {**addons, current: f"{current} (not installed)"}
         addon_options = [
-            selector.SelectOptionDict(value=slug, label=f"{name} ({slug})")
+            selector.SelectOptionDict(value=slug, label=name)
             for slug, name in sorted(addons.items(), key=lambda i: i[1].lower())
         ]
-        d = {**WD_DEFAULTS, **defaults}
         fields: dict = {
             vol.Required(WD_NAME, default=d.get(WD_NAME, vol.UNDEFINED)): selector.TextSelector(),
             vol.Required(WD_ENTITY, default=d.get(WD_ENTITY, vol.UNDEFINED)): selector.EntitySelector(
@@ -323,9 +336,13 @@ class WatchdogSubentryFlow(ConfigSubentryFlow):
                     custom_value=True,
                 )
             ),
+            # a plain dropdown shows the add-on's name; typing a slug is only
+            # offered when the add-on list couldn't be read
             vol.Required(WD_ADDON, default=d.get(WD_ADDON, vol.UNDEFINED)): selector.SelectSelector(
                 selector.SelectSelectorConfig(
-                    options=addon_options, custom_value=True, mode=selector.SelectSelectorMode.DROPDOWN
+                    options=addon_options,
+                    custom_value=not addon_options,
+                    mode=selector.SelectSelectorMode.DROPDOWN,
                 )
             ),
             vol.Required(WD_DOWN_FOR, default=d[WD_DOWN_FOR]): _num(1, 120, "min"),

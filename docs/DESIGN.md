@@ -1,6 +1,6 @@
 # HA Auto Maintenance — Design
 
-**Status:** Approved Dec 3 2026 · current build **0.2.0b3** (pre-release, test box only)
+**Status:** Approved Dec 3 2026 · current build **0.2.0b4** (pre-release, test box only)
 **Repo:** `Unimatrix720/ha_auto_maintenance` (private while building; switched to public before adding to HACS)
 **Domain:** `ha_auto_maintenance`
 
@@ -236,7 +236,7 @@ Reconfigure = name, watched entity, down states, add-on.
 
 - Versions start at **0.1.0**. Pre-releases are **0.x.ybN**. The first build is **0.1.0b1**.
 - **Test box:** HACS → this repo → turn on its "Pre-release" switch. Only this repo; everything else stays on stable.
-- **Process:** build → pytest (`pytest-homeassistant-custom-component`, 67 tests in 0.2.0b3) → GitHub pre-release → run on the test box for at least one update night and one forced watchdog failure → full release (manifest version without `bN`) → clients pick it up the next night at 12:15am.
+- **Process:** build → pytest (`pytest-homeassistant-custom-component`, 87 tests in 0.2.0b4) → GitHub pre-release → run on the test box for at least one update night and one forced watchdog failure → full release (manifest version without `bN`) → clients pick it up the next night at 12:15am.
 - Every release gets a CHANGELOG entry. The manifest version matches the release tag.
 - **HACS checklist:** repo public, `hacs.json`, a GitHub release (not just a tag), `manifest.json` with version, issue tracker and codeowners, `brand/` icon.
 
@@ -267,4 +267,5 @@ The README covers installation, each options page with every option explained, h
 13. **0.2.0b1 (built Dec 4):** see `PLAN_0.2.0.md` – OS Updates / Other Updates devices with separate schedules, per-integration dropdowns (Off / Night window / Any time, default Night), age per version + catch-up at 2× (0 = never), lanes per Zigbee/Z-Wave network, watchdogs hold off only for their own network, refresh before failed, email (SMTP) + notify service with run summary option (default problems only).
 14. **0.2.0b2 (built Dec 4):** strict per-integration order (1–10, default 1; failed / timed out = finished; add-ons/HACS always first); all watchdogs hold off during coordinator firmware (smlight, homeassistant_sky_connect / connect_zbt2 / yellow / hardware); halt lets each lane finish its current item; no problem email for UPS postponements; stale-entity cleanup only for platforms that set up OK; via_device removed; @callback for the startup-delay and reboot-retry timers (fixes resume after restart); Download diagnostics (redacts SMTP password/user and email addresses).
 15. **0.2.0b3 (built Dec 4, after external review):** final pre-install gate (stop / halt / UPS / exclude / mode / window) after the idle wait; stop / halt re-checked before the phase-1 reboot; health check after failed and timed-out items; installs tracked per entity (groups / domains derived) so parallel lanes of one integration can't clear each other; diagnostics also redact SMTP host and location name. Deferred: per-integration "hold later orders if it fails" switch. Catch-up installing a too-new version is intentional (option C).
-16. **Later / not yet:** week-based schedule, installer "switch client to HACS" option, watchdog dependencies, screenshots.
+16. **0.2.0b4 (built Dec 5, from the test box):** HACS renamed **Marketplace** everywhere (names, entity IDs, option keys – migrated); **Add-ons – Order** and **Marketplace – Order** (one number each, default 1) – stages by order, within a stage add-ons → Marketplace → lanes, one host reboot after the last stage with add-ons / Marketplace items; OS switch-over (Supervisor 2026.12 only stages the OS: wait 3 min, then reboot unless on UPS battery, verify the running version after the reboot, fell back = failed and not retried); missed scheduled start runs when HA is back if the window is open; Other waits while OS waits to resume; Repair when automatic backups aren't set up (no email, no other backup checks); Next run `note`; logbook/status when a lane waits > 1 min; "Resuming at …" status; finished lanes shown as done; pending/preview follow update entities live; Find watchdogs reports items with no add-on; add-on dropdown shows names; startup listener error fixed.
+17. **Later / not yet:** week-based schedule, installer "switch client to HACS" option, watchdog dependencies, screenshots, an order number per add-on (option B), a "last automatic backup too old" Repair.

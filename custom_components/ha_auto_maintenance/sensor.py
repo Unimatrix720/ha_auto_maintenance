@@ -10,7 +10,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
-from homeassistant.util import slugify
+from homeassistant.util import dt as dt_util, slugify
 
 from . import HamConfigEntry
 from .const import DOMAIN, VERSION
@@ -147,6 +147,32 @@ class NextUpdateSensor(_UpdSensor):
         if not self.upd.enabled:
             return None
         return self.upd.next_run()
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"note": self._note()}
+
+    def _note(self) -> str:
+        """Why the next run is when it is."""
+        upd = self.upd
+        if not upd.enabled:
+            return "Auto update is off – no scheduled runs. Run now still works."
+        if upd.active:
+            return "A run is going now."
+        if upd.awaiting_resume:
+            return "A run is waiting to carry on after a restart."
+        nxt = upd.next_run()
+        when = f"{dt_util.as_local(nxt):%b %-d at %H:%M}" if nxt else "not scheduled"
+        run = upd.run or {}
+        this_month = run.get("kind") == "scheduled" and run.get("month") == f"{dt_util.now():%Y-%m}"
+        if this_month and run.get("state") == "unfinished" and nxt:
+            return f"This month's run is unfinished – it carries on {when} (retry night)."
+        if this_month:
+            done = dt_util.parse_datetime(run.get("finished") or "") if run.get("finished") else None
+            done_txt = f" ({dt_util.as_local(done):%b %-d, %H:%M})" if done else ""
+            return (f"This month's run is done{done_txt} – the schedule runs once a month. "
+                    f"Next run {when}. Press Run now to install sooner.")
+        return f"Next run {when}."
 
 
 class PendingSensor(_UpdSensor):

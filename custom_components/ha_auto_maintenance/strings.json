@@ -39,7 +39,7 @@
       },
       "find_watchdogs": {
         "title": "Find watchdogs",
-        "description": "These were found on this box. Ticked items become watchdogs with default settings. Items marked ⚠ couldn't be matched to an add-on with certainty – tick them only if the add-on is right, or add them with Add watchdog.",
+        "description": "These were found on this box. Ticked items become watchdogs with default settings. Items marked ⚠ couldn't be matched to an add-on with certainty – tick them only if the add-on is right. Items with no add-on found can't be created here – use Add watchdog on the integration page.",
         "data": {
           "watchdogs": "Create watchdogs for"
         }
@@ -101,6 +101,9 @@
     },
     "abort": {
       "no_watchdogs_found": "No Zigbee2MQTT bridges or add-on running sensors were found. Use Add watchdog on the integration page to add one by hand."
+    },
+    "error": {
+      "no_addon": "These couldn't be matched to an add-on, so they weren't created: {names}. Untick them and add them with Add watchdog on the integration page, where you pick the add-on."
     }
   },
   "config_subentries": {
@@ -209,7 +212,7 @@
     },
     "integration_update_waiting": {
       "title": "HA Auto Maintenance update not installed",
-      "description": "Version {version} has been waiting in HACS for more than 3 days. Check that the self-update automation (PlotAV Update Self Update) is installed and on."
+      "description": "Version {version} has been waiting in the Marketplace for more than 3 days. Check that the self-update automation (PlotAV Update Self Update) is installed and on."
     },
     "not_haos": {
       "title": "Host reboot not available",
@@ -226,6 +229,10 @@
     "email_failed": {
       "title": "HA Auto Maintenance alerts are not being sent",
       "description": "The last alert could not be sent: {error}. Check Configure → Email / Notify service, then use Email – Send test on the HA Auto Maintenance device. This clears after the next alert is sent."
+    },
+    "backups_not_set_up": {
+      "title": "Automatic backups aren't set up",
+      "description": "Home Assistant isn't making automatic backups on this box. HA Auto Maintenance still backs up before Core and add-on updates, but those are one-off copies. [Set up automatic backups](/config/backup/settings) (Settings → System → Backups → Settings). This message goes away within an hour once they're set up. Updates keep running either way."
     }
   },
   "exceptions": {
