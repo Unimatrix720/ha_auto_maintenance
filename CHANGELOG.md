@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0b5
+
+**New**
+- **Schedule – Reset this month's run** button on OS Updates and Other Updates. It forgets this month's run so the schedule fires again at the Day of month / Start time set now (no more "Run now trick"). A start time that has already passed isn't caught up – it waits for the next start. Does nothing while a run is going. History is kept; Next run's note says it was reset.
+- **Minimum Home Assistant 2026.11** (the Marketplace release). The integration now loads after `marketplace` instead of `hacs`; Marketplace items from the old `hacs` platform are still recognised.
+
+**Fixes**
+- A **Core update counted as an interruption**: its restart used up one of the *Maximum resume attempts*. Core / OS restarts are now planned, as the README always said.
+- **OS switch-over** reboot now uses the same checks as every reboot: no reboot after **Stop**, or while another install is still running (waits up to *Timeout per item*), as well as never on UPS battery. If it can't reboot, the OS is recorded as **staged – starts at the next reboot**, and the next run checks it again.
+- The **final check before each install** now uses the newest version and settings: if a newer version came out while an item waited for a busy device, history shows the version actually installed.
+
 ## 0.2.0b4 – Test-box findings
 
 **New**

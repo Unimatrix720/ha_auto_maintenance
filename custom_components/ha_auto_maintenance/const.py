@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "ha_auto_maintenance"
 NAME = "HA Auto Maintenance"
-VERSION = "0.2.0b4"
+VERSION = "0.2.0b5"
 
 SIGNAL_UPDATE = f"{DOMAIN}_update"
 STORAGE_VERSION = 1
@@ -234,6 +234,7 @@ R_TOO_NEW = "waiting (too new)"
 R_EXCLUDED = "excluded"
 R_NOT_INSTALLABLE = "not installable"
 R_UP_TO_DATE = "already up to date"
+R_STAGED = "staged"  # OS installed but not started yet (no reboot)
 
 DONE_RESULTS = {R_INSTALLED, R_EXCLUDED, R_NOT_INSTALLABLE, R_UP_TO_DATE}
 

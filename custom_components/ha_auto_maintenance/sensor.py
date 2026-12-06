@@ -164,6 +164,8 @@ class NextUpdateSensor(_UpdSensor):
         nxt = upd.next_run()
         when = f"{dt_util.as_local(nxt):%b %-d at %H:%M}" if nxt else "not scheduled"
         run = upd.run or {}
+        if run.get("kind") == "reset":
+            return f"This month's run was reset – next run {when}."
         this_month = run.get("kind") == "scheduled" and run.get("month") == f"{dt_util.now():%Y-%m}"
         if this_month and run.get("state") == "unfinished" and nxt:
             return f"This month's run is unfinished – it carries on {when} (retry night)."

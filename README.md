@@ -12,7 +12,7 @@ Hands-off monthly maintenance for Home Assistant boxes:
 
 Everything is set up in the UI. Nothing goes in `configuration.yaml`. The integration never contacts any outside server: the Marketplace (HACS) checks GitHub for new versions, and alerts go only to the mail server / notify service you configure.
 
-> **Version:** 0.2.0b4 (pre-release). Screenshots will be added in a later release.
+> **Version:** 0.2.0b5 (pre-release). Screenshots will be added in a later release.
 
 ---
 
@@ -42,7 +42,7 @@ Everything is set up in the UI. Nothing goes in `configuration.yaml`. The integr
 
 | | |
 |---|---|
-| Home Assistant | 2025.6 or newer (the integration icon shows from 2026.3) |
+| Home Assistant | 2026.11 or newer (the release that brought the Marketplace) |
 | Install type | Home Assistant OS recommended. Supervised works. On Container/Core installs, add-on updates, watchdogs and host reboots are not available (HA restarts are used instead). |
 | Marketplace (HACS) | Needed to install the integration and to update Marketplace items |
 
@@ -112,6 +112,7 @@ Settings live on the device they belong to, under **Configuration**. They save t
 | Update Core / Back up before Core / Update OS | On / On / On | |
 | Minimum release age | 3 days | See [Release age](#release-age-and-catch-up) |
 | Catch-up (× age) | 2 | 0 = never |
+| **Schedule – Reset this month's run** (button) | | Forgets this month's run so the schedule fires again at the Day / Start time set now – e.g. after changing the time for a test. A start time that has already passed today isn't caught up; it waits for the next start. Does nothing while a run is going (press Stop first). History is kept. |
 
 The Supervisor is never touched – it updates itself.
 
@@ -129,6 +130,7 @@ The Supervisor is never touched – it updates itself.
 | **Integrations – *name* order** (one per integration) | 1 | Stage 1–10. **Every integration in a lower order is finished before a higher order starts** (see below) |
 | Any time – Keep going for | 5 days | How long *Any time* items keep going after the start; the rest waits for next month |
 | Catch-up (× age) | 2 | 0 = never |
+| **Schedule – Reset this month's run** (button) | | Same as on OS Updates |
 | Timeout per item / Pause between items | 30 min / 30 s | |
 | Reboot after add-ons / Marketplace | On | One host reboot after the last stage with add-ons / Marketplace items, before that stage's device firmware |
 
@@ -141,7 +143,7 @@ Integrations are found automatically from the update entities on the box. A new 
 | Reboot – Day of month / Time / Type / Skip if rebooted within | 13 / 02:00 / Reboot the host / 3 days |
 | Watchdogs – Host reboot at most every | 12 h – one cooldown shared by all watchdogs |
 
-**Next run** has a `note` attribute that says why the next run is when it is – e.g. *"This month's run is done (Dec 5, 18:20) – the schedule runs once a month. Next run Jan 5 at 18:20. Press Run now to install sooner."* Each schedule runs once a month; a retry night only continues a run that ended unfinished.
+**Next run** has a `note` attribute that says why the next run is when it is – e.g. *"This month's run is done (Dec 5, 18:20) – the schedule runs once a month. Next run Jan 5 at 18:20. Press Run now to install sooner."* Each schedule runs once a month; a retry night only continues a run that ended unfinished. To run again this month at a new time, set the time and press **Schedule – Reset this month's run**.
 
 A Repair warns if the reboot falls within 24 hours of an update window (including retry nights and any-time days). While updates are installing, the reboot waits and retries every 15 minutes until 5:00am.
 
@@ -170,7 +172,7 @@ A Repair warns if the reboot falls within 24 hours of an update window (includin
 ### OS Updates
 Core (backup first) → OS, one at a time. Core restarts Home Assistant; progress is saved first and the run continues 10 minutes after Home Assistant is back.
 
-**OS: the new version only runs after a reboot.** The Supervisor may just *stage* it (`version_pending` in `ha os info`) without rebooting. The run waits 3 minutes for the Supervisor to reboot; if it doesn't, the run reboots the host itself (never on UPS battery – it waits instead, until stop-by). After the reboot the **running** OS version is checked: only then is the OS recorded as installed. If the box came back on the old version (HAOS fell back), it's recorded as failed and isn't tried again that month.
+**OS: the new version only runs after a reboot.** The Supervisor may just *stage* it (`version_pending` in `ha os info`) without rebooting. The run waits 3 minutes for the Supervisor to reboot; if it doesn't, the run reboots the host itself – with the same checks as every reboot: never on UPS battery (it waits, until stop-by), never on top of another install (it waits up to *Timeout per item*), and never after **Stop**. If it can't reboot, the OS is recorded as **staged** (*starts at the next reboot*) and the next run checks it again. After the reboot the **running** OS version is checked: only then is the OS recorded as installed. If the box came back on the old version (HAOS fell back), it's recorded as failed and isn't tried again that month.
 
 ### Other Updates
 **Stages by order number.** Add-ons, Marketplace items and every integration have an order (1–10, default 1). Order 1 runs first; order 2 only starts when **everything in order 1 is finished** – installed, failed, timed out, too new, excluded or off all count as finished. If the night ends, a stage carries on the next night (retry night / any-time days) and later stages wait for it.
@@ -301,6 +303,7 @@ A watchdog watches one entity and restarts one add-on when that entity stays dow
 | `sensor.ha_auto_maintenance_os_next_run` / `…_other_next_run` | Next start; attribute `note` explains it |
 | `sensor.ha_auto_maintenance_os_pending` / `…_other_pending` | Will install; attribute `preview` |
 | `button.ha_auto_maintenance_os_run_now` / `…_other_run_now`, `…_os_stop` / `…_other_stop` | |
+| `button.ha_auto_maintenance_os_reset_run` / `…_other_reset_run` | Schedule – Reset this month's run |
 | `select.ha_auto_maintenance_other_integration_<domain>` | Off / Night window / Any time |
 | `number.ha_auto_maintenance_other_integration_<domain>_age` | Days |
 | `number.ha_auto_maintenance_other_integration_<domain>_order` | 1–10 |

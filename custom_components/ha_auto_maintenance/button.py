@@ -22,7 +22,7 @@ async def async_setup_entry(
     mgr = entry.runtime_data
     entities: list[ButtonEntity] = [TestEmailButton(mgr)]
     for upd in mgr.active_updaters:
-        entities += [RunButton(mgr, upd), StopButton(mgr, upd)]
+        entities += [RunButton(mgr, upd), StopButton(mgr, upd), ResetRunButton(mgr, upd)]
     if mgr.reboot_module:
         entities.append(RebootNowButton(mgr))
     async_add_entities(entities)
@@ -56,6 +56,22 @@ class StopButton(_Button):
 
     async def async_press(self) -> None:
         self.upd.request_stop()
+
+
+class ResetRunButton(_Button):
+    """Schedule – Reset this month's run: lets the schedule fire again at the
+    day / start time that's set now (for testing a new time)."""
+
+    _attr_icon = "mdi:calendar-refresh"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, mgr: Manager, upd: Updater) -> None:
+        dev = DEV_OS if upd.kind == UPD_OS else DEV_OTHER
+        super().__init__(mgr, dev, f"{upd.kind}_reset_run", "Schedule – Reset this month's run", f"{upd.kind}_reset_run")
+        self.upd = upd
+
+    async def async_press(self) -> None:
+        self.upd.reset_month()
 
 
 class TestEmailButton(_Button):

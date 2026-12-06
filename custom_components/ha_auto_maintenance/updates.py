@@ -89,6 +89,7 @@ from .const import (
     R_NOT_INSTALLABLE,
     R_TIMED_OUT,
     R_TOO_NEW,
+    R_STAGED,
     R_UP_TO_DATE,
     SYSTEM_GROUPS,
     UPD_OS,
@@ -104,6 +105,7 @@ _LOGGER = logging.getLogger(__name__)
 # Run states
 S_RUNNING = "running"
 S_REBOOTING = "rebooting"  # 0.1.x only
+RUN_RESET = "reset"  # run kind after Schedule – Reset this month's run
 S_DONE = "done"
 S_UNFINISHED = "unfinished"
 S_STOPPED = "stopped"
@@ -628,14 +630,40 @@ class Updater:
             self.start(kind="scheduled")
 
     @callback
+    def reset_month(self) -> bool:
+        """Schedule – Reset this month's run: the schedule fires again at the
+        set day and start time. A start time already passed isn't caught up."""
+        if self.active or self.awaiting_resume:
+            self.mgr.tracker.log(f"{self.title}: Reset this month's run pressed, but a run is going – press Stop first")
+            return False
+        run = self.run
+        if run:
+            if run.get("kind") != RUN_RESET:
+                run["reset_from"] = run.get("kind")
+            run["kind"] = RUN_RESET
+        else:
+            run = {"kind": RUN_RESET, "month": month_key(dt_util.now()), "state": RUN_RESET}
+        run["reset_at"] = dt_util.utcnow().isoformat()
+        self.run = run
+        self.mgr.store.save()
+        nxt = self.next_run()
+        when = f"{dt_util.as_local(nxt):%b %-d at %H:%M}" if nxt else "not scheduled"
+        self.mgr.tracker.log(f"{self.title}: this month's run was reset – next run {when}")
+        self.mgr.async_notify_entities()
+        return True
+
+    @callback
     def catch_up_missed(self, now: datetime | None = None) -> bool:
         """Start a scheduled run whose start time was missed (Home Assistant
         wasn't running then) while its window is still open."""
         if not self.enabled or self.active or self.awaiting_resume:
             return False
         now = dt_util.as_local(now or dt_util.now())
+        reset_at = dt_util.parse_datetime((self.run or {}).get("reset_at") or "")
         for day in (now.date(), now.date() - timedelta(days=1)):
             begin, end = kind_window(self.options, self.kind, day)
+            if reset_at and begin <= reset_at:
+                continue  # passed before Reset was pressed: waits for the next start
             if begin <= now < end and self.should_start(begin):
                 self.mgr.tracker.log(
                     f"{self.title}: the {dt_util.as_local(begin):%H:%M} start was missed "
@@ -1002,7 +1030,10 @@ class Updater:
         self._set_status("Installing")
         self._progress()
         if it["group"] in SYSTEM_GROUPS:
-            await self.mgr.store.flush()  # Core restarts HA, OS reboots the host
+            # Core restarts HA, OS may reboot the host: a planned restart,
+            # not an interruption (doesn't count toward Maximum resume attempts)
+            run["planned_restart"] = True
+            await self.mgr.store.flush()
         else:
             self.mgr.store.save()
         self._installing[eid] = (it["group"], it["domain"])
@@ -1013,6 +1044,8 @@ class Updater:
             self._busy_lanes.discard(lane)
             if exclusive:
                 self._exclusive.set()
+        if it["group"] in SYSTEM_GROUPS:
+            run.pop("planned_restart", None)  # still here: nothing restarted
         if result == R_INSTALLED and it["group"] == GROUP_OS and supervisor.is_haos(self.hass):
             # the Supervisor may only stage the new OS: make sure the box
             # boots into it (raises _Rebooting when it reboots)
@@ -1059,8 +1092,18 @@ class Updater:
         self.mgr.tracker.progress(self.kind, self.title, f"Operating System {target} staged – waiting for the reboot…")
         waited = 0
         while waited < OS_REBOOT_WAIT:
+            if self._stop_requested:
+                self._os_left_staged(run, eid, lane, target, "Stopped before the reboot")
+                raise _halt(run, "Stopped by request", S_STOPPED)
             await asyncio.sleep(POLL)
             waited += POLL
+        # never reboot on top of another install (e.g. firmware started by hand)
+        if not await self._wait_idle(run, None, f"the reboot into Operating System {target}", exclude_lane=lane):
+            self._os_left_staged(run, eid, lane, target, "Another install was still running")
+            raise _halt(run, "Reboot postponed: an install was still running", S_UNFINISHED)
+        if self._stop_requested:
+            self._os_left_staged(run, eid, lane, target, "Stopped before the reboot")
+            raise _halt(run, "Stopped by request", S_STOPPED)
         # scheduled: wait until stop-by; Run now (no window): up to the item timeout
         give_up = None if run.get("nights") else dt_util.utcnow() + timedelta(minutes=self.timeout_min)
         while self.mgr.on_battery():
@@ -1070,6 +1113,9 @@ class Updater:
                 run.pop("planned_restart", None)
                 return R_FAILED, f"{target} staged but not started – the box was on UPS battery (it starts at the next reboot)"
             self._set_status("Reboot postponed: running on UPS battery")
+            if self._stop_requested:
+                self._os_left_staged(run, eid, lane, target, "Stopped before the reboot")
+                raise _halt(run, "Stopped by request", S_STOPPED)
             await asyncio.sleep(POLL)
         self._rebooting = True
         await self.mgr.store.flush()
@@ -1078,6 +1124,19 @@ class Updater:
         self.mgr.tracker.log(f"Operating System {target} staged – rebooting to switch over", eid)
         await supervisor.reboot_host(self.hass)
         raise _Rebooting
+
+    def _os_left_staged(self, run: dict, eid: str, lane: str, target: str, why: str) -> None:
+        """No reboot: the new OS stays staged and starts at the next reboot.
+        The next run (retry night / next month) checks it again."""
+        run.pop("os_switch", None)
+        run.pop("planned_restart", None)
+        run["current"].pop(lane, None)
+        res = run["results"].get(eid, {})
+        res["result"] = R_STAGED
+        res["error"] = f"{why} – {target} starts at the next reboot"
+        run["results"][eid] = res
+        self.mgr.tracker.log(f"{res.get('name', eid)}: {res['error']}", eid)
+        self.mgr.store.save()
 
     def _pre_install_gate(self, run: dict, it: dict) -> bool:
         """Last check right before the install call. Raises to stop the run;
@@ -1092,8 +1151,17 @@ class Updater:
             self.mgr.alert_ups(self.title)
             raise _halt(run, "Postponed: running on UPS battery", S_UNFINISHED)
         eid = it["entity_id"]
-        if not any(t["entity_id"] == eid for t in self._todo(run, it["lane"])):
+        fresh = next((t for t in self._todo(run, it["lane"]) if t["entity_id"] == eid), None)
+        if fresh is None:
             return False  # excluded, turned off, installed meanwhile or too new now
+        # a newer version or a changed setting during the wait: use what's true now
+        for key in ("from", "to", "mode", "order"):
+            if key in fresh:
+                it[key] = fresh[key]
+        if fresh.get("catchup"):
+            it["catchup"] = True
+        else:
+            it.pop("catchup", None)
         return self._eligible_now(run, it["mode"], dt_util.utcnow())
 
     async def _wait_idle(self, run: dict, lane: str | None, name: str, exclude_lane: str | None = None) -> bool:
