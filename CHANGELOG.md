@@ -1,6 +1,9 @@
 # Changelog
 
-## 0.3.0b1
+## 0.3.0
+
+Full release of 0.3.0b1 (no code changes).
+
 
 **New: Integration Health Notifications** (gear → Modules, off by default)
 - Its own device. Watches every integration entry and emails a report **hourly** or **daily at a set time** (default daily 07:00) with **New problems**, **Still failing** (Reminders) and **Back to normal**, grouped by integration with the affected entries.
