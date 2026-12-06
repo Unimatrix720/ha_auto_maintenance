@@ -1,8 +1,13 @@
 # Changelog
 
+## 0.2.1
+
+- The *HA Auto Maintenance update not installed* Repair now says to install the update from **Settings → Marketplace**, or to check the automation you use to keep it updated (it no longer names a specific automation).
+- README: a **Recommended setup** checklist and a plain **Keeping this integration updated** section.
+
 ## 0.2.0 – First full release
 
-The first release for client boxes: 0.2.0b5 with no code changes. Highlights of the 0.2 betas:
+The first full release: 0.2.0b5 with no code changes. Highlights of the 0.2 betas:
 
 - **OS Updates** (Core with a backup first, then OS – rebooted into and verified) and **Other Updates** (add-ons, Marketplace items and every integration's update entities), each with its own monthly schedule; never at the same time.
 - **Per integration:** Off / Night window / Any time, minimum release age with catch-up, and an **order** (1–10); add-ons and Marketplace have an order too. Zigbee / Z-Wave networks update in parallel lanes, one device at a time per network. One host reboot after the last add-on / Marketplace stage.
@@ -154,6 +159,6 @@ Includes everything in 0.1.0b3 (b3 was not released on its own).
 - **Auto Update**: monthly run for Core (with backup), OS, add-ons, HACS items and device firmware, in that order and one at a time. Settings for day, start time, stop-by time and retry nights. Minimum release age (3 days for Core/OS, 0 for apps), exclude list, timeout per item, pause between items, and waiting for installs already running. Progress is saved before Core/OS installs, and the run continues after the restart. One host reboot at the end if anything was installed.
 - **Maintenance Reboot**: monthly host reboot or HA restart. Skipped if the host rebooted recently. Waits while updates are installing. Warns if it's set close to update night.
 - **Watchdogs**: as many as needed, added as subentries (Add watchdog) or by auto-detect (Find watchdogs). Each has a down-for time, cooldown, maximum restarts per hour, and an optional host reboot. Holds off while anything is installing.
-- **Core**: in-place progress notifications, logbook entries for every action, the `ha_auto_maintenance.progress` action for your own scripts, a Repair when the old PlotAV YAML automations are still on, and a check that this integration's own HACS update gets installed.
+- **Core**: in-place progress notifications, logbook entries for every action, the `ha_auto_maintenance.progress` action for your own scripts, a Repair when older update automations are still on, and a check that this integration's own update gets installed.
 - Repairs for: Core update failure, items failing 3 months in a row, watchdog limit reached, integration update waiting, host reboot not available.
 - Icon included (`brand/`, shows from HA 2026.3).

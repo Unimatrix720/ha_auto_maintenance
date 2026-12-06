@@ -12,7 +12,7 @@ Hands-off monthly maintenance for Home Assistant boxes:
 
 Everything is set up in the UI. Nothing goes in `configuration.yaml`. The integration never contacts any outside server: the Marketplace (HACS) checks GitHub for new versions, and alerts go only to the mail server / notify service you configure.
 
-> **Version:** 0.2.0. Screenshots will be added in a later release.
+> **Version:** 0.2.1. Screenshots will be added in a later release.
 
 ---
 
@@ -30,12 +30,9 @@ Everything is set up in the UI. Nothing goes in `configuration.yaml`. The integr
 11. [Entities](#entities)
 12. [Actions](#actions)
 13. [Repairs](#repairs)
-14. [Installing on a client](#installing-on-a-client)
-15. [Moving from 0.1.x](#moving-from-01x)
-16. [Moving from the PlotAV YAML automations](#moving-from-the-plotav-yaml-automations)
-17. [Keeping this integration updated](#keeping-this-integration-updated)
-18. [Testing new versions (pre-releases)](#testing-new-versions-pre-releases)
-19. [Troubleshooting](#troubleshooting)
+14. [Recommended setup](#recommended-setup)
+15. [Keeping this integration updated](#keeping-this-integration-updated)
+16. [Troubleshooting](#troubleshooting)
 
 ---
 
@@ -79,7 +76,7 @@ Setup is one click. Defaults (change any time on the device pages):
 | **HA Auto Maintenance – Utilities** | Maintenance reboot, watchdog host-reboot cooldown |
 | **HA Auto Maintenance – Watchdog: *name*** | One per watchdog |
 
-Entity IDs all start with `ha_auto_maintenance_`, so they're easy to filter, and they don't clash with the older `plotav_*` YAML items.
+Entity IDs all start with `ha_auto_maintenance_`, so they're easy to filter.
 
 ---
 
@@ -337,7 +334,6 @@ A watchdog watches one entity and restarts one add-on when that entity stays dow
 
 | Repair | When | Clears |
 |---|---|---|
-| Old PlotAV automations are also running | `plotav_update_*` / `plotav_utility_*` automations are on (self-update excluded) | When they're off |
 | Home Assistant Core update failed | Core (or its backup) failed | After Core updates |
 | *Item* keeps failing to update | 3 months in a row | After it installs |
 | Watchdog *name* gave up | Restart limit reached | When the entity recovers |
@@ -350,55 +346,23 @@ A watchdog watches one entity and restarts one add-on when that entity stays dow
 
 ---
 
-## Moving from 0.2.0b3 or earlier
+## Recommended setup
 
-**HACS is called the Marketplace** (as in Home Assistant). Updating moves the settings automatically, keeping their values: `switch.…_other_hacs` → `switch.…_other_marketplace`, `number.…_other_hacs_age` → `number.…_other_marketplace_age`. The old entities are removed – update dashboard cards that used them.
+After adding the integration:
 
-## Installing on a client
-
-A checklist for a production box (only full releases – leave the repository's **Pre-release** switch **off**):
-
-1. **Install** (see [Installation](#installation)) and restart Home Assistant.
-2. **Old YAML**: if the box had the PlotAV YAML automations, the *Old PlotAV automations are also running* Repair lists them – turn those off. **Keep PlotAV Update Self Update (v1.3+)**: it installs new full releases of this integration at 12:15am.
-3. **Email** (gear → Email): your alerts mail account, a **new app password named after this client**, **Location name = the client's name** (it starts every subject). Press **Email – Send test**.
-4. **Watchdogs** (gear → Find watchdogs): tick each Zigbee2MQTT bridge with its add-on. Add Mosquitto / Z-Wave JS if the box has them.
-5. **UPS** (gear → UPS), if the client has one on this box.
-6. **Automatic backups**: set them up in Settings → System → Backups (otherwise a Repair reminds you).
-7. **Other Updates → Integrations**: check each integration's dropdown and order; disable or exclude anything that must not update.
-8. **Schedule**: check the day and times on OS Updates, Other Updates and Utilities (defaults: 26th, OS 1–3am, Other 2–6am, reboot on the 13th at 2am).
-9. After the first run: check the summary email / status history, and keep a **Download diagnostics** file if anything looks off.
-
-## Moving from 0.1.x
-
-Updating from 0.1.0b1–b6 moves everything automatically:
-
-- The *Updates* device is replaced by **OS Updates** and **Other Updates**. The schedule is copied to both: OS keeps your start time with stop-by 2 hours later; Other starts 1 hour after it and keeps your stop-by.
-- Core / OS / backup / system age → OS Updates. Add-ons / HACS (now Marketplace) / timeout / pause / reboot / add-on backup → Other Updates. Apps age → add-ons and Marketplace age. Firmware on/off and firmware age → every integration's dropdown (on = Night window) and age.
-- Health check, wait time and resume attempts move to the main device. Exclude list, health entities and UPS stay in the gear.
-- Run history is kept (on Other Updates). A run that was in progress when you updated is marked unfinished and continues on the next run.
-- **Entity IDs change** (e.g. `switch.ha_auto_maintenance_auto_update` → `…_os_auto_update` / `…_other_auto_update`). Old entities and the old device are removed. Update dashboard cards that used them. The self-update automation is unaffected.
-
-## Moving from the PlotAV YAML automations
-
-The integration and the old `plotav_*` automations can be installed side by side (handy on a test box), but **only one should be active**.
-
-1. Install and set up the integration.
-2. Run **Find watchdogs** to replace *PlotAV Utility Z2M Auto Recover*.
-3. The **Old PlotAV automations are also running** Repair lists what's still on – turn those off, delete them once you're happy.
-4. Keep **PlotAV Update Self Update** (next section). Scripts and helpers from the YAML version aren't used.
+1. **Email** (gear → Email): an account for alerts with an **app password** (Gmail / Microsoft 365), and a **Location name** – it starts every subject, so you can tell boxes apart. Press **Email – Send test**.
+2. **Watchdogs** (gear → Find watchdogs): tick each Zigbee2MQTT bridge with its add-on. Add Mosquitto / Z-Wave JS if you use them.
+3. **UPS** (gear → UPS), if Home Assistant knows about your UPS.
+4. **Automatic backups**: set them up in Settings → System → Backups (otherwise a Repair reminds you).
+5. **Other Updates → Integrations**: check each integration's dropdown and order; disable or exclude anything that must not update.
+6. **Schedule**: check the day and times on OS Updates, Other Updates and Utilities.
+7. After the first run: check the summary (notification / email) and the status history. If anything looks off, **Download diagnostics**.
 
 ## Keeping this integration updated
 
-The integration never updates itself during a run. The YAML automation **PlotAV Update Self Update** (installed by the PlotAV Python installer, v1.3+) checks the Marketplace (HACS) nightly at 12:15am, takes a partial backup, installs a new version and restarts Home Assistant. It waits while anything is updating (`binary_sensor.ha_auto_maintenance_updating` – note this stays on while *Any time* firmware is still going) or the house is on UPS battery, and after every start it checks the integration loaded.
+Update HA Auto Maintenance from **Settings → Marketplace** like anything else, then restart Home Assistant. It never updates itself during a run.
 
-It uses `update.ha_auto_maintenance`, or the entity shown in the `integration_update_entity` attribute of `sensor.ha_auto_maintenance_status`.
-
-## Testing new versions (pre-releases)
-
-1. New versions are published as GitHub **pre-releases** first (e.g. `0.2.0b1`).
-2. On the **test box only**: Marketplace (HACS) → HA Auto Maintenance → turn on its **Pre-release** switch.
-3. Test at least one update night and one forced watchdog failure.
-4. Publish the full release; clients install it the next night.
+If you automate it, use `update.ha_auto_maintenance` (or the entity in the `integration_update_entity` attribute of `sensor.ha_auto_maintenance_status`), and only install while `binary_sensor.ha_auto_maintenance_updating` is **off** – it stays on while a run is going, including *Any time* firmware. If a new version waits more than 3 days, a Repair says so.
 
 ## Troubleshooting
 

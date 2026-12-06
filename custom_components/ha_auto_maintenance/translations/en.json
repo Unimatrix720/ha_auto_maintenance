@@ -212,7 +212,7 @@
     },
     "integration_update_waiting": {
       "title": "HA Auto Maintenance update not installed",
-      "description": "Version {version} has been waiting in the Marketplace for more than 3 days. Check that the self-update automation (PlotAV Update Self Update) is installed and on."
+      "description": "Version {version} has been waiting in the Marketplace for more than 3 days. Install it from Settings → Marketplace, or check that the automation you use to keep it updated is on."
     },
     "not_haos": {
       "title": "Host reboot not available",
