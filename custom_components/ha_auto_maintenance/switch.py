@@ -10,7 +10,8 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import slugify
 
 from . import HamConfigEntry
-from .entity import DEV_OS, DEV_OTHER, DEV_UTILITIES, NAME, HamEntity, OptionEntity, WatchdogOptionEntity
+from .const import CONF_IHN_INT_BACK, CONF_IHN_INT_WATCH
+from .entity import DEV_IHN, DEV_OS, DEV_OTHER, DEV_UTILITIES, NAME, HamEntity, OptionEntity, WatchdogOptionEntity
 from .manager import Manager
 from .settings import SWITCHES, WATCHDOG_SWITCHES, device_enabled
 from .watchdog import Watchdog
@@ -32,6 +33,9 @@ async def async_setup_entry(
                       "maintenance_reboot", "mdi:restart")
         )
     entities += [OptionSwitch(mgr, s) for s in SWITCHES if device_enabled(mgr, s)]
+    if mgr.ihn_module and mgr.ihn.pick_mode:
+        for domain in mgr.ihn.domains():
+            entities += [IhnIntegrationSwitch(mgr, domain, back=False), IhnIntegrationSwitch(mgr, domain, back=True)]
     async_add_entities(entities)
     for sub_id, wd in mgr.watchdogs.items():
         async_add_entities(
@@ -90,6 +94,38 @@ class _OptionSwitchBase(SwitchEntity):
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         self.save(False)
+
+
+class IhnIntegrationSwitch(HamEntity, SwitchEntity):
+    """Integration Health Notifications, Pick list: watch an integration /
+    list it under Back to normal. On unless turned off."""
+
+    _domain = "switch"
+
+    def __init__(self, mgr: Manager, domain: str, back: bool) -> None:
+        from homeassistant.helpers.entity import EntityCategory
+
+        name = mgr.integration_name(domain)
+        super().__init__(
+            mgr, DEV_IHN,
+            f"ihn_{'back' if back else 'watch'}_{domain}",
+            f"Integrations – {name}" + (" back to normal" if back else ""),
+            f"ihn_{slugify(domain)}" + ("_back_to_normal" if back else ""),
+        )
+        self._attr_entity_category = EntityCategory.CONFIG
+        self._attr_icon = "mdi:email-check-outline" if back else "mdi:heart-pulse"
+        self.int_domain = domain
+        self._key = CONF_IHN_INT_BACK if back else CONF_IHN_INT_WATCH
+
+    @property
+    def is_on(self) -> bool:
+        return bool((self.mgr.options.get(self._key) or {}).get(self.int_domain, True))
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        self.mgr.async_set_integration_option(self._key, self.int_domain, True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        self.mgr.async_set_integration_option(self._key, self.int_domain, False)
 
 
 class OptionSwitch(OptionEntity, _OptionSwitchBase):

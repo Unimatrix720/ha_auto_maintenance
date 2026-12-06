@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "ha_auto_maintenance"
 NAME = "HA Auto Maintenance"
-VERSION = "0.2.1"
+VERSION = "0.3.0b1"
 
 SIGNAL_UPDATE = f"{DOMAIN}_update"
 STORAGE_VERSION = 1
@@ -61,6 +61,24 @@ CONF_MOD_OS = "mod_os"
 CONF_MOD_OTHER = "mod_other"
 CONF_MOD_REBOOT = "mod_reboot"
 CONF_MOD_WATCHDOGS = "mod_watchdogs"
+CONF_MOD_IHN = "mod_ihn"  # Integration Health Notifications
+
+# Integration Health Notifications
+CONF_IHN_WATCH = "ihn_watch"  # all / pick
+CONF_IHN_AFTER = "ihn_after"  # minutes a problem must last before it's reported
+CONF_IHN_SCHEDULE = "ihn_schedule"  # hourly / daily
+CONF_IHN_TIME = "ihn_time"  # daily email time
+CONF_IHN_REMINDERS = "ihn_reminders"  # list problems still failing again
+CONF_IHN_BACK = "ihn_back"  # back-to-normal section (Watch = all)
+CONF_IHN_INT_WATCH = "ihn_int_watch"  # {domain: bool}, pick list (default on)
+CONF_IHN_INT_BACK = "ihn_int_back"  # {domain: bool}, pick list (default on)
+IHN_ALL = "all"
+IHN_PICK = "pick"
+IHN_WATCH_LABELS = {IHN_ALL: "All integrations", IHN_PICK: "Pick list"}
+IHN_HOURLY = "hourly"
+IHN_DAILY = "daily"
+IHN_SCHEDULE_LABELS = {IHN_HOURLY: "Hourly", IHN_DAILY: "Daily"}
+IHN_STARTUP_GRACE = 15 * 60  # seconds after start before anything is judged
 
 # both update devices use "<kind>_<key>" (kind = os / other)
 UPD_OS = "os"
@@ -144,6 +162,15 @@ DEFAULT_OPTIONS: dict = {
     CONF_MOD_OTHER: True,
     CONF_MOD_REBOOT: True,
     CONF_MOD_WATCHDOGS: True,
+    CONF_MOD_IHN: False,
+    CONF_IHN_WATCH: "all",
+    CONF_IHN_AFTER: 30,
+    CONF_IHN_SCHEDULE: "daily",
+    CONF_IHN_TIME: "07:00:00",
+    CONF_IHN_REMINDERS: True,
+    CONF_IHN_BACK: True,
+    CONF_IHN_INT_WATCH: {},
+    CONF_IHN_INT_BACK: {},
     "os_day": 26,
     "os_start": "01:00:00",
     "os_stop": "03:00:00",

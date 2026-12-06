@@ -31,6 +31,8 @@ from .const import (
     CONF_MOD_OS,
     CONF_MOD_OTHER,
     CONF_MOD_REBOOT,
+    CONF_IHN_WATCH,
+    CONF_MOD_IHN,
     CONF_MOD_WATCHDOGS,
     CONF_OTHER_INT_AGE,
     COORDINATOR_PLATFORMS,
@@ -61,6 +63,7 @@ from .const import (
     STORAGE_VERSION,
     SUBENTRY_WATCHDOG,
 )
+from .ihn import IntegrationHealth
 from .maintenance import MaintenanceReboot
 from .tracker import Tracker
 from .notifier import Notifier
@@ -114,6 +117,8 @@ class Manager:
         }
         self.reboot = MaintenanceReboot(hass, self)
         self.notifier = Notifier(hass, self)
+        self.ihn = IntegrationHealth(hass, self)
+        self.ihn_entities: set[str] = set()  # domains with Pick list switches
         self.integration_names: dict[str, str] = {}
         self.integration_entities: set[str] = set()  # domains with settings entities
         self._network_busy_since: dict[str, object] = {}
@@ -146,7 +151,10 @@ class Manager:
                 if sub.subentry_type == SUBENTRY_WATCHDOG
             )
         )
-        return (opts[CONF_MOD_OS], opts[CONF_MOD_OTHER], opts[CONF_MOD_REBOOT], opts[CONF_MOD_WATCHDOGS], dogs)
+        return (
+            opts[CONF_MOD_OS], opts[CONF_MOD_OTHER], opts[CONF_MOD_REBOOT], opts[CONF_MOD_WATCHDOGS], dogs,
+            opts[CONF_MOD_IHN], opts[CONF_IHN_WATCH],  # Pick list adds / removes switches
+        )
 
     @callback
     def async_apply_live(self) -> bool:
@@ -160,6 +168,8 @@ class Manager:
                 upd.reschedule()
         if self.reboot_module:
             self.reboot.reschedule()
+        if self.ihn_module:
+            self.ihn.reschedule()
         for sub_id, wd in self.watchdogs.items():
             sub = self.entry.subentries.get(sub_id)
             if sub:
@@ -229,6 +239,10 @@ class Manager:
     def watchdog_module(self) -> bool:
         return bool(self.options[CONF_MOD_WATCHDOGS])
 
+    @property
+    def ihn_module(self) -> bool:
+        return bool(self.options.get(CONF_MOD_IHN))
+
     def switch_on(self, key: str) -> bool:
         return bool(self.store.data["switches"].get(key, True))
 
@@ -264,6 +278,10 @@ class Manager:
             self.integration_entities = set(self.integration_domains())
         if self.reboot_module:
             self.reboot.async_start()
+        if self.ihn_module:
+            if self.ihn.pick_mode:
+                self.ihn_entities = set(self.ihn.domains())
+            self.ihn.async_start()
         if self.watchdog_module:
             for sub in self.entry.subentries.values():
                 if sub.subentry_type == SUBENTRY_WATCHDOG:
@@ -359,6 +377,7 @@ class Manager:
         for upd in self.updaters.values():
             await upd.async_stop()
         await self.reboot.async_stop()
+        self.ihn.async_stop()
         for wd in self.watchdogs.values():
             wd.async_stop()
         await self.store.flush()
@@ -432,6 +451,8 @@ class Manager:
         from homeassistant.loader import async_get_integration
 
         domains = self.updaters[UPD_OTHER].integration_domains() | set((self.options.get(CONF_OTHER_INT_MODE) or {}).keys())
+        if self.ihn_module:
+            domains |= {e.domain for e in self.hass.config_entries.async_entries()}
         for domain in domains:
             if domain in self.integration_names:
                 continue
@@ -448,6 +469,19 @@ class Manager:
         found = set(self.updaters[UPD_OTHER].integration_domains())
         found |= set((self.options.get(CONF_OTHER_INT_MODE) or {}).keys())
         return sorted(found, key=lambda d: self.integration_name(d).lower())
+
+    @callback
+    def _check_new_ihn_integrations(self) -> None:
+        """Pick list: a new integration gets its two switches (on) after
+        one reload."""
+        if not (self.ihn_module and self.ihn.pick_mode and self.platforms_ready):
+            return
+        new = set(self.ihn.domains()) - self.ihn_entities
+        if not new:
+            return
+        self.tracker.log(f"Integration Health Notifications: new integration(s) {', '.join(sorted(new))} – watched")
+        self.ihn_entities |= new
+        self.hass.config_entries.async_schedule_reload(self.entry.entry_id)
 
     @callback
     def _check_new_integrations(self) -> None:
@@ -635,6 +669,7 @@ class Manager:
         for upd in self.active_updaters:
             upd.record_seen()
         self._check_new_integrations()
+        self._check_new_ihn_integrations()
         self._check_old_yaml()
         self._check_self_update()
         self._check_backups()

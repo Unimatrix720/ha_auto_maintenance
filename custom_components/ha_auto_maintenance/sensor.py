@@ -15,7 +15,7 @@ from homeassistant.util import dt as dt_util, slugify
 from . import HamConfigEntry
 from .const import DOMAIN, VERSION
 from .const import UPD_OS
-from .entity import DEV_CORE, DEV_OS, DEV_OTHER, DEV_UTILITIES, NAME, HamEntity
+from .entity import DEV_CORE, DEV_IHN, DEV_OS, DEV_OTHER, DEV_UTILITIES, NAME, HamEntity
 from .manager import Manager
 from .updates import Updater
 from .watchdog import Watchdog
@@ -32,6 +32,8 @@ async def async_setup_entry(
         entities += [UpdateStatusSensor(mgr, upd), NextUpdateSensor(mgr, upd), PendingSensor(mgr, upd)]
     if mgr.reboot_module:
         entities += [NextRebootSensor(mgr), LastRebootSensor(mgr)]
+    if mgr.ihn_module:
+        entities.append(IhnProblemsSensor(mgr))
     async_add_entities(entities)
     for sub_id, wd in mgr.watchdogs.items():
         async_add_entities(
@@ -313,3 +315,44 @@ class WatchdogCountSensor(_WdSensor):
     @property
     def native_value(self) -> int:
         return self.wd.restarts_today
+
+
+class IhnProblemsSensor(_Sensor):
+    """Integration problems: entries failing for at least Alert after."""
+
+    _attr_icon = "mdi:alert-circle-outline"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = "entries"
+
+    def __init__(self, mgr: Manager) -> None:
+        super().__init__(mgr, DEV_IHN, "ihn_problems", "Integration problems", "ihn_problems")
+
+    @staticmethod
+    def _row(mgr: Manager, p: dict) -> dict:
+        from .ihn import STATE_LABELS
+
+        return {
+            "integration": mgr.integration_name(p["domain"]),
+            "name": p["title"],
+            "state": STATE_LABELS.get(p["state"], p["state"]),
+            "since": p["since"],
+            "error": p.get("reason") or None,
+            "reported": bool(p.get("reported")),
+        }
+
+    @property
+    def native_value(self) -> int:
+        return len(self.mgr.ihn.problems())
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        ihn = self.mgr.ihn
+        return {
+            "problems": [self._row(self.mgr, p) for p in ihn.problems()],
+            "waiting": [self._row(self.mgr, p) for p in ihn.problems(qualified=False)],
+            "back_to_normal_next_report": [
+                {"integration": self.mgr.integration_name(r["domain"]), "name": r["title"], "until": r["until"]}
+                for r in ihn.data["recovered"]
+            ],
+            "last_report": ihn.data.get("last_report"),
+        }

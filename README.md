@@ -8,11 +8,12 @@ Hands-off monthly maintenance for Home Assistant boxes:
 - **Other Updates**: add-ons, Marketplace (HACS) items and every integration's update entities (Zigbee2MQTT, ZHA, Z-Wave JS, Shelly, UniFi, ESPHome…), with a choice per integration of *Off*, *Night window* or *Any time*. Zigbee and Z-Wave networks update in parallel, one device at a time per coordinator.
 - **Maintenance Reboot**: a monthly host reboot (or HA restart).
 - **Watchdogs**: restart an add-on (e.g. Zigbee2MQTT) when the thing it serves goes down. As many as you need, e.g. one per Zigbee coordinator.
+- **Integration Health Notifications** (optional): an hourly or daily email listing integrations that failed to set up – new problems, ones still failing, and ones back to normal.
 - **Alerts**: in-place progress notifications, logbook entries for every action, and optional **email** (your own SMTP server) and/or any **notify service**.
 
 Everything is set up in the UI. Nothing goes in `configuration.yaml`. The integration never contacts any outside server: the Marketplace (HACS) checks GitHub for new versions, and alerts go only to the mail server / notify service you configure.
 
-> **Version:** 0.2.1. Screenshots will be added in a later release.
+> **Version:** 0.3.0b1 (pre-release). Screenshots will be added in a later release.
 
 ---
 
@@ -27,12 +28,13 @@ Everything is set up in the UI. Nothing goes in `configuration.yaml`. The integr
 8. [Health checks](#health-checks)
 9. [Email and notify alerts](#email-and-notify-alerts)
 10. [Watchdogs](#watchdogs)
-11. [Entities](#entities)
-12. [Actions](#actions)
-13. [Repairs](#repairs)
-14. [Recommended setup](#recommended-setup)
-15. [Keeping this integration updated](#keeping-this-integration-updated)
-16. [Troubleshooting](#troubleshooting)
+11. [Integration Health Notifications](#integration-health-notifications)
+12. [Entities](#entities)
+13. [Actions](#actions)
+14. [Repairs](#repairs)
+15. [Recommended setup](#recommended-setup)
+16. [Keeping this integration updated](#keeping-this-integration-updated)
+17. [Troubleshooting](#troubleshooting)
 
 ---
 
@@ -75,6 +77,7 @@ Setup is one click. Defaults (change any time on the device pages):
 | **HA Auto Maintenance – Other Updates** | The same controls and sensors, schedule, add-on / Marketplace settings and **one dropdown + one age + one order per integration** |
 | **HA Auto Maintenance – Utilities** | Maintenance reboot, watchdog host-reboot cooldown |
 | **HA Auto Maintenance – Watchdog: *name*** | One per watchdog |
+| **HA Auto Maintenance – Integration Health Notifications** | Only when that module is on (gear → Modules) |
 
 Entity IDs all start with `ha_auto_maintenance_`, so they're easy to filter.
 
@@ -155,7 +158,7 @@ A Repair warns if the reboot falls within 24 hours of an update window (includin
 | Email | Send to, SMTP server, port, security, username, password, from, location name |
 | Notify service | Optional `notify.*` service or notify entity that gets every alert too |
 | Find watchdogs | Auto-detect watchdogs |
-| Modules | OS Updates / Other Updates / Maintenance Reboot / Watchdogs on or off (off removes the device) |
+| Modules | OS Updates / Other Updates / Maintenance Reboot / Watchdogs / Integration Health Notifications on or off (off removes the device). Turning Integration Health Notifications on with no email or notify service set up takes you to the Email page |
 
 ---
 
@@ -288,6 +291,56 @@ A watchdog watches one entity and restarts one add-on when that entity stays dow
 
 ---
 
+## Integration Health Notifications
+
+Off by default – turn it on in **gear → Modules**. It watches the state of every integration entry on the box and emails a report on a schedule.
+
+**What counts as a problem:** an entry that *failed to set up, retrying*, *failed to set up*, hit a *migration error* or *failed to unload* – for at least **Alert after**. Entries you disabled are ignored, and nothing is judged in the first 15 minutes after Home Assistant starts. Shorter blips never appear.
+
+### Settings (Integration Health Notifications device)
+
+| Setting | Default | What it does |
+|---|---|---|
+| Watch | All integrations | *All integrations* or *Pick list* |
+| Alert after | 30 min | How long an entry must be failing before it's reported |
+| Email schedule | Daily | *Hourly* (on the hour) or *Daily* |
+| Daily email time | 07:00 | Used with *Daily* |
+| Reminders | On | Problems still failing are listed again in every report |
+| Back to normal | On | Recoveries are listed in the next report (Watch = All integrations) |
+| Send report now (button) | | Sends the report straight away, even if there's nothing to report |
+
+**Pick list:** every integration on the box gets **Integrations – *name*** (watch it) and **Integrations – *name* back to normal**, both **on** by default – turn off the ones you don't want. A new integration gets its switches (on) within the hour.
+
+### The report
+
+One email per schedule slot, only when there's something to say: **New problems**, **Still failing** (with Reminders on) and **Back to normal**, each grouped by integration with the affected entries listed:
+
+```
+Subject: [Smith Residence] Integration health: 1 new problem, 1 back to normal
+
+Integration Health Notifications – Smith Residence
+Daily report – Sun Dec 6, 2026 at 07:00
+
+NEW PROBLEMS (1)
+
+SwitchBot Bluetooth – 2 of 13 entries
+  - Front Door Lock
+    Failed to set up, retrying – since 01:14 (5 h 46 min)
+    Error: Device not found (AA:BB:CC:DD:EE:01)
+  - Garage Curtain
+    Failed to set up, retrying – since 01:14 (5 h 46 min)
+
+BACK TO NORMAL (1)
+
+UniFi Protect – 1 of 1 entry
+  - Protect NVR
+    Working again at 01:59 – was down 45 min (01:14–01:59)
+
+Where to look: Settings → Devices & services.
+```
+
+*Hourly* with *Reminders* on means an email every hour while something stays broken.
+
 ## Entities
 
 | Entity | Notes |
@@ -309,6 +362,9 @@ A watchdog watches one entity and restarts one add-on when that entity stays dow
 | `switch.ha_auto_maintenance_other_marketplace`, `number.…_other_marketplace_age` | Marketplace update on/off, age |
 | `switch.ha_auto_maintenance_maintenance_reboot`, `sensor.ha_auto_maintenance_next_reboot` / `last_reboot`, `button.ha_auto_maintenance_reboot_now` | Utilities |
 | `switch.ha_auto_maintenance_watchdog_<name>` + its sensors and timings | Per watchdog |
+| `sensor.ha_auto_maintenance_ihn_problems` | Integration problems (entries failing past *Alert after*). Attributes: `problems`, `waiting`, `back_to_normal_next_report`, `last_report` |
+| `button.ha_auto_maintenance_ihn_send_report` | Send report now |
+| `switch.ha_auto_maintenance_ihn_<domain>` / `…_back_to_normal` | Pick list switches |
 
 ## Actions
 

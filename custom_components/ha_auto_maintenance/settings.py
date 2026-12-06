@@ -13,6 +13,10 @@ from .const import (
     CONF_EMAIL_UPS,
     CONF_EMAIL_WD_REBOOT,
     CONF_HEALTH_CHECK,
+    CONF_IHN_AFTER,
+    CONF_IHN_BACK,
+    CONF_IHN_REMINDERS,
+    CONF_IHN_TIME,
     CONF_HEALTH_WAIT,
     CONF_KEEP_SUMMARY,
     CONF_MAX_RESUMES,
@@ -47,8 +51,9 @@ DEV_CORE = "core"
 DEV_OS = "os_updates"
 DEV_OTHER = "other_updates"
 DEV_UTILITIES = "utilities"
+DEV_IHN = "ihn"  # Integration Health Notifications
 # module each device belongs to (None = always there)
-DEVICE_MODULE = {DEV_CORE: None, DEV_OS: "os", DEV_OTHER: "other", DEV_UTILITIES: "reboot"}
+DEVICE_MODULE = {DEV_CORE: None, DEV_OS: "os", DEV_OTHER: "other", DEV_UTILITIES: "reboot", DEV_IHN: "ihn"}
 
 
 @dataclass(frozen=True)
@@ -120,6 +125,8 @@ NUMBERS = [
     # Utilities
     NumberSetting(CONF_RB_DAY, DEV_UTILITIES, "Reboot – Day of month", "reboot_day", "mdi:calendar", 1, 28),
     NumberSetting(CONF_RB_SKIP_DAYS, DEV_UTILITIES, "Reboot – Skip if rebooted within", "reboot_skip_days", "mdi:debug-step-over", 0, 27, "days"),
+    # Integration Health Notifications
+    NumberSetting(CONF_IHN_AFTER, DEV_IHN, "Alert after", "ihn_alert_after", "mdi:timer-alert-outline", 5, 1440, "min"),
     NumberSetting(CONF_WD_HOST_REBOOT_HOURS, DEV_UTILITIES, "Watchdogs – Host reboot at most every", "watchdog_host_reboot_hours", "mdi:timer-cog-outline", 1, 168, "h", module="watchdogs"),
 ]
 
@@ -141,12 +148,16 @@ SWITCHES = [
     SwitchSetting(CONF_OTHER_ADDON_BACKUP, DEV_OTHER, "Add-ons – Back up first", "other_addon_backup", "mdi:backup-restore"),
     SwitchSetting(CONF_OTHER_MARKETPLACE, DEV_OTHER, "Marketplace – Update", "other_marketplace", "mdi:package-variant"),
     SwitchSetting(CONF_OTHER_REBOOT, DEV_OTHER, "Reboot after add-ons / Marketplace", "other_reboot", "mdi:restart"),
+    # Integration Health Notifications
+    SwitchSetting(CONF_IHN_REMINDERS, DEV_IHN, "Reminders", "ihn_reminders", "mdi:email-sync-outline"),
+    SwitchSetting(CONF_IHN_BACK, DEV_IHN, "Back to normal", "ihn_back_to_normal", "mdi:email-check-outline", module="ihn_all"),
 ]
 
 TIMES = [
     *_OS_TIME,
     *_OTHER_TIME,
     TimeSetting(CONF_RB_TIME, DEV_UTILITIES, "Reboot – Time", "reboot_time", "mdi:clock-outline"),
+    TimeSetting(CONF_IHN_TIME, DEV_IHN, "Daily email time", "ihn_daily_time", "mdi:clock-outline"),
 ]
 
 REBOOT_TYPE_LABELS = {"host": "Reboot the host", "ha": "Restart Home Assistant"}
@@ -175,4 +186,8 @@ def device_enabled(manager, device, module: str | None = None) -> bool:
         return manager.module_on(module)
     if module == "reboot":
         return manager.reboot_module
+    if module == "ihn":
+        return manager.ihn_module
+    if module == "ihn_all":  # only with Watch = All integrations
+        return manager.ihn_module and not manager.ihn.pick_mode
     return True

@@ -31,10 +31,12 @@
           "mod_os": "OS Updates",
           "mod_other": "Other Updates",
           "mod_reboot": "Maintenance Reboot",
-          "mod_watchdogs": "Watchdogs"
+          "mod_watchdogs": "Watchdogs",
+          "mod_ihn": "Integration Health Notifications"
         },
         "data_description": {
-          "mod_os": "Turning a module off removes its device and settings. To pause one instead, use its Auto update switch."
+          "mod_os": "Turning a module off removes its device and settings. To pause one instead, use its Auto update switch.",
+          "mod_ihn": "Emails a report (hourly or daily) when integrations fail to set up. Needs email or a notify service – you are taken to Email if neither is set up."
         }
       },
       "find_watchdogs": {
@@ -96,6 +98,27 @@
         "description": "Optional: also send every alert to a notify service or notify entity on this box (Pushover, Telegram, ntfy, a mobile app…). Clear it to turn this off.",
         "data": {
           "notify_service": "Notify service"
+        }
+      },
+      "ihn_email": {
+        "title": "Email for Integration Health Notifications",
+        "description": "Integration Health Notifications sends its reports by email, and no email is set up yet. Fill this in to finish turning it on (the module is saved either way – reports start once email works). Use Email – Send test on the HA Auto Maintenance device to check.",
+        "data": {
+          "email_to": "Send to",
+          "smtp_host": "SMTP server",
+          "smtp_port": "Port",
+          "smtp_security": "Security",
+          "smtp_user": "Username",
+          "smtp_password": "Password",
+          "email_from": "From address",
+          "location_name": "Location name"
+        },
+        "data_description": {
+          "email_to": "One or more addresses, separated by commas. Leave empty to turn email off.",
+          "smtp_port": "587 for STARTTLS, 465 for SSL.",
+          "smtp_password": "Leave blank to keep the saved password.",
+          "email_from": "Optional – defaults to the username.",
+          "location_name": "Shown at the start of every subject, e.g. [Smith Residence]. Defaults to this Home Assistant's name."
         }
       }
     },

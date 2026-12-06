@@ -9,13 +9,14 @@ from homeassistant.helpers.entity import Entity, EntityCategory
 from .const import DOMAIN, NAME, SIGNAL_UPDATE, VERSION
 from .manager import Manager
 
-from .settings import DEV_CORE, DEV_OS, DEV_OTHER, DEV_UTILITIES
+from .settings import DEV_CORE, DEV_IHN, DEV_OS, DEV_OTHER, DEV_UTILITIES
 
 DEVICE_NAMES = {
     DEV_CORE: NAME,
     DEV_OS: f"{NAME} – OS Updates",
     DEV_OTHER: f"{NAME} – Other Updates",
     DEV_UTILITIES: f"{NAME} – Utilities",
+    DEV_IHN: f"{NAME} – Integration Health Notifications",
 }
 
 

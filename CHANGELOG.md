@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0b1
+
+**New: Integration Health Notifications** (gear → Modules, off by default)
+- Its own device. Watches every integration entry and emails a report **hourly** or **daily at a set time** (default daily 07:00) with **New problems**, **Still failing** (Reminders) and **Back to normal**, grouped by integration with the affected entries.
+- Problems: failed to set up / retrying / migration error / failed to unload, lasting at least **Alert after** (default 30 min). Disabled entries ignored; nothing judged for 15 minutes after a start.
+- **Watch:** all integrations, or a **Pick list** with a watch switch and a back-to-normal switch per integration (on by default).
+- **Integration problems** sensor and **Send report now** button.
+- Turning it on with no email or notify service set up goes straight to the Email page.
+
 ## 0.2.1
 
 - The *HA Auto Maintenance update not installed* Repair now says to install the update from **Settings → Marketplace**, or to check the automation you use to keep it updated (it no longer names a specific automation).

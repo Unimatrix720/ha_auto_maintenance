@@ -81,10 +81,10 @@ class Notifier:
             return
         self.hass.async_create_task(self.async_send(subject, body))
 
-    async def async_send(self, subject: str, body: str) -> bool:
+    async def async_send(self, subject: str, body: str, footer: bool = True) -> bool:
         """Send now. Returns True if every configured channel worked."""
         full_subject = f"[{self.location()}] {subject}"
-        text = f"{body}\n\n– {NAME} on {self.location()}"
+        text = f"{body}\n\n– {NAME} on {self.location()}" if footer else body
         errors: list[str] = []
         if self.email_configured:
             try:

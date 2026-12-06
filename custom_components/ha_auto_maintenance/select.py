@@ -11,6 +11,10 @@ from homeassistant.util import slugify
 from . import HamConfigEntry
 from .const import (
     CONF_EMAIL_SUMMARY,
+    CONF_IHN_SCHEDULE,
+    CONF_IHN_WATCH,
+    IHN_SCHEDULE_LABELS,
+    IHN_WATCH_LABELS,
     CONF_OTHER_INT_MODE,
     CONF_RB_TYPE,
     MODE_LABELS,
@@ -19,7 +23,7 @@ from .const import (
     UPD_OTHER,
 )
 from .entity import HamEntity, OptionEntity
-from .settings import DEV_CORE, DEV_OTHER, DEV_UTILITIES, REBOOT_TYPE_LABELS, SwitchSetting
+from .settings import DEV_CORE, DEV_IHN, DEV_OTHER, DEV_UTILITIES, REBOOT_TYPE_LABELS, SwitchSetting
 
 
 async def async_setup_entry(
@@ -44,6 +48,13 @@ async def async_setup_entry(
     if mgr.module_on(UPD_OTHER):
         for domain in mgr.integration_domains():
             entities.append(IntegrationModeSelect(mgr, domain))
+    if mgr.ihn_module:
+        entities += [
+            LabelSelect(mgr, SwitchSetting(CONF_IHN_WATCH, DEV_IHN, "Watch", "ihn_watch", "mdi:format-list-checks"),
+                        IHN_WATCH_LABELS),
+            LabelSelect(mgr, SwitchSetting(CONF_IHN_SCHEDULE, DEV_IHN, "Email schedule", "ihn_email_schedule",
+                                           "mdi:calendar-clock"), IHN_SCHEDULE_LABELS),
+        ]
     async_add_entities(entities)
     mgr_ = entry.runtime_data
     mgr_.platforms_ok.add("select")

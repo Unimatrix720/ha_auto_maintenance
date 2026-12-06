@@ -11,7 +11,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity import EntityCategory
 
 from .const import UPD_OS
-from .entity import DEV_CORE, DEV_OS, DEV_OTHER, DEV_UTILITIES, HamEntity
+from .entity import DEV_CORE, DEV_IHN, DEV_OS, DEV_OTHER, DEV_UTILITIES, HamEntity
 from .manager import Manager
 from .updates import Updater
 
@@ -25,6 +25,8 @@ async def async_setup_entry(
         entities += [RunButton(mgr, upd), StopButton(mgr, upd), ResetRunButton(mgr, upd)]
     if mgr.reboot_module:
         entities.append(RebootNowButton(mgr))
+    if mgr.ihn_module:
+        entities.append(IhnReportButton(mgr))
     async_add_entities(entities)
     mgr_ = entry.runtime_data
     mgr_.platforms_ok.add("button")
@@ -72,6 +74,21 @@ class ResetRunButton(_Button):
 
     async def async_press(self) -> None:
         self.upd.reset_month()
+
+
+class IhnReportButton(_Button):
+    """Integration Health Notifications: send the report now (always sends,
+    even with nothing to report)."""
+
+    _attr_icon = "mdi:email-fast-outline"
+
+    def __init__(self, mgr: Manager) -> None:
+        super().__init__(mgr, DEV_IHN, "ihn_send_report", "Send report now", "ihn_send_report")
+
+    async def async_press(self) -> None:
+        if not self.mgr.notifier.configured:
+            raise HomeAssistantError("Set up email or a notify service first (HA Auto Maintenance → Configure → Email).")
+        await self.mgr.ihn.async_report("Manual", manual=True)
 
 
 class TestEmailButton(_Button):
