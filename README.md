@@ -12,7 +12,7 @@ Hands-off monthly maintenance for Home Assistant boxes:
 
 Everything is set up in the UI. Nothing goes in `configuration.yaml`. The integration never contacts any outside server: the Marketplace (HACS) checks GitHub for new versions, and alerts go only to the mail server / notify service you configure.
 
-> **Version:** 0.2.0b5 (pre-release). Screenshots will be added in a later release.
+> **Version:** 0.2.0. Screenshots will be added in a later release.
 
 ---
 
@@ -30,11 +30,12 @@ Everything is set up in the UI. Nothing goes in `configuration.yaml`. The integr
 11. [Entities](#entities)
 12. [Actions](#actions)
 13. [Repairs](#repairs)
-14. [Moving from 0.1.x](#moving-from-01x)
-15. [Moving from the PlotAV YAML automations](#moving-from-the-plotav-yaml-automations)
-16. [Keeping this integration updated](#keeping-this-integration-updated)
-17. [Testing new versions (pre-releases)](#testing-new-versions-pre-releases)
-18. [Troubleshooting](#troubleshooting)
+14. [Installing on a client](#installing-on-a-client)
+15. [Moving from 0.1.x](#moving-from-01x)
+16. [Moving from the PlotAV YAML automations](#moving-from-the-plotav-yaml-automations)
+17. [Keeping this integration updated](#keeping-this-integration-updated)
+18. [Testing new versions (pre-releases)](#testing-new-versions-pre-releases)
+19. [Troubleshooting](#troubleshooting)
 
 ---
 
@@ -48,7 +49,7 @@ Everything is set up in the UI. Nothing goes in `configuration.yaml`. The integr
 
 ## Installation
 
-1. In the Marketplace (HACS), open the **⋮** menu → **Custom repositories**.
+1. **Settings → Marketplace**, open the **⋮** menu → **Custom repositories**.
 2. Repository: `https://github.com/Unimatrix720/ha_auto_maintenance`, Type: **Integration** → **Add**.
 3. Search the Marketplace for **HA Auto Maintenance** → **Download**.
 4. **Restart Home Assistant.**
@@ -352,6 +353,20 @@ A watchdog watches one entity and restarts one add-on when that entity stays dow
 ## Moving from 0.2.0b3 or earlier
 
 **HACS is called the Marketplace** (as in Home Assistant). Updating moves the settings automatically, keeping their values: `switch.…_other_hacs` → `switch.…_other_marketplace`, `number.…_other_hacs_age` → `number.…_other_marketplace_age`. The old entities are removed – update dashboard cards that used them.
+
+## Installing on a client
+
+A checklist for a production box (only full releases – leave the repository's **Pre-release** switch **off**):
+
+1. **Install** (see [Installation](#installation)) and restart Home Assistant.
+2. **Old YAML**: if the box had the PlotAV YAML automations, the *Old PlotAV automations are also running* Repair lists them – turn those off. **Keep PlotAV Update Self Update (v1.3+)**: it installs new full releases of this integration at 12:15am.
+3. **Email** (gear → Email): your alerts mail account, a **new app password named after this client**, **Location name = the client's name** (it starts every subject). Press **Email – Send test**.
+4. **Watchdogs** (gear → Find watchdogs): tick each Zigbee2MQTT bridge with its add-on. Add Mosquitto / Z-Wave JS if the box has them.
+5. **UPS** (gear → UPS), if the client has one on this box.
+6. **Automatic backups**: set them up in Settings → System → Backups (otherwise a Repair reminds you).
+7. **Other Updates → Integrations**: check each integration's dropdown and order; disable or exclude anything that must not update.
+8. **Schedule**: check the day and times on OS Updates, Other Updates and Utilities (defaults: 26th, OS 1–3am, Other 2–6am, reboot on the 13th at 2am).
+9. After the first run: check the summary email / status history, and keep a **Download diagnostics** file if anything looks off.
 
 ## Moving from 0.1.x
 

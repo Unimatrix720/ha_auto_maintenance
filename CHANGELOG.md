@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.0 – First full release
+
+The first release for client boxes: 0.2.0b5 with no code changes. Highlights of the 0.2 betas:
+
+- **OS Updates** (Core with a backup first, then OS – rebooted into and verified) and **Other Updates** (add-ons, Marketplace items and every integration's update entities), each with its own monthly schedule; never at the same time.
+- **Per integration:** Off / Night window / Any time, minimum release age with catch-up, and an **order** (1–10); add-ons and Marketplace have an order too. Zigbee / Z-Wave networks update in parallel lanes, one device at a time per network. One host reboot after the last add-on / Marketplace stage.
+- **Safety:** health checks before, during and after a run; UPS pause; Stop lets every lane finish its current item; never starts on top of another install; missed starts run when HA is back.
+- **Watchdogs** per Zigbee2MQTT bridge / add-on, holding off for their own network and during coordinator firmware.
+- **Alerts:** progress notifications, logbook, email (SMTP) and/or a notify service; Repairs for problems; Download diagnostics.
+- **Schedule – Reset this month's run** for testing a new time.
+- Requires Home Assistant 2026.11 or newer.
+
 ## 0.2.0b5
 
 **New**
