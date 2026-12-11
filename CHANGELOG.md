@@ -1,6 +1,9 @@
 # Changelog
 
-## 0.3.1b1
+## 0.3.1
+
+Full release of 0.3.1b1 (no code changes).
+
 
 **Integration Health Notifications**
 - **Email – Schedule** can now be **Weekly**, with **Email – Weekly day** (default Monday). *Daily email time* is now **Email – Time** (used for Daily and Weekly).

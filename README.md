@@ -13,7 +13,7 @@ Hands-off monthly maintenance for Home Assistant boxes:
 
 Everything is set up in the UI. Nothing goes in `configuration.yaml`. The integration never contacts any outside server: the Marketplace (HACS) checks GitHub for new versions, and alerts go only to the mail server / notify service you configure.
 
-> **Version:** 0.3.1b1 (pre-release). Screenshots will be added in a later release.
+> **Version:** 0.3.1. Screenshots will be added in a later release.
 
 ---
 
