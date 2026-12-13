@@ -39,7 +39,11 @@ from .const import (
     CONF_OTHER_INT_MODE,
     CONF_OTHER_TIMEOUT,
     MARKETPLACE_PLATFORMS,
-    MODE_NIGHT,
+    CONF_OTHER_FOLLOW_HOURS,
+    CONF_OTHER_FOLLOW_OS,
+    CONF_OTHER_INT_ORDER,
+    default_int_mode,
+    default_int_order,
     PHASE1_GROUPS,
     SUMMARY_EVERY,
     SUMMARY_OFF,
@@ -200,9 +204,50 @@ class Manager:
     @callback
     def async_set_option(self, key: str, value) -> None:
         """Save one setting (from a device-page entity)."""
-        self.hass.config_entries.async_update_entry(
-            self.entry, options={**DEFAULT_OPTIONS, **self.entry.options, key: value}
-        )
+        new = {**DEFAULT_OPTIONS, **self.entry.options, key: value}
+        new = self._follow_os(new, key)
+        self.hass.config_entries.async_update_entry(self.entry, options=new)
+
+    def _follow_os(self, opts: dict, key: str) -> dict:
+        """Other Updates follows OS Updates: start = OS start + hours (same
+        day, or the next day past midnight); stop-by keeps the window length.
+        Changing Other's own day / start by hand turns following off."""
+        if not opts.get(CONF_OTHER_FOLLOW_OS):
+            return opts
+        if key in ("other_day", "other_start"):
+            self.tracker.log("Other Updates: schedule changed by hand – no longer follows OS Updates")
+            return {**opts, CONF_OTHER_FOLLOW_OS: False}
+        if key not in ("os_day", "os_start", CONF_OTHER_FOLLOW_OS, CONF_OTHER_FOLLOW_HOURS):
+            return opts
+
+        def minutes(value: str) -> int:
+            h, m, *_ = (int(p) for p in str(value).split(":") + ["0"])
+            return h * 60 + m
+
+        os_start = minutes(opts["os_start"])
+        length = (minutes(opts["other_stop"]) - minutes(opts["other_start"])) % (24 * 60) or 24 * 60
+        start = os_start + int(opts.get(CONF_OTHER_FOLLOW_HOURS) or 0) * 60
+        day = int(opts["os_day"])
+        if start >= 24 * 60:
+            start -= 24 * 60
+            if day < 28:
+                day += 1
+            else:
+                self.tracker.log(
+                    "Other Updates: OS Updates + hours passes midnight on the 28th – the day can't move "
+                    "to the 29th, so Other Updates keeps the 28th (it starts before OS Updates that day)"
+                )
+        stop = (start + length) % (24 * 60)
+        hhmm = lambda m: f"{m // 60:02d}:{m % 60:02d}:00"  # noqa: E731
+        new = {**opts, "other_day": day, "other_start": hhmm(start), "other_stop": hhmm(stop)}
+        if (new["other_day"], new["other_start"], new["other_stop"]) != (
+            opts["other_day"], opts["other_start"], opts["other_stop"]
+        ):
+            self.tracker.log(
+                f"Other Updates now starts {hhmm(start)[:5]} on the {day}{_suffix(day)} "
+                f"(follows OS Updates + {int(opts.get(CONF_OTHER_FOLLOW_HOURS) or 0)} h), stop-by {hhmm(stop)[:5]}"
+            )
+        return new
 
     @callback
     def async_set_integration_option(self, key: str, domain: str, value) -> None:
@@ -494,12 +539,16 @@ class Manager:
             return
         modes = dict(self.options.get(CONF_OTHER_INT_MODE) or {})
         ages = dict(self.options.get(CONF_OTHER_INT_AGE) or {})
+        orders = dict(self.options.get(CONF_OTHER_INT_ORDER) or {})
         for d in new:
-            modes.setdefault(d, MODE_NIGHT)
+            modes.setdefault(d, default_int_mode(d))  # Zigbee / Z-Wave / Matter: any time
             ages.setdefault(d, 0)
+            orders.setdefault(d, default_int_order(d))  # ... and order 3
         self.tracker.log(f"New integration(s) with updates: {', '.join(sorted(new))}")
         self.hass.config_entries.async_update_entry(
-            self.entry, options={**self.entry.options, CONF_OTHER_INT_MODE: modes, CONF_OTHER_INT_AGE: ages}
+            self.entry,
+            options={**self.entry.options, CONF_OTHER_INT_MODE: modes, CONF_OTHER_INT_AGE: ages,
+                     CONF_OTHER_INT_ORDER: orders},
         )
         self.integration_entities |= new  # avoid repeating before the reload
         self.hass.config_entries.async_schedule_reload(self.entry.entry_id)
@@ -839,3 +888,9 @@ def _best_match(text: str, addons: dict[str, str]) -> tuple[str | None, bool]:
 @callback
 def _is_update_entity(event_data) -> bool:
     return str(event_data.get("entity_id", "")).startswith("update.")
+
+
+def _suffix(day: int) -> str:
+    if 10 <= day % 100 <= 20:
+        return "th"
+    return {1: "st", 2: "nd", 3: "rd"}.get(day % 10, "th")

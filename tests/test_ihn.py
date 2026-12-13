@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
@@ -189,6 +189,8 @@ async def test_send_report_now_with_nothing_to_report(hass: HomeAssistant) -> No
 
 
 async def test_daily_schedule_sends_at_the_set_time(hass: HomeAssistant, freezer) -> None:
+    # a fixed mid-month Tuesday, so no maintenance restart / update window lands in the jump
+    freezer.move_to(dt_util.as_utc(datetime(2026, 6, 16, 12, 0, tzinfo=dt_util.get_default_time_zone())))
     entry = await _setup(hass, _opts(mod_ihn=True, ihn_time="07:00:00", **EMAIL))
     ihn = entry.runtime_data.ihn
     with patch.object(ihn, "async_report", AsyncMock(return_value=True)) as report:

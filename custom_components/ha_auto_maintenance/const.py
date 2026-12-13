@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "ha_auto_maintenance"
 NAME = "HA Auto Maintenance"
-VERSION = "0.3.1"
+VERSION = "0.3.2b1"
 
 SIGNAL_UPDATE = f"{DOMAIN}_update"
 STORAGE_VERSION = 1
@@ -143,6 +143,24 @@ SMTP_STARTTLS = "starttls"
 SMTP_SSL = "ssl"
 SMTP_NONE = "none"
 
+# 0.3.2: Other Updates follows OS Updates (start = OS start + hours)
+CONF_OTHER_FOLLOW_OS = "other_follow_os"
+CONF_OTHER_FOLLOW_HOURS = "other_follow_hours"
+# 0.3.2 changed defaults; boxes set up before keep what they had (see __init__)
+CONF_DEFAULTS_VERSION = "defaults_version"
+DEFAULTS_VERSION = 2
+# Zigbee / Z-Wave / Matter networks: slow OTAs – any time, after everything else
+SLOW_NETWORK_DOMAINS = ("mqtt", "zha", "zwave_js", "matter")
+
+
+def default_int_mode(domain: str) -> str:
+    return MODE_ANYTIME if domain in SLOW_NETWORK_DOMAINS else MODE_NIGHT
+
+
+def default_int_order(domain: str) -> int:
+    return 3 if domain in SLOW_NETWORK_DOMAINS else 1
+
+
 DEFAULT_OPTIONS: dict = {
     CONF_NOTIFY: True,
     CONF_KEEP_SUMMARY: True,
@@ -190,10 +208,10 @@ DEFAULT_OPTIONS: dict = {
     CONF_OS_CORE: True,
     CONF_OS_CORE_BACKUP: True,
     CONF_OS_OS: True,
-    CONF_OS_AGE: 3,
+    CONF_OS_AGE: 0,
     "other_day": 26,
-    "other_start": "02:00:00",
-    "other_stop": "06:00:00",
+    "other_start": "03:00:00",
+    "other_stop": "07:00:00",
     "other_retry_nights": 1,
     "other_catchup": 2,
     CONF_OTHER_ADDONS: True,
@@ -202,7 +220,10 @@ DEFAULT_OPTIONS: dict = {
     CONF_OTHER_ADDON_ORDER: 1,
     CONF_OTHER_MARKETPLACE: True,
     CONF_OTHER_MARKETPLACE_AGE: 0,
-    CONF_OTHER_MARKETPLACE_ORDER: 1,
+    CONF_OTHER_MARKETPLACE_ORDER: 2,
+    CONF_OTHER_FOLLOW_OS: True,
+    CONF_OTHER_FOLLOW_HOURS: 2,
+    CONF_DEFAULTS_VERSION: DEFAULTS_VERSION,
     CONF_OTHER_INT_MODE: {},
     CONF_OTHER_INT_AGE: {},
     CONF_OTHER_INT_ORDER: {},

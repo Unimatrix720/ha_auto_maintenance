@@ -14,6 +14,8 @@ from .const import (
     CONF_EMAIL_WD_REBOOT,
     CONF_HEALTH_CHECK,
     CONF_IHN_AFTER,
+    CONF_OTHER_FOLLOW_HOURS,
+    CONF_OTHER_FOLLOW_OS,
     CONF_IHN_BACK,
     CONF_IHN_TIME,
     CONF_HEALTH_WAIT,
@@ -114,6 +116,8 @@ NUMBERS = [
     NumberSetting(CONF_OS_AGE, DEV_OS, "Release age – Minimum", "os_release_age", "mdi:timer-sand", 0, 60, "days"),
     # Other Updates
     *_OTHER_NUM,
+    NumberSetting(CONF_OTHER_FOLLOW_HOURS, DEV_OTHER, "Schedule – Hours after OS Updates", "other_follow_hours",
+                  "mdi:clock-plus-outline", 0, 12, "h"),
     NumberSetting(CONF_OTHER_ADDON_AGE, DEV_OTHER, "Add-ons – Minimum release age", "other_addon_age", "mdi:timer-sand", 0, 60, "days"),
     NumberSetting(CONF_OTHER_ADDON_ORDER, DEV_OTHER, "Add-ons – Order", "other_addon_order", "mdi:order-numeric-ascending", 1, 10),
     NumberSetting(CONF_OTHER_MARKETPLACE_AGE, DEV_OTHER, "Marketplace – Minimum release age", "other_marketplace_age", "mdi:timer-sand", 0, 60, "days"),
@@ -143,6 +147,7 @@ SWITCHES = [
     SwitchSetting(CONF_OS_CORE_BACKUP, DEV_OS, "Core – Back up first", "os_core_backup", "mdi:backup-restore"),
     SwitchSetting(CONF_OS_OS, DEV_OS, "OS – Update", "os_os_update", "mdi:chip"),
     # Other Updates
+    SwitchSetting(CONF_OTHER_FOLLOW_OS, DEV_OTHER, "Schedule – Follow OS Updates", "other_follow_os", "mdi:link-variant"),
     SwitchSetting(CONF_OTHER_ADDONS, DEV_OTHER, "Add-ons – Update", "other_addons_update", "mdi:puzzle"),
     SwitchSetting(CONF_OTHER_ADDON_BACKUP, DEV_OTHER, "Add-ons – Back up first", "other_addon_backup", "mdi:backup-restore"),
     SwitchSetting(CONF_OTHER_MARKETPLACE, DEV_OTHER, "Marketplace – Update", "other_marketplace_update", "mdi:package-variant"),

@@ -23,7 +23,7 @@ from .const import (
     CONF_OTHER_INT_MODE,
     CONF_RB_TYPE,
     MODE_LABELS,
-    MODE_NIGHT,
+    default_int_mode,
     SUMMARY_LABELS,
     UPD_OTHER,
 )
@@ -108,7 +108,7 @@ class IntegrationModeSelect(HamEntity, SelectEntity):
 
     @property
     def current_option(self) -> str | None:
-        mode = (self.mgr.options.get(CONF_OTHER_INT_MODE) or {}).get(self.int_domain, MODE_NIGHT)
+        mode = (self.mgr.options.get(CONF_OTHER_INT_MODE) or {}).get(self.int_domain, default_int_mode(self.int_domain))
         return MODE_LABELS.get(mode)
 
     async def async_select_option(self, option: str) -> None:

@@ -158,8 +158,8 @@ async def test_age_per_version_and_catchup(hass: HomeAssistant, lane_install) ->
     mgr.store.data["seen_v"]["i:mqtt:16909060"] = old  # shared by every device on that version
     mgr.store.data["waiting_since"]["update.new_sw"] = (dt_util.utcnow() - timedelta(days=11)).isoformat()
     plans = {p["name"]: p["plan"] for p in upd.preview()}
-    assert plans["update.sw_0"] == plans["update.sw_1"] == "will install"
-    assert plans["update.new_sw"] == "will install (catch-up)"
+    assert plans["update.sw_0"] == plans["update.sw_1"] == "will install (any time)"
+    assert plans["update.new_sw"].startswith("will install") and "catch-up" in plans["update.new_sw"]
     await _run(upd)
     assert set(lane_install["order"]) == {"update.sw_0", "update.sw_1", "update.new_sw"}
     assert upd.run["results"]["update.new_sw"]["catchup"] is True
@@ -421,17 +421,17 @@ async def test_schedule_should_start(hass: HomeAssistant) -> None:
     tz = dt_util.get_default_time_zone()
     os_upd, other = mgr.updaters["os"], mgr.updaters["other"]
     assert os_upd.should_start(datetime(2026, 12, 26, 1, 0, tzinfo=tz))
-    assert other.should_start(datetime(2026, 12, 26, 2, 0, tzinfo=tz))
-    assert not other.should_start(datetime(2026, 12, 27, 2, 0, tzinfo=tz))
+    assert other.should_start(datetime(2026, 12, 26, 3, 0, tzinfo=tz))
+    assert not other.should_start(datetime(2026, 12, 27, 3, 0, tzinfo=tz))
     other.run = {"kind": "scheduled", "month": "2026-12", "state": "unfinished", "results": {}}
-    assert other.should_start(datetime(2026, 12, 27, 2, 0, tzinfo=tz))
+    assert other.should_start(datetime(2026, 12, 27, 3, 0, tzinfo=tz))
     mgr.set_switch("auto_os", False)
     assert not os_upd.should_start(datetime(2026, 12, 26, 1, 0, tzinfo=tz))
     nxt = other.next_run(datetime(2026, 12, 1, tzinfo=tz))
-    assert (nxt.day, nxt.hour) == (27, 2)  # unfinished this month: next is the retry night
+    assert (nxt.day, nxt.hour) == (27, 3)  # unfinished this month: next is the retry night
     other.run = None
     nxt = other.next_run(datetime(2026, 12, 1, tzinfo=tz))
-    assert (nxt.day, nxt.hour) == (26, 2)
+    assert (nxt.day, nxt.hour) == (26, 3)
 
 
 # ------------------------------------------------------------------ 0.2.0b2
@@ -457,13 +457,23 @@ async def test_order_is_strict(hass: HomeAssistant, lane_install) -> None:
     assert lane_install["max_overall"] == 1  # each stage had one lane at a time here
 
 
-async def test_order_default_all_one_runs_in_parallel(hass: HomeAssistant, lane_install) -> None:
+async def test_order_default_zigbee_after_everything_else(hass: HomeAssistant, lane_install) -> None:
     await _add_device_update(hass, "update.slzb_core", "smlight", "slzb")
     await _add_device_update(hass, "update.sw_0", "mqtt", "sw0", device_ident="sw0")
     entry = await _setup(hass)
     upd = entry.runtime_data.updaters["other"]
     assert hass.states.get("number.ha_auto_maintenance_other_integration_smlight_order").state == "1.0"
+    assert hass.states.get("number.ha_auto_maintenance_other_integration_mqtt_order").state == "3.0"
     await _run(upd)
+    assert lane_install["order"] == ["update.slzb_core", "update.sw_0"]
+    assert lane_install["max_overall"] == 1
+
+
+async def test_same_order_runs_lanes_in_parallel(hass: HomeAssistant, lane_install) -> None:
+    await _add_device_update(hass, "update.slzb_core", "smlight", "slzb")
+    await _add_device_update(hass, "update.sw_0", "mqtt", "sw0", device_ident="sw0")
+    entry = await _setup(hass, _opts(other_int_order={"mqtt": 1}))
+    await _run(entry.runtime_data.updaters["other"])
     assert lane_install["max_overall"] == 2
 
 

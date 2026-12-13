@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.3.2b1
+
+**Fix – Zigbee / Z-Wave OTAs marked "failed"** ("Install finished but the update is still pending"). An OTA can take a moment to show *installing* and then runs for many minutes. An item now fails only if it's neither installing nor done for 5 minutes in a row; once it's installing it gets up to *Run – Timeout per item*.
+
+**Other Updates follows OS Updates**
+- New **Schedule – Follow OS Updates** (switch) and **Schedule – Hours after OS Updates** (default 2 h) on the Other Updates device.
+- Changing OS Updates' day or start time moves Other Updates' day and start to OS start + hours; stop-by keeps the window length. Past midnight → next day, but never past the 28th (it stays put and the logbook says why).
+- Changing Other Updates' own day or start time turns following off. Every change is in the logbook.
+
+**New defaults** (new installs and newly found integrations only):
+- Zigbee2MQTT (MQTT), ZHA, Z-Wave JS and Matter: *Any time*, order 3.
+- Marketplace order 2; add-ons and every other integration order 1.
+- OS Updates *Release age – Minimum* 0 days (was 3).
+- OS Updates 01:00–03:00; Other Updates 03:00–07:00, following OS Updates.
+
+**Existing installs keep their current settings** – nothing changes on upgrade, and *Follow OS Updates* starts off. Turn it on, or change the integration modes / orders, on the device pages if you want the new behaviour.
+
 ## 0.3.1
 
 Full release of 0.3.1b1 (no code changes).

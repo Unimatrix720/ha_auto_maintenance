@@ -53,6 +53,8 @@ from .const import (
     CONF_OTHER_INT_AGE,
     CONF_OTHER_INT_MODE,
     CONF_OTHER_INT_ORDER,
+    default_int_mode,
+    default_int_order,
     CONF_OTHER_PAUSE,
     CONF_OTHER_REBOOT,
     CONF_OTHER_TIMEOUT,
@@ -385,7 +387,7 @@ class Updater:
         return self.int_mode(domain) != MODE_OFF
 
     def int_mode(self, domain: str) -> str:
-        return (self.options.get(CONF_OTHER_INT_MODE) or {}).get(domain, MODE_NIGHT)
+        return (self.options.get(CONF_OTHER_INT_MODE) or {}).get(domain, default_int_mode(domain))
 
     def item_mode(self, group: str, domain: str) -> str:
         """Night window or any time (system / phase 1 are always night)."""
@@ -412,7 +414,7 @@ class Updater:
         return {d for _, d in self._installing.values()}
 
     def int_order(self, domain: str) -> int:
-        return int((self.options.get(CONF_OTHER_INT_ORDER) or {}).get(domain, 1))
+        return int((self.options.get(CONF_OTHER_INT_ORDER) or {}).get(domain, default_int_order(domain)))
 
     def item_order(self, group: str, domain: str) -> int:
         """Stage 1–10 (OS Updates: always 0)."""
@@ -1298,16 +1300,35 @@ class Updater:
                 return R_INSTALLED, None
             return R_FAILED, str(err) or type(err).__name__
 
-        # some installs (firmware) keep going after the service returns
+        # Firmware keeps going after the service returns, and a Zigbee /
+        # Z-Wave OTA only reports "installing" a little later. Failed only
+        # when it's neither installing nor done for REFRESH_WAIT in a row
+        # (refreshing the entity meanwhile); once it's installing, wait for it.
         limit = dt_util.utcnow() + timedelta(seconds=timeout)
+        idle_since: datetime | None = None
+        last_refresh: datetime | None = None
         while dt_util.utcnow() < limit:
             if self._is_done(eid, target):
                 return R_INSTALLED, None
             st = self.hass.states.get(eid)
-            if st is None or not is_truthy_progress(st.attributes.get("in_progress")):
-                if await self._confirm_done(eid, target):
-                    return R_INSTALLED, None
-                return R_FAILED, "Install finished but the update is still pending"
+            now = dt_util.utcnow()
+            if st is not None and is_truthy_progress(st.attributes.get("in_progress")):
+                idle_since = None
+            else:
+                if idle_since is None:
+                    idle_since = now
+                elif (now - idle_since).total_seconds() >= REFRESH_WAIT:
+                    return R_FAILED, "Install finished but the update is still pending"
+                if last_refresh is None or (now - last_refresh).total_seconds() >= REFRESH_POLL:
+                    last_refresh = now
+                    try:
+                        await self.hass.services.async_call(
+                            "homeassistant", "update_entity", {"entity_id": eid}, blocking=True
+                        )
+                    except Exception:  # noqa: BLE001
+                        pass
+                    if self._is_done(eid, target):
+                        return R_INSTALLED, None
             await asyncio.sleep(POLL)
         return R_TIMED_OUT, f"Still installing after {self.timeout_min} min"
 

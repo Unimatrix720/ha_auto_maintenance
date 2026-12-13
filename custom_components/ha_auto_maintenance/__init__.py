@@ -41,6 +41,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry: HamConfigEntry) -> bool:
     """Set up from a config entry."""
     _migrate_options(hass, entry)
+    _keep_pre_032_defaults(hass, entry)
     _rename_entity_ids(hass, entry)
     manager = Manager(hass, entry)
     await manager.async_setup()
@@ -138,6 +139,41 @@ def _rename_entity_ids(hass: HomeAssistant, entry: ConfigEntry) -> None:
         new_id = f"{domain}.{prefix}{new}"
         if reg.async_get(new_id) is None:
             reg.async_update_entity(ent.entity_id, new_entity_id=new_id)
+
+
+def _keep_pre_032_defaults(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """0.3.2 changed some defaults (Marketplace order 2, Zigbee / Z-Wave /
+    Matter any time + order 3, OS release age 0, Other Updates 03:00–07:00
+    following OS Updates). A box set up before keeps what it was running:
+    anything it hadn't saved is saved with the old default."""
+    from .const import (
+        CONF_DEFAULTS_VERSION,
+        CONF_OS_AGE,
+        CONF_OTHER_FOLLOW_OS,
+        CONF_OTHER_INT_MODE,
+        CONF_OTHER_INT_ORDER,
+        CONF_OTHER_MARKETPLACE_ORDER,
+        DEFAULTS_VERSION,
+        MODE_NIGHT,
+    )
+
+    opts = dict(entry.options)
+    if opts.get(CONF_DEFAULTS_VERSION, 1) >= DEFAULTS_VERSION:
+        return
+    opts.setdefault(CONF_OTHER_MARKETPLACE_ORDER, 1)
+    opts.setdefault(CONF_OS_AGE, 3)
+    opts.setdefault("other_start", "02:00:00")
+    opts.setdefault("other_stop", "06:00:00")
+    opts.setdefault(CONF_OTHER_FOLLOW_OS, False)
+    modes = dict(opts.get(CONF_OTHER_INT_MODE) or {})
+    orders = dict(opts.get(CONF_OTHER_INT_ORDER) or {})
+    for domain in list(modes) + list(orders):
+        modes.setdefault(domain, MODE_NIGHT)
+        orders.setdefault(domain, 1)
+    opts[CONF_OTHER_INT_MODE] = modes
+    opts[CONF_OTHER_INT_ORDER] = orders
+    opts[CONF_DEFAULTS_VERSION] = DEFAULTS_VERSION
+    hass.config_entries.async_update_entry(entry, options=opts)
 
 
 def _remove_stale(hass: HomeAssistant, entry: ConfigEntry, manager: Manager) -> None:

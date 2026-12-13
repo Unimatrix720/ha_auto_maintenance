@@ -10,7 +10,7 @@ from . import HamConfigEntry
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.util import slugify
 
-from .const import CONF_OTHER_INT_AGE, CONF_OTHER_INT_ORDER, UPD_OTHER
+from .const import CONF_OTHER_INT_AGE, CONF_OTHER_INT_ORDER, UPD_OTHER, default_int_order
 from .entity import HamEntity, OptionEntity, WatchdogOptionEntity
 from .settings import DEV_OTHER
 from .settings import NUMBERS, WATCHDOG_NUMBERS, device_enabled
@@ -113,7 +113,7 @@ class IntegrationOrderNumber(HamEntity, NumberEntity):
 
     @property
     def native_value(self) -> float:
-        return float((self.mgr.options.get(CONF_OTHER_INT_ORDER) or {}).get(self.int_domain, 1))
+        return float((self.mgr.options.get(CONF_OTHER_INT_ORDER) or {}).get(self.int_domain, default_int_order(self.int_domain)))
 
     async def async_set_native_value(self, value: float) -> None:
         self.mgr.async_set_integration_option(CONF_OTHER_INT_ORDER, self.int_domain, int(round(value)))

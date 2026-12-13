@@ -387,19 +387,21 @@ async def test_setup_creates_entities(hass: HomeAssistant) -> None:
         "switch.ha_auto_maintenance_os_core_update": "on",
         "switch.ha_auto_maintenance_os_core_backup": "on",
         "switch.ha_auto_maintenance_os_os_update": "on",
-        "number.ha_auto_maintenance_os_release_age": "3.0",
+        "number.ha_auto_maintenance_os_release_age": "0.0",
         # Other Updates
         "switch.ha_auto_maintenance_other_auto_update": "on",
         "sensor.ha_auto_maintenance_other_status": "Idle",
-        "time.ha_auto_maintenance_other_start": "02:00:00",
-        "time.ha_auto_maintenance_other_stop": "06:00:00",
+        "time.ha_auto_maintenance_other_start": "03:00:00",
+        "time.ha_auto_maintenance_other_stop": "07:00:00",
         "switch.ha_auto_maintenance_other_addons_update": "on",
         "switch.ha_auto_maintenance_other_addon_backup": "on",
         "number.ha_auto_maintenance_other_addon_age": "0.0",
         "number.ha_auto_maintenance_other_addon_order": "1.0",
         "switch.ha_auto_maintenance_other_marketplace_update": "on",
         "number.ha_auto_maintenance_other_marketplace_age": "0.0",
-        "number.ha_auto_maintenance_other_marketplace_order": "1.0",
+        "number.ha_auto_maintenance_other_marketplace_order": "2.0",
+        "switch.ha_auto_maintenance_other_follow_os": "on",
+        "number.ha_auto_maintenance_other_follow_hours": "2.0",
         "number.ha_auto_maintenance_other_run_anytime_days": "5.0",
         "number.ha_auto_maintenance_other_run_timeout": "30.0",
         "switch.ha_auto_maintenance_other_run_reboot": "on",
@@ -434,7 +436,8 @@ async def test_integration_dropdowns_and_ages(hass: HomeAssistant) -> None:
     _add_update(hass, "update.mosquitto_update", "hassio", "core_mosquitto_version_latest")
     entry = await _setup(hass)
     sel = hass.states.get("select.ha_auto_maintenance_other_integration_mqtt_mode")
-    assert sel.state == "Night window"
+    assert sel.state == "Any time"  # Zigbee / Z-Wave / Matter default to any time
+    assert hass.states.get("select.ha_auto_maintenance_other_integration_unifi_mode").state == "Night window"
     assert sel.attributes["options"] == ["Off", "Night window", "Any time"]
     assert hass.states.get("select.ha_auto_maintenance_other_integration_unifi_mode") is not None
     assert hass.states.get("select.ha_auto_maintenance_other_integration_hassio_mode") is None
@@ -594,7 +597,7 @@ async def test_diagnostics_redacts(hass: HomeAssistant) -> None:
     diag = await async_get_config_entry_diagnostics(hass, entry)
     assert diag["options"]["smtp_password"] == "**REDACTED**"
     assert diag["options"]["email_to"] == "**REDACTED**"
-    assert diag["integrations"]["mqtt"]["order"] == 1
+    assert diag["integrations"]["mqtt"]["order"] == 3
     assert "other" in diag["updaters"] and "preview" in diag["updaters"]["other"]
     assert any("kitchen" in k or "update.kitchen_fw" in v for k, v in diag["lanes_now"].items() for v in [", ".join(v)])
 

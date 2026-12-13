@@ -61,7 +61,7 @@ Setup is one click. Defaults (change any time on the device pages):
 | | Default |
 |---|---|
 | OS Updates | 26th, 1:00–3:00am |
-| Other Updates | 26th, 2:00–6:00am; every integration on *Night window* |
+| Other Updates | 26th, 3:00–7:00am (follows OS Updates + 2 h); Zigbee2MQTT / ZHA / Z-Wave JS / Matter on *Any time*, order 3; Marketplace order 2; everything else *Night window*, order 1 |
 | Maintenance Reboot | 13th at 2:00am, host reboot |
 | Watchdogs | None yet – **Configure → Find watchdogs** or **Add watchdog** |
 | Email | Off until you fill in **Configure → Email** |
@@ -111,7 +111,7 @@ Settings live on the device they belong to, under **Configuration**. They save t
 | Schedule – Start time / Stop-by time | 01:00 / 03:00 | Nothing new starts after stop-by |
 | Schedule – Retry nights | 1 | Following nights that continue an unfinished run |
 | Core – Update / Core – Back up first / OS – Update | On / On / On | |
-| Release age – Minimum | 3 days | See [Release age](#release-age-and-catch-up) |
+| Release age – Minimum | 0 days | See [Release age](#release-age-and-catch-up) |
 | Release age – Catch-up (× age) | 2 | 0 = never |
 | **Schedule – Reset this month's run** (button) | | Forgets this month's run so the schedule fires again at the Day / Start time set now – e.g. after changing the time for a test. A start time that has already passed today isn't caught up; it waits for the next start. Does nothing while a run is going (press Stop first). History is kept. |
 
@@ -121,21 +121,23 @@ The Supervisor is never touched – it updates itself.
 
 | Setting | Default | What it does |
 |---|---|---|
-| Schedule – Day / Start / Stop-by / Retry nights | 26 / 02:00 / 06:00 / 1 | Night window |
+| Schedule – Day / Start / Stop-by / Retry nights | 26 / 03:00 / 07:00 / 1 | Night window |
+| **Schedule – Follow OS Updates** | On | Changing OS Updates' day or start time moves Other Updates to OS start + *Hours after OS Updates*; stop-by moves too, keeping the same window length. Past midnight it moves to the next day – but never past the 28th (on the 28th it stays put and the logbook says so). Changing Other Updates' own day or start time turns this off. Every move is in the logbook |
+| **Schedule – Hours after OS Updates** | 2 h | 0–12 |
 | Add-ons – Update / Back up first / Minimum release age | On / On / 0 | |
 | **Add-ons – Order** | 1 | Stage 1–10 for all add-ons (see *How updates run*) |
 | Marketplace – Update / Minimum release age | On / 0 | Marketplace (HACS) items; they show as `marketplace` or `hacs` – both work. This integration itself is always skipped |
-| **Marketplace – Order** | 1 | Stage 1–10 for all Marketplace items |
-| **Integrations – *name* mode** (one per integration) | Night window | **Off** never updated · **Night window** only between start and stop-by (and retry nights) · **Any time** keeps going around the clock after stop-by |
+| **Marketplace – Order** | 2 | Stage 1–10 for all Marketplace items |
+| **Integrations – *name* mode** (one per integration) | *Any time* for Zigbee2MQTT (MQTT), ZHA, Z-Wave JS and Matter; *Night window* for the rest | **Off** never updated · **Night window** only between start and stop-by (and retry nights) · **Any time** keeps going around the clock after stop-by |
 | **Integrations – *name* age** (one per integration) | 0 days | Minimum release age for that integration |
-| **Integrations – *name* order** (one per integration) | 1 | Stage 1–10. **Every integration in a lower order is finished before a higher order starts** (see below) |
+| **Integrations – *name* order** (one per integration) | 3 for MQTT, ZHA, Z-Wave JS and Matter; 1 for the rest | Stage 1–10. **Every integration in a lower order is finished before a higher order starts** (see below) |
 | Run – Any time keeps going for | 5 days | How long *Any time* items keep going after the start; the rest waits for next month |
 | Release age – Catch-up (× age) | 2 | 0 = never |
 | **Schedule – Reset this month's run** (button) | | Same as on OS Updates |
 | Run – Timeout per item / Run – Pause between items | 30 min / 30 s | |
 | Run – Reboot after add-ons / Marketplace | On | One host reboot after the last stage with add-ons / Marketplace items, before that stage's device firmware |
 
-Integrations are found automatically from the update entities on the box. A new one gets its dropdown (Night window), age 0 and order 1 within the hour. To keep one device out, disable its update entity or add it to the **Exclude list**.
+Integrations are found automatically from the update entities on the box. A new one gets its dropdown, age 0 and order (defaults above) within the hour. To keep one device out, disable its update entity or add it to the **Exclude list**.
 
 ### Utilities
 
@@ -209,7 +211,7 @@ Each lane installs **one item at a time**; lanes run **in parallel**. Example: a
 
 ### Rules for every item
 - **Never started on top of another install** – including the item itself, if an earlier attempt timed out but is still running on the device. If it's still busy after the timeout, the run ends as unfinished and continues next time. An item that timed out but finishes later is recorded as installed.
-- **Refresh before calling it failed** – if an install finishes but the entity still shows an update waiting, the entity is asked to refresh and re-checked for up to 5 minutes (some integrations, e.g. SMLIGHT, report the new version slowly).
+- **Failed only after 5 idle minutes** – after the install is sent, an item fails only if it's **neither installing nor done for 5 minutes in a row** (the entity is refreshed every 30 s meanwhile – SMLIGHT reports the new version slowly, Zigbee / Z-Wave OTAs show "installing" a little after they start). Once it's installing, it gets up to *Run – Timeout per item*.
 - **Checked again right before every install** – Stop, a halted run, UPS on battery, the exclude list, the integration's setting and the night window – because waiting for a busy device can take up to the item timeout.
 - A health check runs after every item, **including failed and timed-out ones** (a coordinator that failed to flash can leave its network down – the run stops instead of going on to the next order).
 - The add-on / Marketplace reboot checks Stop and the UPS again right before rebooting.
