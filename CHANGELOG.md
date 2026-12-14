@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.2b2
+
+Adds to 0.3.2b1:
+
+**Heads-up email the day before** – new **Email – Heads-up day before** (default on) and **Email – Heads-up time** (default 07:00) on the main device. The day before a scheduled run it emails what would install, grouped by plan; OS and Other Updates on the same day share one email. Nothing to install → no email (logbook only). On for existing installs too; it only sends where email or a notify service is set up.
+
+**Email – Send to** – the help text now says addresses can be separated by semicolons or commas (both always worked).
+
 ## 0.3.2b1
 
 **Fix – Zigbee / Z-Wave OTAs marked "failed"** ("Install finished but the update is still pending"). An OTA can take a moment to show *installing* and then runs for many minutes. An item now fails only if it's neither installing nor done for 5 minutes in a row; once it's installing it gets up to *Run – Timeout per item*.
@@ -14,10 +22,6 @@
 - Marketplace order 2; add-ons and every other integration order 1.
 - OS Updates *Release age – Minimum* 0 days (was 3).
 - OS Updates 01:00–03:00; Other Updates 03:00–07:00, following OS Updates.
-
-**Heads-up email the day before** – new **Email – Heads-up day before** (default on) and **Email – Heads-up time** (default 07:00) on the main device. The day before a scheduled run it emails what would install, grouped by plan; OS and Other Updates on the same day share one email. Nothing to install → no email (logbook only). On for existing installs too; it only sends where email or a notify service is set up.
-
-**Email – Send to** – the help text now says addresses can be separated by semicolons or commas (both always worked).
 
 **Existing installs keep their current settings** – nothing changes on upgrade, and *Follow OS Updates* starts off. Turn it on, or change the integration modes / orders, on the device pages if you want the new behaviour.
 
