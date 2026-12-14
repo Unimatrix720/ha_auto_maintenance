@@ -40,6 +40,8 @@ CONF_EMAIL_PROBLEMS = "email_problems"
 CONF_EMAIL_SUMMARY = "email_summary"
 CONF_EMAIL_WD_REBOOT = "email_wd_reboot"
 CONF_EMAIL_UPS = "email_ups"
+CONF_EMAIL_HEADSUP = "email_heads_up"
+CONF_EMAIL_HEADSUP_TIME = "email_heads_up_time"
 
 # gear
 CONF_EXCLUDE = "exclude"
@@ -172,6 +174,8 @@ DEFAULT_OPTIONS: dict = {
     CONF_EMAIL_SUMMARY: SUMMARY_PROBLEMS,
     CONF_EMAIL_WD_REBOOT: True,
     CONF_EMAIL_UPS: False,
+    CONF_EMAIL_HEADSUP: True,
+    CONF_EMAIL_HEADSUP_TIME: "07:00:00",
     CONF_EXCLUDE: [],
     CONF_HEALTH_ENTITIES: [],
     CONF_UPS_ENTITY: "",

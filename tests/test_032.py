@@ -189,3 +189,68 @@ async def test_existing_box_keeps_its_settings(hass: HomeAssistant) -> None:
     entry.runtime_data.async_set_option("os_start", "00:00:00")
     await hass.async_block_till_done()
     assert entry.options["other_start"] == "02:00:00"
+
+
+# ------------------------------------------------------------------ heads-up email
+EMAIL = {"email_to": "t@example.com; u@example.com", "smtp_host": "smtp.example.com"}
+
+
+def _at(y, mo, d, h, mi):
+    from datetime import datetime
+
+    from homeassistant.util import dt as dt_util
+
+    return datetime(y, mo, d, h, mi, tzinfo=dt_util.get_default_time_zone())
+
+
+async def test_heads_up_day_before_one_email(hass: HomeAssistant) -> None:
+    from unittest.mock import patch
+
+    from .conftest import _add_update
+
+    _add_update(hass, "update.home_assistant_core_update", "hassio", "home_assistant_core_version_latest")
+    await _add_device_update(hass, "update.lamp", "fakeplug", "p1", device_ident="p1")
+    entry = await _setup(hass, _opts(**EMAIL))
+    mgr = entry.runtime_data
+    with patch.object(mgr.notifier, "send") as send:
+        mgr._heads_up_tick(_at(2026, 12, 25, 6, 59))
+        assert not send.called
+        mgr._heads_up_tick(_at(2026, 12, 25, 7, 0))
+        mgr._heads_up_tick(_at(2026, 12, 25, 7, 0))  # never twice
+        assert send.call_count == 1
+        subject, body = send.call_args.args
+        assert subject == "Updates tomorrow – 2 to install"
+        assert "\nOS Updates – starts 01:00" in body and "\nOther Updates – starts 03:00" in body
+        assert body.count("Will install:") == 2
+
+
+async def test_heads_up_skips_when_nothing_or_off(hass: HomeAssistant) -> None:
+    from unittest.mock import patch
+
+    await _add_device_update(hass, "update.lamp", "fakeplug", "p1", device_ident="p1")
+    entry = await _setup(hass, _opts(other_exclude=["update.lamp"], exclude=["update.lamp"], **EMAIL))
+    mgr = entry.runtime_data
+    with patch.object(mgr.notifier, "send") as send:
+        mgr._heads_up_tick(_at(2026, 12, 25, 7, 0))
+        assert not send.called  # only excluded items
+    entry2_opts = {**entry.options, "exclude": [], "email_heads_up": False}
+    hass.config_entries.async_update_entry(entry, options=entry2_opts)
+    await hass.async_block_till_done()
+    mgr = entry.runtime_data
+    mgr.store.data["heads_up_sent"] = None
+    with patch.object(mgr.notifier, "send") as send:
+        mgr._heads_up_tick(_at(2026, 12, 25, 7, 0))
+        assert not send.called  # switched off
+    # not the day before -> nothing
+    hass.config_entries.async_update_entry(entry, options={**entry2_opts, "email_heads_up": True})
+    await hass.async_block_till_done()
+    mgr = entry.runtime_data
+    with patch.object(mgr.notifier, "send") as send:
+        mgr._heads_up_tick(_at(2026, 12, 20, 7, 0))
+        assert not send.called
+
+
+def test_semicolons_and_commas_both_split() -> None:
+    from custom_components.ha_auto_maintenance.notifier import recipients
+
+    assert recipients("a@x.com; b@y.com,c@z.com , ") == ["a@x.com", "b@y.com", "c@z.com"]

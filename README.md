@@ -101,6 +101,8 @@ Settings live on the device they belong to, under **Configuration**. They save t
 | Email – Run summary | Problems only | Off / Problems only / Every run |
 | Email – Watchdog host reboot | On | Email when a watchdog reboots the host |
 | Email – UPS on battery during a run | Off | Email when a run is postponed because of the UPS |
+| Email – Heads-up day before | On | The day before a scheduled run, email what it would install (see [Email](#email-and-notify-alerts)) |
+| Email – Heads-up time | 07:00 | When the heads-up email goes out |
 | Email – Send test (button) | | Sends a test email / notification |
 
 ### OS Updates
@@ -254,7 +256,7 @@ Each check looks at every watchdog's watched entity (with that watchdog's "down"
 
 ## Email and notify alerts
 
-1. **Configure → Email**: *Send to* (comma-separated), SMTP server, port, security, username, password (blank keeps the saved one), from, **location name** (subject prefix, defaults to this HA's name). Gmail / Microsoft 365 work with an app password.
+1. **Configure → Email**: *Send to* (one or more addresses, separated by semicolons or commas), SMTP server, port, security, username, password (blank keeps the saved one), from, **location name** (subject prefix, defaults to this HA's name). Gmail / Microsoft 365 work with an app password.
 2. Optional: **Configure → Notify service** – e.g. `notify.pushover`, a notify entity, a mobile app.
 3. **HA Auto Maintenance → Email – Send test**.
 
@@ -267,6 +269,7 @@ Subjects look like `[Smith Residence] Other Updates: Stopped: health check faile
 | A watchdog gave up | Email – Problems |
 | A watchdog rebooted the host (sent before the reboot) | Email – Watchdog host reboot |
 | A run was postponed because of the UPS | Email – UPS on battery during a run |
+| The day before a scheduled run, at *Email – Heads-up time* – what it would install, grouped by *Will install* / *Waiting – too new* / *Excluded* / *Skipped*. One email covers OS and Other Updates on the same day. Not sent if nothing would install | Email – Heads-up day before |
 
 If sending fails, the *alerts are not being sent* Repair appears. If the integration itself fails to load it can't send anything – the self-update automation's load check covers that with an on-box notification.
 

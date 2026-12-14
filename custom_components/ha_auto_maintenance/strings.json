@@ -86,7 +86,7 @@
           "location_name": "Location name"
         },
         "data_description": {
-          "email_to": "One or more addresses, separated by commas. Leave empty to turn email off.",
+          "email_to": "One or more addresses, separated by semicolons or commas (e.g. a@x.com; b@y.com). Leave empty to turn email off.",
           "smtp_port": "587 for STARTTLS, 465 for SSL.",
           "smtp_password": "Leave blank to keep the saved password.",
           "email_from": "Optional – defaults to the username.",
@@ -114,7 +114,7 @@
           "location_name": "Location name"
         },
         "data_description": {
-          "email_to": "One or more addresses, separated by commas. Leave empty to turn email off.",
+          "email_to": "One or more addresses, separated by semicolons or commas (e.g. a@x.com; b@y.com). Leave empty to turn email off.",
           "smtp_port": "587 for STARTTLS, 465 for SSL.",
           "smtp_password": "Leave blank to keep the saved password.",
           "email_from": "Optional – defaults to the username.",

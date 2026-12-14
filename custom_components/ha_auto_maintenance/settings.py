@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from .const import (
     CONF_EMAIL_PROBLEMS,
     CONF_EMAIL_UPS,
+    CONF_EMAIL_HEADSUP,
+    CONF_EMAIL_HEADSUP_TIME,
     CONF_EMAIL_WD_REBOOT,
     CONF_HEALTH_CHECK,
     CONF_IHN_AFTER,
@@ -141,6 +143,8 @@ SWITCHES = [
     SwitchSetting(CONF_NOTIFY_WATCHDOGS, DEV_CORE, "Notifications – Watchdogs", "notifications_watchdogs", "mdi:dog-service", module="watchdogs"),
     SwitchSetting(CONF_EMAIL_PROBLEMS, DEV_CORE, "Email – Problems", "email_problems", "mdi:email-alert-outline"),
     SwitchSetting(CONF_EMAIL_WD_REBOOT, DEV_CORE, "Email – Watchdog host reboot", "email_watchdog_host_reboot", "mdi:email-outline", module="watchdogs"),
+    SwitchSetting(CONF_EMAIL_HEADSUP, DEV_CORE, "Email – Heads-up day before", "email_heads_up",
+                  "mdi:email-fast-outline", module="updates"),
     SwitchSetting(CONF_EMAIL_UPS, DEV_CORE, "Email – UPS on battery during a run", "email_ups_on_battery", "mdi:email-outline", module="updates"),
     # OS Updates
     SwitchSetting(CONF_OS_CORE, DEV_OS, "Core – Update", "os_core_update", "mdi:home-assistant"),
@@ -160,6 +164,8 @@ TIMES = [
     *_OS_TIME,
     *_OTHER_TIME,
     TimeSetting(CONF_RB_TIME, DEV_UTILITIES, "Reboot – Time", "reboot_time", "mdi:clock-outline"),
+    TimeSetting(CONF_EMAIL_HEADSUP_TIME, DEV_CORE, "Email – Heads-up time", "email_heads_up_time",
+                "mdi:clock-outline", module="updates"),
     TimeSetting(CONF_IHN_TIME, DEV_IHN, "Email – Time", "ihn_email_time", "mdi:clock-outline"),
 ]
 

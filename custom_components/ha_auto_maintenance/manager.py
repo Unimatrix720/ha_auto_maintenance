@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 import logging
 import re
 
@@ -17,7 +17,7 @@ from homeassistant.const import (
 from homeassistant.core import CoreState, Event, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_send
-from homeassistant.helpers.event import async_call_later, async_track_time_interval
+from homeassistant.helpers.event import async_call_later, async_track_time_change, async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -27,6 +27,8 @@ from .const import (
     CONF_EMAIL_PROBLEMS,
     CONF_EMAIL_SUMMARY,
     CONF_EMAIL_UPS,
+    CONF_EMAIL_HEADSUP,
+    CONF_EMAIL_HEADSUP_TIME,
     CONF_EMAIL_WD_REBOOT,
     CONF_MOD_OS,
     CONF_MOD_OTHER,
@@ -334,6 +336,8 @@ class Manager:
         self._unsubs.append(
             async_track_time_interval(self.hass, self._hourly, timedelta(hours=1))
         )
+        if self.active_updaters:
+            self._unsubs.append(async_track_time_change(self.hass, self._heads_up_tick, second=0))
         # pending counts / previews follow every update entity live
         self._unsubs.append(
             self.hass.bus.async_listen(
@@ -714,6 +718,39 @@ class Manager:
 
     # ------------------------------------------------------------- hourly
     @callback
+    def _heads_up_tick(self, now: datetime) -> None:
+        """Email – Heads-up day before: at the heads-up time, the day before a
+        scheduled run, email what it would install (one email for both)."""
+        if not self.options.get(CONF_EMAIL_HEADSUP) or not self.notifier.configured:
+            return
+        now = dt_util.as_local(now)
+        h, m, *_ = (int(p) for p in str(self.options.get(CONF_EMAIL_HEADSUP_TIME) or "07:00").split(":"))
+        if (now.hour, now.minute) != (h, m):
+            return
+        tomorrow = now.date() + timedelta(days=1)
+        sent = self.store.data.setdefault("heads_up_sent", None)
+        if sent == tomorrow.isoformat():
+            return
+        runs = []
+        for upd in self.active_updaters:
+            if not upd.enabled:
+                continue
+            nxt = upd.next_run(now)
+            if nxt is not None and dt_util.as_local(nxt).date() == tomorrow:
+                runs.append((upd, dt_util.as_local(nxt), upd.preview()))
+        if not runs:
+            return
+        self.store.data["heads_up_sent"] = tomorrow.isoformat()
+        self.store.save()
+        count = sum(1 for _, _, items in runs for i in items if i["plan"].startswith("will install"))
+        if not count:
+            self.tracker.log(f"Heads-up: nothing to install tomorrow ({tomorrow:%b %-d}) – no email sent")
+            return
+        body = heads_up_body(tomorrow, runs)
+        self.notifier.send(f"Updates tomorrow – {count} to install", body)
+        self.tracker.log(f"Heads-up email sent: {count} update(s) to install tomorrow ({tomorrow:%b %-d})")
+
+    @callback
     def _hourly(self, _now) -> None:
         for upd in self.active_updaters:
             upd.record_seen()
@@ -894,3 +931,29 @@ def _suffix(day: int) -> str:
     if 10 <= day % 100 <= 20:
         return "th"
     return {1: "st", 2: "nd", 3: "rd"}.get(day % 10, "th")
+
+
+def heads_up_body(day, runs) -> str:
+    """The heads-up email: per updater, items grouped by what's planned."""
+    lines = [
+        f"Scheduled updates for {day:%A, %b %-d}. This is what would install if they ran now – "
+        "new releases, release age and devices coming or going can still change it.",
+    ]
+    for upd, start, items in runs:
+        lines += ["", f"{upd.title.split('– ')[-1]} – starts {start:%H:%M}"]
+        groups: dict[str, list[str]] = {}
+        for i in items:
+            plan = i["plan"]
+            extra = ""
+            if plan.startswith("waiting – too new"):
+                extra = plan[plan.find("(") :] if "(" in plan else ""
+                plan = "Waiting – too new"
+            else:
+                plan = plan[:1].upper() + plan[1:]
+            groups.setdefault(plan, []).append(f"  - {i['name']} ({i['type']}): {i['version']} {extra}".rstrip())
+        if not groups:
+            lines.append("  Nothing pending.")
+        for plan in sorted(groups, key=lambda p: (not p.startswith("Will install"), p)):
+            lines.append(f" {plan}:")
+            lines += groups[plan]
+    return "\n".join(lines)

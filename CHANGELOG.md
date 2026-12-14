@@ -15,6 +15,10 @@
 - OS Updates *Release age – Minimum* 0 days (was 3).
 - OS Updates 01:00–03:00; Other Updates 03:00–07:00, following OS Updates.
 
+**Heads-up email the day before** – new **Email – Heads-up day before** (default on) and **Email – Heads-up time** (default 07:00) on the main device. The day before a scheduled run it emails what would install, grouped by plan; OS and Other Updates on the same day share one email. Nothing to install → no email (logbook only). On for existing installs too; it only sends where email or a notify service is set up.
+
+**Email – Send to** – the help text now says addresses can be separated by semicolons or commas (both always worked).
+
 **Existing installs keep their current settings** – nothing changes on upgrade, and *Follow OS Updates* starts off. Turn it on, or change the integration modes / orders, on the device pages if you want the new behaviour.
 
 ## 0.3.1
