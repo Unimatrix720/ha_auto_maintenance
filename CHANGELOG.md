@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.2
+
+Full release of 0.3.2b2 (no code changes) – includes everything in 0.3.2b1 and 0.3.2b2 below.
+
 ## 0.3.2b2
 
 Adds to 0.3.2b1:
