@@ -13,7 +13,7 @@ from . import HamConfigEntry
 from .const import CONF_IHN_INT_BACK, CONF_IHN_INT_WATCH
 from .entity import DEV_IHN, DEV_OS, DEV_OTHER, DEV_UTILITIES, NAME, HamEntity, OptionEntity, WatchdogOptionEntity
 from .manager import Manager
-from .settings import SWITCHES, WATCHDOG_SWITCHES, device_enabled
+from .settings import SWITCHES, device_enabled, watchdog_switches
 from .watchdog import Watchdog
 
 
@@ -39,7 +39,7 @@ async def async_setup_entry(
     async_add_entities(entities)
     for sub_id, wd in mgr.watchdogs.items():
         async_add_entities(
-            [WatchdogSwitch(mgr, wd)] + [WatchdogOptionSwitch(mgr, wd, s) for s in WATCHDOG_SWITCHES],
+            [WatchdogSwitch(mgr, wd)] + [WatchdogOptionSwitch(mgr, wd, s) for s in watchdog_switches(wd)],
             config_subentry_id=sub_id,
         )
     mgr_ = entry.runtime_data

@@ -136,32 +136,6 @@
         "user": "Add watchdog"
       },
       "step": {
-        "user": {
-          "title": "Add watchdog",
-          "description": "Restarts one add-on when the entity it serves goes down.",
-          "data": {
-            "name": "Name",
-            "entity_id": "Watch this entity",
-            "bad_states": "Counts as down when the state is",
-            "addon": "Add-on to restart",
-            "down_for": "Down for (minutes) before restarting",
-            "cooldown": "Cooldown after a restart (minutes)",
-            "max_per_hour": "Maximum restarts per hour",
-            "escalate": "Reboot the host if restarts keep failing",
-            "escalate_hours": "Reboot the host at most once every (hours)"
-          },
-          "data_description": {
-            "name": "Shown on the device and in the logbook, e.g. Main House, Shop, Barn.",
-            "entity_id": "For Zigbee2MQTT pick that instance's bridge connection state sensor.",
-            "bad_states": "Pick from the list or type your own state.",
-            "addon": "Only this add-on is restarted.",
-            "down_for": "Short blips are ignored.",
-            "cooldown": "Time the add-on gets to come back before it is tried again.",
-            "max_per_hour": "After this many restarts in an hour the watchdog stops and raises a Repair.",
-            "escalate": "Only after the restart limit is hit.",
-            "escalate_hours": "Prevents a reboot loop."
-          }
-        },
         "reconfigure": {
           "title": "Watchdog settings",
           "data": {
@@ -187,6 +161,84 @@
             "escalate_hours": "Prevents a reboot loop."
           },
           "description": "Change what this watchdog watches and restarts. Timings are on the watchdog's device page under Configuration."
+        },
+        "user": {
+          "title": "Add watchdog",
+          "description": "What should this watchdog do?",
+          "menu_options": {
+            "addon": "Restart an add-on when an entity goes down",
+            "integration": "Reload an integration when its entities go unavailable"
+          }
+        },
+        "addon": {
+          "title": "Add an add-on watchdog",
+          "description": "Restarts one add-on when the entity it serves goes down.",
+          "data": {
+            "name": "Name",
+            "entity_id": "Watch this entity",
+            "bad_states": "Counts as down when the state is",
+            "addon": "Add-on to restart",
+            "down_for": "Down for (minutes) before restarting",
+            "cooldown": "Cooldown after a restart (minutes)",
+            "max_per_hour": "Maximum restarts per hour",
+            "escalate": "Reboot the host if restarts keep failing",
+            "escalate_hours": "Reboot the host at most once every (hours)"
+          },
+          "data_description": {
+            "name": "Shown on the device and in the logbook, e.g. Main House, Shop, Barn.",
+            "entity_id": "For Zigbee2MQTT pick that instance's bridge connection state sensor.",
+            "bad_states": "Pick from the list or type your own state.",
+            "addon": "Only this add-on is restarted.",
+            "down_for": "Short blips are ignored.",
+            "cooldown": "Time the add-on gets to come back before it is tried again.",
+            "max_per_hour": "After this many restarts in an hour the watchdog stops and raises a Repair.",
+            "escalate": "Only after the restart limit is hit.",
+            "escalate_hours": "Prevents a reboot loop."
+          }
+        },
+        "integration": {
+          "title": "Add an integration watchdog",
+          "description": "Reloads one integration when its entities go unavailable but the integration still looks loaded.",
+          "data": {
+            "name": "Name",
+            "config_entry": "Integration to reload",
+            "down_mode": "Counts as down when",
+            "entities": "Only watch these entities (optional)",
+            "required_entity": "Only reload while this is on (optional)",
+            "down_for": "Down for (minutes) before reloading",
+            "cooldown": "Wait after a reload (minutes)",
+            "max_per_hour": "Maximum reloads",
+            "window_hours": "… within (hours)"
+          },
+          "data_description": {
+            "name": "Shown on the device and in the logbook, e.g. LG ThinQ.",
+            "config_entry": "For an integration that still shows as loaded while its entities are unavailable (often cloud integrations). Home Assistant already retries one that fails to load.",
+            "down_mode": "All (recommended): only when every watched entity is unavailable, so one device switched off doesn't count.",
+            "entities": "Leave empty to watch all of the integration's entities.",
+            "required_entity": "E.g. a Ping (ICMP) sensor for 1.1.1.1, so nothing is reloaded while the internet is down. If it's unavailable the watchdog still reloads.",
+            "down_for": "Cloud services blip – short outages are ignored. Also counted from when Home Assistant starts.",
+            "cooldown": "Time the integration gets to reconnect before it's tried again.",
+            "max_per_hour": "After this many reloads the watchdog stops and raises a Repair; it starts again when the entities come back.",
+            "window_hours": "The period the maximum counts over."
+          }
+        },
+        "reconfigure_integration": {
+          "title": "Watchdog settings",
+          "description": "Change what this watchdog watches and reloads. Timings are on the watchdog's device page under Configuration.",
+          "data": {
+            "name": "Name",
+            "config_entry": "Integration to reload",
+            "down_mode": "Counts as down when",
+            "entities": "Only watch these entities (optional)",
+            "required_entity": "Only reload while this is on (optional)"
+          },
+          "data_description": {
+            "name": "Shown on the device and in the logbook, e.g. LG ThinQ.",
+            "config_entry": "For an integration that still shows as loaded while its entities are unavailable (often cloud integrations). Home Assistant already retries one that fails to load.",
+            "down_mode": "All (recommended): only when every watched entity is unavailable, so one device switched off doesn't count.",
+            "entities": "Leave empty to watch all of the integration's entities.",
+            "required_entity": "E.g. a Ping (ICMP) sensor for 1.1.1.1, so nothing is reloaded while the internet is down. If it's unavailable the watchdog still reloads."
+          }
         }
       },
       "abort": {
@@ -213,6 +265,12 @@
         "starttls": "STARTTLS (port 587)",
         "ssl": "SSL/TLS (port 465)",
         "none": "None"
+      }
+    },
+    "wd_down_mode": {
+      "options": {
+        "all": "All watched entities are unavailable",
+        "any": "Any watched entity is unavailable"
       }
     }
   },
@@ -256,6 +314,10 @@
     "backups_not_set_up": {
       "title": "Automatic backups aren't set up",
       "description": "Home Assistant isn't making automatic backups on this box. HA Auto Maintenance still backs up before Core and add-on updates, but those are one-off copies. [Set up automatic backups](/config/backup/settings) (Settings → System → Backups → Settings). This message goes away within an hour once they're set up. Updates keep running either way."
+    },
+    "watchdog_integration_limit": {
+      "title": "Watchdog {name} gave up",
+      "description": "The {integration} integration was reloaded {count} times in {window} and its entities are still unavailable. Check the integration (its service may be down, or it may need signing in again). This clears when the entities come back."
     }
   },
   "exceptions": {

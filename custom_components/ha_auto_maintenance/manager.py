@@ -83,7 +83,7 @@ from .updates import (
     lane_of,
     reboot_near_updates,
 )
-from .watchdog import Watchdog
+from .watchdog import Watchdog, make_watchdog
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -332,7 +332,7 @@ class Manager:
         if self.watchdog_module:
             for sub in self.entry.subentries.values():
                 if sub.subentry_type == SUBENTRY_WATCHDOG:
-                    self.watchdogs[sub.subentry_id] = Watchdog(self.hass, self, sub)
+                    self.watchdogs[sub.subentry_id] = make_watchdog(self.hass, self, sub)
         self._unsubs.append(
             async_track_time_interval(self.hass, self._hourly, timedelta(hours=1))
         )
@@ -678,7 +678,9 @@ class Manager:
     # ------------------------------------------------------------- health
     def health_entities(self) -> list[str]:
         """Watchdog entities + extra entities picked under the gear."""
-        ents = [wd.entity_id for wd in self.watchdogs.values()]
+        # add-on watchdogs only: an integration watchdog's (often cloud) entities
+        # shouldn't stop an update run
+        ents = [wd.entity_id for wd in self.watchdogs.values() if wd.kind == "addon"]
         for eid in self.options.get(CONF_HEALTH_ENTITIES) or []:
             if eid not in ents:
                 ents.append(eid)
@@ -687,7 +689,7 @@ class Manager:
     def unhealthy_entities(self) -> list[str]:
         """Health entities that are down right now."""
         bad = []
-        by_entity = {wd.entity_id: wd for wd in self.watchdogs.values()}
+        by_entity = {wd.entity_id: wd for wd in self.watchdogs.values() if wd.kind == "addon"}
         for eid in self.health_entities():
             state = self.hass.states.get(eid)
             wd = by_entity.get(eid)

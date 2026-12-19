@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.3b1
+
+**Integration watchdogs** – *Add watchdog* now asks what the watchdog should do:
+- **Restart an add-on when an entity goes down** – the watchdogs you have today (unchanged).
+- **Reload an integration when its entities go unavailable** – new. For integrations (often cloud, e.g. LG ThinQ) that still show as loaded while all their entities are unavailable, so Home Assistant never retries them.
+  - Pick the integration; *Counts as down when* **all** watched entities are unavailable (default) or **any**; optionally only some of its entities.
+  - Optional *Only reload while this is on* – e.g. a Ping (ICMP) sensor, so nothing reloads while the internet is down (an unavailable sensor doesn't block).
+  - Defaults: down 30 min (also from startup), 15 min after a reload, at most 3 reloads in 6 h – then a Repair and a problem email; it starts again when the entities come back.
+  - Holds off while updates install; leaves alone integrations Home Assistant is already retrying; never reboots the host; not part of the update health checks.
+
 ## 0.3.2
 
 Full release of 0.3.2b2 (no code changes) – includes everything in 0.3.2b1 and 0.3.2b2 below.

@@ -283,6 +283,18 @@ class WatchdogStatusSensor(_WdSensor):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
+        if self.wd.kind == "integration":
+            return {
+                "reloads_integration": self.wd.integration_title(),
+                "config_entry_id": self.wd.config_entry_id,
+                "watching": self.wd.watched,
+                "down_when": f"{self.wd.cfg.get('down_mode')} unavailable",
+                "required_entity": self.wd.cfg.get("required_entity"),
+                "down_for_minutes": self.wd.cfg.get("down_for"),
+                "wait_after_reload_minutes": self.wd.cfg.get("cooldown"),
+                "max_reloads": self.wd.cfg.get("max_per_hour"),
+                "max_within_hours": self.wd.cfg.get("window_hours"),
+            }
         return {
             "watching": self.wd.entity_id,
             "restarts_addon": self.wd.addon,
@@ -298,7 +310,8 @@ class WatchdogLastRestartSensor(_WdSensor):
     _attr_icon = "mdi:restart-alert"
 
     def __init__(self, mgr: Manager, wd: Watchdog) -> None:
-        super().__init__(mgr, wd, "last_restart", "Last restart")
+        super().__init__(*((mgr, wd, "last_reload", "Last reload") if wd.kind == "integration"
+                           else (mgr, wd, "last_restart", "Last restart")))
 
     @property
     def native_value(self) -> datetime | None:
@@ -310,7 +323,8 @@ class WatchdogCountSensor(_WdSensor):
     _attr_native_unit_of_measurement = "restarts"
 
     def __init__(self, mgr: Manager, wd: Watchdog) -> None:
-        super().__init__(mgr, wd, "restarts_today", "Restarts today")
+        super().__init__(*((mgr, wd, "reloads_today", "Reloads today") if wd.kind == "integration"
+                           else (mgr, wd, "restarts_today", "Restarts today")))
 
     @property
     def native_value(self) -> int:

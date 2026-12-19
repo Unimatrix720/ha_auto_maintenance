@@ -21,6 +21,16 @@ from homeassistant.helpers import selector
 
 from . import supervisor
 from .const import (
+    WD_CONFIG_ENTRY,
+    WD_DOWN_ALL,
+    WD_DOWN_ANY,
+    WD_DOWN_MODE,
+    WD_ENTITIES,
+    WD_INT_DEFAULTS,
+    WD_KIND,
+    WD_KIND_INTEGRATION,
+    WD_REQUIRED,
+    WD_WINDOW_HOURS,
     CONF_EMAIL_FROM,
     CONF_EMAIL_TO,
     CONF_EXCLUDE,
@@ -368,15 +378,79 @@ class WatchdogSubentryFlow(ConfigSubentryFlow):
         }
         return vol.Schema(fields)
 
+    def _int_schema(self, defaults: dict, timings: bool) -> vol.Schema:
+        d = {**WD_DEFAULTS, **WD_INT_DEFAULTS, **defaults}
+        entries = [
+            e for e in self.hass.config_entries.async_entries()
+            if e.domain != DOMAIN and not e.disabled_by
+        ]
+        options = [
+            selector.SelectOptionDict(value=e.entry_id, label=f"{e.title} ({e.domain})")
+            for e in sorted(entries, key=lambda e: (e.title.lower(), e.domain))
+        ]
+        fields: dict = {
+            vol.Required(WD_NAME, default=d.get(WD_NAME, vol.UNDEFINED)): selector.TextSelector(),
+            vol.Required(WD_CONFIG_ENTRY, default=d.get(WD_CONFIG_ENTRY, vol.UNDEFINED)): selector.SelectSelector(
+                selector.SelectSelectorConfig(options=options, mode=selector.SelectSelectorMode.DROPDOWN)
+            ),
+            vol.Required(WD_DOWN_MODE, default=d[WD_DOWN_MODE]): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[WD_DOWN_ALL, WD_DOWN_ANY], translation_key="wd_down_mode",
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            ),
+            vol.Optional(WD_ENTITIES, default=d.get(WD_ENTITIES) or []): selector.EntitySelector(
+                selector.EntitySelectorConfig(multiple=True)
+            ),
+            vol.Optional(WD_REQUIRED, description={"suggested_value": d.get(WD_REQUIRED)}): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain=["binary_sensor", "switch"])
+            ),
+        }
+        if timings:
+            fields.update({
+                vol.Required(WD_DOWN_FOR, default=d[WD_DOWN_FOR]): _num(1, 240, "min"),
+                vol.Required(WD_COOLDOWN, default=d[WD_COOLDOWN]): _num(1, 240, "min"),
+                vol.Required(WD_MAX_PER_HOUR, default=d[WD_MAX_PER_HOUR]): _num(1, 10),
+                vol.Required(WD_WINDOW_HOURS, default=d[WD_WINDOW_HOURS]): _num(1, 48, "h"),
+            })
+        return vol.Schema(fields)
+
     async def async_step_user(self, user_input: dict | None = None) -> SubentryFlowResult:
+        """Pick the kind of watchdog."""
+        return self.async_show_menu(step_id="user", menu_options=["addon", "integration"])
+
+    async def async_step_addon(self, user_input: dict | None = None) -> SubentryFlowResult:
         if user_input is not None:
             data = _clean(user_input)
             return self.async_create_entry(title=data[WD_NAME], data=data)
-        return self.async_show_form(step_id="user", data_schema=self._schema({}))
+        return self.async_show_form(step_id="addon", data_schema=self._schema({}))
+
+    async def async_step_integration(self, user_input: dict | None = None) -> SubentryFlowResult:
+        if user_input is not None:
+            data = {**_clean(user_input), WD_KIND: WD_KIND_INTEGRATION}
+            if not data.get(WD_REQUIRED):
+                data.pop(WD_REQUIRED, None)
+            return self.async_create_entry(title=data[WD_NAME], data=data)
+        return self.async_show_form(step_id="integration", data_schema=self._int_schema({}, True))
+
+    async def async_step_reconfigure_integration(self, user_input: dict | None = None) -> SubentryFlowResult:
+        return await self.async_step_reconfigure(user_input)
 
     async def async_step_reconfigure(self, user_input: dict | None = None) -> SubentryFlowResult:
         """Change what is watched / restarted. Timings are on the device page."""
         subentry = self._get_reconfigure_subentry()
+        if subentry.data.get(WD_KIND) == WD_KIND_INTEGRATION:
+            if user_input is not None:
+                data = _clean(user_input)
+                new = {**subentry.data, **data}
+                if not data.get(WD_REQUIRED):
+                    new.pop(WD_REQUIRED, None)
+                return self.async_update_and_abort(
+                    self._get_entry(), subentry, title=data[WD_NAME], data=new
+                )
+            return self.async_show_form(
+                step_id="reconfigure_integration", data_schema=self._int_schema(dict(subentry.data), False)
+            )
         if user_input is not None:
             data = _clean(user_input)
             return self.async_update_and_abort(

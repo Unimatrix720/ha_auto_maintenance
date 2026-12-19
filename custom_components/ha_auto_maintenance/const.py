@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "ha_auto_maintenance"
 NAME = "HA Auto Maintenance"
-VERSION = "0.3.2"
+VERSION = "0.3.3b1"
 
 SIGNAL_UPDATE = f"{DOMAIN}_update"
 STORAGE_VERSION = 1
@@ -253,6 +253,16 @@ WD_COOLDOWN = "cooldown"
 WD_MAX_PER_HOUR = "max_per_hour"
 WD_ESCALATE = "escalate"
 WD_ESCALATE_HOURS = "escalate_hours"
+WD_KIND = "kind"
+WD_KIND_ADDON = "addon"
+WD_KIND_INTEGRATION = "integration"
+WD_CONFIG_ENTRY = "config_entry"
+WD_ENTITIES = "entities"
+WD_DOWN_MODE = "down_mode"
+WD_DOWN_ALL = "all"
+WD_DOWN_ANY = "any"
+WD_REQUIRED = "required_entity"
+WD_WINDOW_HOURS = "window_hours"
 
 WD_DEFAULTS: dict = {
     WD_BAD_STATES: ["off", "unavailable", "offline"],
@@ -261,7 +271,19 @@ WD_DEFAULTS: dict = {
     WD_MAX_PER_HOUR: 3,
     WD_ESCALATE: False,
     WD_ESCALATE_HOURS: 12,
+    WD_WINDOW_HOURS: 1,
 }
+
+# integration watchdogs (reload a config entry): cloud services blip, so slower
+WD_INT_DEFAULTS: dict = {
+    WD_DOWN_MODE: WD_DOWN_ALL,
+    WD_DOWN_FOR: 30,
+    WD_COOLDOWN: 15,
+    WD_MAX_PER_HOUR: 3,
+    WD_WINDOW_HOURS: 6,
+    WD_ESCALATE: False,
+}
+ISSUE_WATCHDOG_INT_LIMIT = "watchdog_integration_limit"
 
 # ---- update groups (run order) -----------------------------------------
 GROUP_CORE = "core"

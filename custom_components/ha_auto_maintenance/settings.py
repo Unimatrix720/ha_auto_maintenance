@@ -48,6 +48,7 @@ from .const import (
     WD_DOWN_FOR,
     WD_ESCALATE,
     WD_MAX_PER_HOUR,
+    WD_WINDOW_HOURS,
 )
 
 DEV_CORE = "core"
@@ -179,6 +180,21 @@ WATCHDOG_NUMBERS = [
 WATCHDOG_SWITCHES = [
     SwitchSetting(WD_ESCALATE, "", "Restart – Reboot host if they keep failing", "restart_reboot_host", "mdi:restart-alert"),
 ]
+# integration watchdogs (reload an integration)
+INT_WATCHDOG_NUMBERS = [
+    NumberSetting(WD_DOWN_FOR, "", "Reload – Down for", "reload_down_for", "mdi:timer-outline", 1, 240, "min"),
+    NumberSetting(WD_COOLDOWN, "", "Reload – Wait after a reload", "reload_wait", "mdi:timer-sand", 1, 240, "min"),
+    NumberSetting(WD_MAX_PER_HOUR, "", "Reload – Maximum", "reload_max", "mdi:counter", 1, 10),
+    NumberSetting(WD_WINDOW_HOURS, "", "Reload – Maximum within", "reload_max_within", "mdi:calendar-clock", 1, 48, "h"),
+]
+
+
+def watchdog_numbers(wd) -> list:
+    return INT_WATCHDOG_NUMBERS if wd.kind == "integration" else WATCHDOG_NUMBERS
+
+
+def watchdog_switches(wd) -> list:
+    return [] if wd.kind == "integration" else WATCHDOG_SWITCHES
 
 
 def device_enabled(manager, device, module: str | None = None) -> bool:

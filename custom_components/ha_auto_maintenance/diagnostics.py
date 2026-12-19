@@ -56,8 +56,11 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: HamConf
             lanes.setdefault(f"{kind}: {it['lane_name']} (order {it['order']})", []).append(it["entity_id"])
     watchdogs = {
         wd.name: {
+            "kind": wd.kind,
             "entity_id": wd.entity_id,
             "addon": wd.addon,
+            "target": wd.target,
+            "watched_count": len(wd.watched),
             "status": wd.status,
             "settings": wd.cfg,
             "restarts_today": wd.restarts_today,

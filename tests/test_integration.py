@@ -94,6 +94,8 @@ async def test_watchdog_subentry_flow(hass: HomeAssistant) -> None:
     entry = await _setup(hass)
     with patch(f"{SUP}.addons", return_value={"z2m_barn": "Zigbee2MQTT Barn"}):
         result = await hass.config_entries.subentries.async_init((entry.entry_id, "watchdog"), context={"source": "user"})
+        assert result["type"] is FlowResultType.MENU
+        result = await hass.config_entries.subentries.async_configure(result["flow_id"], {"next_step_id": "addon"})
         assert result["type"] is FlowResultType.FORM
         result = await hass.config_entries.subentries.async_configure(
             result["flow_id"],

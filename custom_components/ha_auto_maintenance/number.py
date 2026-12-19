@@ -13,7 +13,7 @@ from homeassistant.util import slugify
 from .const import CONF_OTHER_INT_AGE, CONF_OTHER_INT_ORDER, UPD_OTHER, default_int_order
 from .entity import HamEntity, OptionEntity, WatchdogOptionEntity
 from .settings import DEV_OTHER
-from .settings import NUMBERS, WATCHDOG_NUMBERS, device_enabled
+from .settings import NUMBERS, device_enabled, watchdog_numbers
 
 
 async def async_setup_entry(
@@ -27,7 +27,7 @@ async def async_setup_entry(
     async_add_entities(entities)
     for sub_id, wd in mgr.watchdogs.items():
         async_add_entities(
-            [WatchdogNumber(mgr, wd, s) for s in WATCHDOG_NUMBERS], config_subentry_id=sub_id
+            [WatchdogNumber(mgr, wd, s) for s in watchdog_numbers(wd)], config_subentry_id=sub_id
         )
     mgr_ = entry.runtime_data
     mgr_.platforms_ok.add("number")

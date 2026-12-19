@@ -277,9 +277,12 @@ If sending fails, the *alerts are not being sent* Repair appears. If the integra
 
 ## Watchdogs
 
-A watchdog watches one entity and restarts one add-on when that entity stays down.
+Two kinds – **Add watchdog** asks which:
 
-### Adding
+- **Add-on watchdog** – watches one entity and restarts one add-on when that entity stays down (e.g. a Zigbee2MQTT bridge).
+- **Integration watchdog** – reloads one integration when its entities go unavailable but the integration still shows as loaded (see [below](#integration-watchdogs)).
+
+### Adding (add-on watchdogs)
 - **Configure → Find watchdogs** lists every Zigbee2MQTT bridge connection sensor (paired with the most likely Z2M add-on – unsure matches start unticked with ⚠) and enabled add-on *running* sensors for Mosquitto / Z-Wave JS / Zigbee / Matter. A sensor with **no add-on found** can't be created there (you get a message naming it) – use **Add watchdog** and pick the add-on.
 - **Add watchdog** on the integration page: name, entity, *down* states, add-on, timings.
 - Timings are on the watchdog's device page; **Reconfigure** changes name / entity / down states / add-on.
@@ -293,6 +296,30 @@ A watchdog watches one entity and restarts one add-on when that entity stays dow
 - **Watchdogs** sensor on the main device; **Status** shows *Watchdog: name down*.
 - Live notification per watchdog (down → restarting → back online / gave up).
 - The watchdog's device: status, last restart, restarts today; and the Logbook.
+
+### Integration watchdogs
+
+For integrations – often cloud ones like LG ThinQ – that lose their connection without noticing: the integration still shows as loaded, so Home Assistant never retries it, but its entities are all unavailable. The watchdog reloads it.
+
+**Add watchdog → Reload an integration…**
+
+| Field | Default | |
+|---|---|---|
+| Integration to reload | – | Any integration entry on the box |
+| Counts as down when | All watched entities are unavailable | *All* is recommended: one appliance switched off (and offline) doesn't count. *Any* reloads when one watched entity is unavailable |
+| Only watch these entities | empty = all of the integration's entities | Narrow it to the ones that matter |
+| Only reload while this is on | none | E.g. a **Ping (ICMP)** sensor for `1.1.1.1` (add the built-in Ping integration), so nothing is reloaded while the internet is down. If the sensor itself is unavailable, the watchdog still reloads |
+
+Timings (watchdog device page):
+
+| Setting | Default | |
+|---|---|---|
+| Reload – Down for | 30 min | Cloud services blip; counted from startup too, so "still unavailable 30 min after a restart" reloads |
+| Reload – Wait after a reload | 15 min | Time to sign in / reconnect before trying again |
+| Reload – Maximum | 3 | Then it stops, raises a Repair and emails a problem alert; it starts again when the entities come back |
+| Reload – Maximum within | 6 h | The period the maximum counts over |
+
+It **holds off** while anything is installing, and leaves alone an integration that isn't loaded (*retrying*, *failed*) – Home Assistant is already retrying that, and Integration Health Notifications reports it. Integration watchdogs never reboot the host and aren't part of the update run's health checks. The device shows status, *Last reload* and *Reloads today*.
 
 ---
 

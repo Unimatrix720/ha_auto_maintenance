@@ -48,6 +48,7 @@ async def test_add_watchdog_dropdown_shows_names(hass: HomeAssistant) -> None:
     entry = await _setup(hass)
     with patch(f"{SUP}.addons", return_value={"core_configurator": "File editor", "core_mosquitto": "Mosquitto broker"}):
         result = await hass.config_entries.subentries.async_init((entry.entry_id, "watchdog"), context={"source": "user"})
+        result = await hass.config_entries.subentries.async_configure(result["flow_id"], {"next_step_id": "addon"})
     field = next(v for k, v in result["data_schema"].schema.items() if str(k) == "addon")
     cfg = field.config
     assert {o["label"] for o in cfg["options"]} == {"File editor", "Mosquitto broker"}
