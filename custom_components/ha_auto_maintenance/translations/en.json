@@ -22,7 +22,9 @@
           "email": "Email",
           "notify_service": "Notify service",
           "find_watchdogs": "Find watchdogs",
-          "modules": "Modules"
+          "modules": "Modules",
+          "internet": "Internet check",
+          "self_update": "Self Update automation"
         }
       },
       "modules": {
@@ -120,10 +122,26 @@
           "email_from": "Optional – defaults to the username.",
           "location_name": "Shown at the start of every subject, e.g. [Smith Residence]. Defaults to this Home Assistant's name."
         }
+      },
+      "internet": {
+        "title": "Internet check",
+        "description": "Integration watchdogs with *Reload – Only while the internet is up* on don't reload while this is off. Leave empty to use the first Ping (ICMP) sensor on this box (now: {found}). An unavailable check never blocks a reload.",
+        "data": {
+          "internet_entity": "Internet check entity"
+        },
+        "data_description": {
+          "internet_entity": "E.g. a Ping (ICMP) sensor or your router's WAN sensor – on while the internet works."
+        }
+      },
+      "self_update": {
+        "title": "Self Update automation",
+        "description": "Creates the **HA Auto Maintenance – Self Update** automation in Settings → Automations (nightly at 12:15am it installs a new release of this integration and restarts). You can view, edit or turn it off there like any automation.\n\n{status}\n\nSubmit to create it, or to replace it with this release's version (your own edits to it are replaced)."
       }
     },
     "abort": {
-      "no_watchdogs_found": "No Zigbee2MQTT bridges or add-on running sensors were found. Use Add watchdog on the integration page to add one by hand."
+      "no_watchdogs_found": "No Zigbee2MQTT bridges or add-on running sensors were found. Use Add watchdog on the integration page to add one by hand.",
+      "self_update_written": "The Self Update automation is set up – find it in Settings → Automations.",
+      "self_update_failed": "Couldn't create the Self Update automation: {error}"
     },
     "error": {
       "no_addon": "These couldn't be matched to an add-on, so they weren't created: {names}. Untick them and add them with Add watchdog on the integration page, where you pick the add-on."
@@ -204,7 +222,6 @@
             "config_entry": "Integration to reload",
             "down_mode": "Counts as down when",
             "entities": "Only watch these entities (optional)",
-            "required_entity": "Only reload while this is on (optional)",
             "down_for": "Down for (minutes) before reloading",
             "cooldown": "Wait after a reload (minutes)",
             "max_per_hour": "Maximum reloads",
@@ -215,7 +232,6 @@
             "config_entry": "For an integration that still shows as loaded while its entities are unavailable (often cloud integrations). Home Assistant already retries one that fails to load.",
             "down_mode": "All (recommended): only when every watched entity is unavailable, so one device switched off doesn't count.",
             "entities": "Leave empty to watch all of the integration's entities.",
-            "required_entity": "E.g. a Ping (ICMP) sensor for 1.1.1.1, so nothing is reloaded while the internet is down. If it's unavailable the watchdog still reloads.",
             "down_for": "Cloud services blip – short outages are ignored. Also counted from when Home Assistant starts.",
             "cooldown": "Time the integration gets to reconnect before it's tried again.",
             "max_per_hour": "After this many reloads the watchdog stops and raises a Repair; it starts again when the entities come back.",
@@ -229,15 +245,13 @@
             "name": "Name",
             "config_entry": "Integration to reload",
             "down_mode": "Counts as down when",
-            "entities": "Only watch these entities (optional)",
-            "required_entity": "Only reload while this is on (optional)"
+            "entities": "Only watch these entities (optional)"
           },
           "data_description": {
             "name": "Shown on the device and in the logbook, e.g. LG ThinQ.",
             "config_entry": "For an integration that still shows as loaded while its entities are unavailable (often cloud integrations). Home Assistant already retries one that fails to load.",
             "down_mode": "All (recommended): only when every watched entity is unavailable, so one device switched off doesn't count.",
-            "entities": "Leave empty to watch all of the integration's entities.",
-            "required_entity": "E.g. a Ping (ICMP) sensor for 1.1.1.1, so nothing is reloaded while the internet is down. If it's unavailable the watchdog still reloads."
+            "entities": "Leave empty to watch all of the integration's entities."
           }
         }
       },
@@ -318,6 +332,54 @@
     "watchdog_integration_limit": {
       "title": "Watchdog {name} gave up",
       "description": "The {integration} integration was reloaded {count} times in {window} and its entities are still unavailable. Check the integration (its service may be down, or it may need signing in again). This clears when the entities come back."
+    },
+    "internet_check_missing": {
+      "title": "Set up an internet check",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Set up an internet check",
+            "description": "Integration watchdogs ({names}) only reload while the internet is up, but there's nothing on this box to check it with. This sets up Home Assistant's Ping (ICMP) integration for the address below. To use something else (e.g. your router's WAN sensor), pick it in the gear → Internet check instead.",
+            "data": {
+              "host": "IP address to ping"
+            }
+          }
+        },
+        "error": {
+          "invalid_ip": "Enter an IP address, e.g. 1.1.1.1 or 8.8.8.8.",
+          "ping_failed": "Couldn't set up Ping – add it from Settings → Devices & services instead."
+        }
+      }
+    },
+    "self_update_missing": {
+      "title": "Keep HA Auto Maintenance up to date",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Self Update automation",
+            "description": "Creates the **HA Auto Maintenance – Self Update** automation in Settings → Automations. You can view, edit or turn it off there like any automation."
+          }
+        },
+        "abort": {
+          "self_update_failed": "Couldn't create the automation: {error}",
+          "not_loaded": "HA Auto Maintenance isn't loaded."
+        }
+      }
+    },
+    "self_update_outdated": {
+      "title": "Newer Self Update automation available",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Update the Self Update automation",
+            "description": "Version {have} of the Self Update automation is on this box; this release carries {new}. Submit to replace it – any edits you made to it are replaced."
+          }
+        },
+        "abort": {
+          "self_update_failed": "Couldn't create the automation: {error}",
+          "not_loaded": "HA Auto Maintenance isn't loaded."
+        }
+      }
     }
   },
   "exceptions": {

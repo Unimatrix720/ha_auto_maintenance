@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "ha_auto_maintenance"
 NAME = "HA Auto Maintenance"
-VERSION = "0.3.3b1"
+VERSION = "0.3.3b2"
 
 SIGNAL_UPDATE = f"{DOMAIN}_update"
 STORAGE_VERSION = 1
@@ -163,6 +163,7 @@ def default_int_order(domain: str) -> int:
     return 3 if domain in SLOW_NETWORK_DOMAINS else 1
 
 
+CONF_INTERNET_ENTITY = "internet_entity"
 DEFAULT_OPTIONS: dict = {
     CONF_NOTIFY: True,
     CONF_KEEP_SUMMARY: True,
@@ -179,6 +180,7 @@ DEFAULT_OPTIONS: dict = {
     CONF_EXCLUDE: [],
     CONF_HEALTH_ENTITIES: [],
     CONF_UPS_ENTITY: "",
+    CONF_INTERNET_ENTITY: "",
     CONF_UPS_STATES: [],
     CONF_EMAIL_TO: "",
     CONF_SMTP_HOST: "",
@@ -263,6 +265,7 @@ WD_DOWN_ALL = "all"
 WD_DOWN_ANY = "any"
 WD_REQUIRED = "required_entity"
 WD_WINDOW_HOURS = "window_hours"
+WD_INTERNET = "internet_check"
 
 WD_DEFAULTS: dict = {
     WD_BAD_STATES: ["off", "unavailable", "offline"],
@@ -282,6 +285,7 @@ WD_INT_DEFAULTS: dict = {
     WD_MAX_PER_HOUR: 3,
     WD_WINDOW_HOURS: 6,
     WD_ESCALATE: False,
+    WD_INTERNET: True,
 }
 ISSUE_WATCHDOG_INT_LIMIT = "watchdog_integration_limit"
 
@@ -334,6 +338,9 @@ ISSUE_REBOOT_NEAR_UPDATES = "reboot_near_updates"
 ISSUE_HEALTH_FAILED = "health_check_failed"
 ISSUE_EMAIL_FAILED = "email_failed"
 ISSUE_BACKUPS_NOT_SET_UP = "backups_not_set_up"
+ISSUE_INTERNET_MISSING = "internet_check_missing"
+ISSUE_SELF_UPDATE_MISSING = "self_update_missing"
+ISSUE_SELF_UPDATE_OUTDATED = "self_update_outdated"
 
 HISTORY_LENGTH = 12
 # watchdog "back online" notification is removed after this many seconds

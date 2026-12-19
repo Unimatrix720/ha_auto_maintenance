@@ -481,7 +481,7 @@ async def test_options_menu(hass: HomeAssistant) -> None:
     entry = await _setup(hass)
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert list(result["menu_options"]) == [
-        "exclude_list", "health_entities", "ups", "email", "notify_service", "find_watchdogs", "modules"
+        "exclude_list", "health_entities", "ups", "email", "notify_service", "find_watchdogs", "internet", "self_update", "modules"
     ]
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "exclude_list"})
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"exclude": ["update.foo"]})

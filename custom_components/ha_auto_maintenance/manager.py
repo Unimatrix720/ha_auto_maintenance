@@ -21,8 +21,14 @@ from homeassistant.helpers.event import async_call_later, async_track_time_chang
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from . import supervisor
+from . import self_update, supervisor
 from .const import (
+    CONF_INTERNET_ENTITY,
+    ISSUE_INTERNET_MISSING,
+    ISSUE_SELF_UPDATE_MISSING,
+    ISSUE_SELF_UPDATE_OUTDATED,
+    WD_INTERNET,
+    WD_REQUIRED,
     CONF_HEALTH_ENTITIES,
     CONF_EMAIL_PROBLEMS,
     CONF_EMAIL_SUMMARY,
@@ -131,6 +137,7 @@ class Manager:
         self.platforms_ready = False
         self.created_unique_ids: set[tuple[str, str]] = set()  # (domain, unique id)
         self.platforms_ok: set[str] = set()
+        self.self_update_status: str | None = None
         self.watchdogs: dict[str, Watchdog] = {}
         self.started_at = None
         self.old_yaml: list[str] = []
@@ -761,9 +768,79 @@ class Manager:
         self._check_old_yaml()
         self._check_self_update()
         self._check_backups()
+        self._check_internet()
+        self.hass.async_create_task(self.async_check_self_update_automation())
         if _now is not None and self.started_at is not None and self.seconds_since_start_needed(STARTUP_DELAY) <= 0:
             self._catch_up_missed()
         self.async_notify_entities()
+
+    # ------------------------------------------------------------- internet check
+    def internet_entity(self) -> str | None:
+        """The box's internet check: the gear pick, else the first Ping (ICMP)
+        binary sensor."""
+        picked = self.options.get(CONF_INTERNET_ENTITY)
+        if picked:
+            return picked
+        reg = er.async_get(self.hass)
+        for ent in reg.entities.values():
+            if ent.platform == "ping" and ent.domain == "binary_sensor" and not ent.disabled_by:
+                return ent.entity_id
+        return None
+
+    @callback
+    def _check_internet(self) -> None:
+        """Repair while an integration watchdog wants the internet check but
+        there's nothing to check with (Fix sets up Ping)."""
+        need = sorted(
+            wd.name
+            for wd in self.watchdogs.values()
+            if wd.kind == "integration" and wd.cfg.get(WD_INTERNET) and not wd.cfg.get(WD_REQUIRED)
+        )
+        if need and self.internet_entity() is None:
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                ISSUE_INTERNET_MISSING,
+                is_fixable=True,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key=ISSUE_INTERNET_MISSING,
+                translation_placeholders={"names": ", ".join(need)},
+            )
+        else:
+            ir.async_delete_issue(self.hass, DOMAIN, ISSUE_INTERNET_MISSING)
+
+    # ------------------------------------------------------------- self-update automation
+    async def async_check_self_update_automation(self) -> None:
+        """Repair when the Self Update automation is missing or older than the
+        one this release carries (Fix creates / replaces it)."""
+        try:
+            status, have, bundled = await self_update.async_status(self.hass)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("Couldn't read automations.yaml: %s", err)
+            return
+        self.self_update_status = status
+        if status == self_update.ST_MISSING:
+            ir.async_create_issue(
+                self.hass, DOMAIN, ISSUE_SELF_UPDATE_MISSING, is_fixable=True,
+                severity=ir.IssueSeverity.WARNING, translation_key=ISSUE_SELF_UPDATE_MISSING,
+            )
+        else:
+            ir.async_delete_issue(self.hass, DOMAIN, ISSUE_SELF_UPDATE_MISSING)
+        if status == self_update.ST_OUTDATED:
+            ir.async_create_issue(
+                self.hass, DOMAIN, ISSUE_SELF_UPDATE_OUTDATED, is_fixable=True,
+                severity=ir.IssueSeverity.WARNING, translation_key=ISSUE_SELF_UPDATE_OUTDATED,
+                translation_placeholders={
+                    "have": self_update.version_text(have), "new": self_update.version_text(bundled),
+                },
+            )
+        else:
+            ir.async_delete_issue(self.hass, DOMAIN, ISSUE_SELF_UPDATE_OUTDATED)
+
+    async def async_write_self_update_automation(self) -> None:
+        await self_update.async_create_or_update(self.hass)
+        self.tracker.log("Self Update automation created / updated in Settings → Automations")
+        await self.async_check_self_update_automation()
 
     @callback
     def _check_backups(self) -> None:

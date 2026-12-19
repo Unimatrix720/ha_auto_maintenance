@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.3.3b2
+
+Adds to 0.3.3b1:
+
+**Internet check for integration watchdogs**
+- New **Reload – Only while the internet is up** switch on each integration watchdog (default on) – replaces 0.3.3b1's per-watchdog *Only reload while this is on* field (a 0.3.3b1 watchdog that picked an entity keeps using it).
+- The check is found automatically: the first **Ping (ICMP)** binary sensor on the box, or the entity picked in **gear → Internet check**.
+- If a watchdog wants the check and there's nothing to check with, a Repair **Set up an internet check** appears; **Fix** sets up the Ping integration for an IP address (default 1.1.1.1). A missing or unavailable check never blocks a reload.
+
+**Self Update automation**
+- The integration can create **HA Auto Maintenance – Self Update** in Settings → Automations (a normal automation you can view and edit): **gear → Self Update automation**, or **Fix** on the new *Keep HA Auto Maintenance up to date* Repair (shown when there's no self-update automation; it doesn't change the status sensor).
+- Nightly at 12:15am it installs a new release (partial backup first, restart only when installed, never while updating or on UPS battery) and checks the integration loaded after every start.
+- Version 1.0. When a release carries a newer version, a Repair offers to replace it.
+- If the PlotAV Self Update automation is on the box, the Repair stays away (the gear option still creates the new one – then delete the old one).
+
+**Fix (0.3.3b1 only)** – an integration watchdog that was waiting (internet down / Home Assistant retrying) stopped checking after a setting on its device page changed. It now starts counting again.
+
 ## 0.3.3b1
 
 **Integration watchdogs** – *Add watchdog* now asks what the watchdog should do:

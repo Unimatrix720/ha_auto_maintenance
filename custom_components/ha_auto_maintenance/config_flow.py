@@ -17,10 +17,12 @@ from homeassistant.config_entries import (
     SubentryFlowResult,
 )
 from homeassistant.core import callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import selector
 
-from . import supervisor
+from . import self_update, supervisor
 from .const import (
+    CONF_INTERNET_ENTITY,
     WD_CONFIG_ENTRY,
     WD_DOWN_ALL,
     WD_DOWN_ANY,
@@ -146,6 +148,8 @@ class HamOptionsFlow(OptionsFlow):
                 "email": "Email",
                 "notify_service": "Notify service",
                 "find_watchdogs": "Find watchdogs",
+                "internet": "Internet check",
+                "self_update": "Self Update automation",
                 "modules": "Modules",
             },
         )
@@ -172,6 +176,45 @@ class HamOptionsFlow(OptionsFlow):
             )
         )
         return self.async_show_form(step_id="ups", data_schema=vol.Schema(fields))
+
+    async def async_step_internet(self, user_input: dict | None = None) -> ConfigFlowResult:
+        """The entity integration watchdogs use as the internet check."""
+        if user_input is not None:
+            return self._save({CONF_INTERNET_ENTITY: user_input.get(CONF_INTERNET_ENTITY) or ""})
+        mgr = self.config_entry.runtime_data
+        found = mgr.internet_entity() if not self._opts.get(CONF_INTERNET_ENTITY) else None
+        fields = {
+            vol.Optional(
+                CONF_INTERNET_ENTITY, description={"suggested_value": self._opts.get(CONF_INTERNET_ENTITY) or None}
+            ): selector.EntitySelector(selector.EntitySelectorConfig(domain=["binary_sensor", "switch"]))
+        }
+        return self.async_show_form(
+            step_id="internet",
+            data_schema=vol.Schema(fields),
+            description_placeholders={"found": found or "none – use the Repair to set up Ping"},
+        )
+
+    async def async_step_self_update(self, user_input: dict | None = None) -> ConfigFlowResult:
+        """Create (or replace with this release's version) the Self Update automation."""
+        mgr = self.config_entry.runtime_data
+        if user_input is not None:
+            try:
+                await mgr.async_write_self_update_automation()
+            except HomeAssistantError as err:
+                return self.async_abort(reason="self_update_failed", description_placeholders={"error": str(err)})
+            return self.async_abort(reason="self_update_written")
+        status, have, bundled = await self_update.async_status(self.hass)
+        text = {
+            self_update.ST_MISSING: "Not set up yet.",
+            self_update.ST_LEGACY: "The PlotAV Self Update automation is on this box. Creating this one adds a "
+                                   "second – delete or turn off the old one afterwards.",
+            self_update.ST_OUTDATED: f"Version {self_update.version_text(have)} is set up; this release "
+                                     f"carries {self_update.version_text(bundled)}.",
+            self_update.ST_CURRENT: f"Version {self_update.version_text(have)} is set up (the latest).",
+        }[status]
+        return self.async_show_form(
+            step_id="self_update", data_schema=vol.Schema({}), description_placeholders={"status": text}
+        )
 
     async def async_step_health_entities(self, user_input: dict | None = None) -> ConfigFlowResult:
         if user_input is not None:
@@ -401,9 +444,6 @@ class WatchdogSubentryFlow(ConfigSubentryFlow):
             ),
             vol.Optional(WD_ENTITIES, default=d.get(WD_ENTITIES) or []): selector.EntitySelector(
                 selector.EntitySelectorConfig(multiple=True)
-            ),
-            vol.Optional(WD_REQUIRED, description={"suggested_value": d.get(WD_REQUIRED)}): selector.EntitySelector(
-                selector.EntitySelectorConfig(domain=["binary_sensor", "switch"])
             ),
         }
         if timings:

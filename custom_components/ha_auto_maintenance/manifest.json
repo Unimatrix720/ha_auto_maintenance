@@ -1,7 +1,7 @@
 {
   "domain": "ha_auto_maintenance",
   "name": "HA Auto Maintenance",
-  "after_dependencies": ["backup", "hassio", "marketplace", "update"],
+  "after_dependencies": ["automation", "backup", "hassio", "marketplace", "repairs", "update"],
   "codeowners": ["@Unimatrix720"],
   "config_flow": true,
   "dependencies": [],
@@ -11,5 +11,5 @@
   "issue_tracker": "https://github.com/Unimatrix720/ha_auto_maintenance/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "0.3.3b1"
+  "version": "0.3.3b2"
 }

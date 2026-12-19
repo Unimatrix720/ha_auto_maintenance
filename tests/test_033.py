@@ -14,7 +14,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry, async_
 
 from custom_components.ha_auto_maintenance.const import DOMAIN
 
-from .conftest import _setup
+from .conftest import _opts, _setup
 
 ENTS = ("sensor.washer_state", "sensor.dryer_state", "sensor.dishwasher_state")
 
@@ -189,3 +189,170 @@ async def test_add_integration_watchdog_flow(hass: HomeAssistant) -> None:
     # reconfigure shows the integration form
     result = await entry.start_subentry_reconfigure_flow(hass, sub.subentry_id)
     assert result["step_id"] == "reconfigure_integration"
+
+
+# ================================================================ 0.3.3b2
+from custom_components.ha_auto_maintenance import repairs as rep, self_update  # noqa: E402
+
+PING = "binary_sensor.1_1_1_1"
+
+
+def _ping(hass: HomeAssistant, state="on") -> None:
+    er.async_get(hass).async_get_or_create("binary_sensor", "ping", "1.1.1.1", suggested_object_id="1_1_1_1")
+    hass.states.async_set(PING, state)
+
+
+def _issue(hass, issue_id):
+    return ir.async_get(hass).async_get_issue(DOMAIN, issue_id)
+
+
+async def test_internet_check_repair_until_ping_exists(hass: HomeAssistant) -> None:
+    cloud = _cloud(hass)
+    entry = await _setup(hass, subentries=[_int_sub(cloud)])
+    mgr = entry.runtime_data
+    assert hass.states.get("switch.ha_auto_maintenance_watchdog_lg_reload_internet_check").state == "on"
+    issue = _issue(hass, "internet_check_missing")
+    assert issue is not None and issue.is_fixable and issue.translation_placeholders == {"names": "LG"}
+    _ping(hass)
+    mgr._check_internet()
+    assert mgr.internet_entity() == PING
+    assert _issue(hass, "internet_check_missing") is None
+
+
+async def test_no_repair_when_check_turned_off(hass: HomeAssistant) -> None:
+    cloud = _cloud(hass)
+    await _setup(hass, subentries=[_int_sub(cloud, internet_check=False)])
+    assert _issue(hass, "internet_check_missing") is None
+
+
+async def test_found_ping_holds_reloads_and_switch_off_ignores_it(hass: HomeAssistant, freezer) -> None:
+    cloud = _cloud(hass)
+    _ping(hass, "off")
+    entry = await _setup(hass, subentries=[_int_sub(cloud)])
+    wd = _wd(entry)
+    with patch.object(hass.config_entries, "async_reload", new=AsyncMock()) as reload:
+        _all(hass, "unavailable")
+        await hass.async_block_till_done()
+        await _tick(hass, freezer, 31)
+        reload.assert_not_awaited()
+        assert wd.status == "Waiting (internet down)"
+        await hass.services.async_call(
+            "switch", "turn_off", {"entity_id": "switch.ha_auto_maintenance_watchdog_lg_reload_internet_check"},
+            blocking=True,
+        )
+        assert wd.status == "Down"  # a settings change starts the count again
+        await _tick(hass, freezer, 31)
+        reload.assert_awaited_once()
+
+
+async def test_gear_internet_entity_wins(hass: HomeAssistant) -> None:
+    cloud = _cloud(hass)
+    _ping(hass)
+    hass.states.async_set("binary_sensor.wan", "on")
+    entry = await _setup(hass, {**_opts(), "internet_entity": "binary_sensor.wan"}, subentries=[_int_sub(cloud)])
+    assert entry.runtime_data.internet_entity() == "binary_sensor.wan"
+
+
+async def test_internet_fix_sets_up_ping(hass: HomeAssistant) -> None:
+    cloud = _cloud(hass)
+    await _setup(hass, subentries=[_int_sub(cloud)])
+    flow = rep.InternetCheckFix()
+    flow.hass = hass
+    flow.handler = DOMAIN
+    flow.flow_id = "x"
+    res = await flow.async_step_init()
+    assert res["type"] is FlowResultType.FORM
+    bad = {"type": FlowResultType.FORM, "errors": {"base": "invalid_ip_address"}}
+    good = {"type": FlowResultType.CREATE_ENTRY}
+    with patch.object(hass.config_entries.flow, "async_init", new=AsyncMock(side_effect=[bad, good])) as init:
+        res = await flow.async_step_init({"host": "one.one"})
+        assert res["errors"] == {"host": "invalid_ip"}
+        _ping(hass)  # what Ping would create
+        res = await flow.async_step_init({"host": " 1.1.1.1 "})
+    assert res["type"] is FlowResultType.CREATE_ENTRY
+    assert init.await_args.args == ("ping",) and init.await_args.kwargs["data"] == {"host": "1.1.1.1"}
+    assert _issue(hass, "internet_check_missing") is None
+
+
+# ---------------------------------------------------------------- Self Update automation
+def _yaml(path):
+    from homeassistant.util.yaml import load_yaml
+
+    return load_yaml(str(path))
+
+
+async def test_self_update_repair_create_and_update(hass: HomeAssistant, tmp_path, monkeypatch) -> None:
+    path = tmp_path / "automations.yaml"
+    path.write_text("- id: 'abc'\n  alias: Mine\n  triggers: []\n  actions: []\n")
+    monkeypatch.setattr(self_update, "automations_path", lambda h: str(path))
+    entry = await _setup(hass)
+    mgr = entry.runtime_data
+    await mgr.async_check_self_update_automation()
+    assert _issue(hass, "self_update_missing").is_fixable
+    # Fix creates it; the user's own automation stays
+    flow = rep.SelfUpdateFix()
+    flow.hass = hass
+    assert (await flow.async_step_init())["type"] is FlowResultType.FORM
+    res = await flow.async_step_init({})
+    assert res["type"] is FlowResultType.CREATE_ENTRY
+    items = _yaml(path)
+    assert [a["id"] for a in items] == ["abc", "ha_auto_maintenance_self_update"]
+    assert items[1]["description"].startswith("Version 1.0")
+    assert mgr.self_update_status == "current"
+    assert _issue(hass, "self_update_missing") is None
+    # an older copy on the box -> "newer available"; Fix replaces it in place
+    text = path.read_text().replace("Version 1.0", "Version 0.9")
+    path.write_text(text)
+    await mgr.async_check_self_update_automation()
+    issue = _issue(hass, "self_update_outdated")
+    assert issue.translation_placeholders == {"have": "0.9", "new": "1.0"}
+    await flow.async_step_init({})
+    items = _yaml(path)
+    assert [a["id"] for a in items] == ["abc", "ha_auto_maintenance_self_update"]
+    assert items[1]["description"].startswith("Version 1.0")
+    assert _issue(hass, "self_update_outdated") is None
+
+
+async def test_self_update_legacy_means_no_repair(hass: HomeAssistant, tmp_path, monkeypatch) -> None:
+    path = tmp_path / "automations.yaml"
+    path.write_text("- id: plotav_update_self_update\n  alias: PlotAV Update Self Update\n  triggers: []\n  actions: []\n")
+    monkeypatch.setattr(self_update, "automations_path", lambda h: str(path))
+    entry = await _setup(hass)
+    await entry.runtime_data.async_check_self_update_automation()
+    assert entry.runtime_data.self_update_status == "legacy"
+    assert _issue(hass, "self_update_missing") is None
+
+
+async def test_gear_self_update_step(hass: HomeAssistant, tmp_path, monkeypatch) -> None:
+    path = tmp_path / "automations.yaml"
+    monkeypatch.setattr(self_update, "automations_path", lambda h: str(path))
+    entry = await _setup(hass)
+    res = await hass.config_entries.options.async_init(entry.entry_id)
+    res = await hass.config_entries.options.async_configure(res["flow_id"], {"next_step_id": "self_update"})
+    assert res["step_id"] == "self_update"
+    assert res["description_placeholders"]["status"] == "Not set up yet."
+    res = await hass.config_entries.options.async_configure(res["flow_id"], {})
+    assert res["type"] is FlowResultType.ABORT and res["reason"] == "self_update_written"
+    assert _yaml(path)[0]["id"] == "ha_auto_maintenance_self_update"
+
+
+async def test_bundled_automation_is_valid_and_aliased(hass: HomeAssistant) -> None:
+    from homeassistant.components.automation.config import async_validate_config_item
+
+    cfg = self_update._template()
+    assert await async_validate_config_item(hass, "x", cfg) is not None
+
+    def walk(node, path="actions"):
+        if isinstance(node, list):
+            for i, n in enumerate(node):
+                walk(n, f"{path}[{i}]")
+        elif isinstance(node, dict):
+            if any(k in node for k in ("action", "choose", "if", "delay", "wait_template", "variables", "condition", "trigger")) \
+               and path.count("[") and "value_template" not in path:
+                assert "alias" in node, f"no alias at {path}"
+            for k, v in node.items():
+                if k in ("triggers", "conditions", "actions", "choose", "sequence", "then", "else"):
+                    walk(v, f"{path}.{k}")
+
+    walk(cfg["triggers"], "triggers")
+    walk(cfg["actions"], "actions")

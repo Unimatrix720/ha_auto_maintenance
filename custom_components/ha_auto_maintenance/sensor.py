@@ -55,7 +55,11 @@ class StatusSensor(_Sensor):
 
     def _issues(self) -> list[str]:
         reg = ir.async_get(self.hass)
+        # the Self Update suggestion is listed, but doesn't make the box need attention
         return [issue_id for (domain, issue_id) in reg.issues if domain == DOMAIN]
+
+    def _attention(self) -> list[str]:
+        return [i for i in self._issues() if i != "self_update_missing"]
 
     @property
     def native_value(self) -> str:
@@ -66,7 +70,7 @@ class StatusSensor(_Sensor):
             return f"Watchdogs: {len(down)} down"
         if self.mgr.busy() or self.mgr.any_run_active:
             return "Updating"
-        if self._issues():
+        if self._attention():
             return "Attention needed"
         if self.mgr.own_update_available:
             return "Integration update available"

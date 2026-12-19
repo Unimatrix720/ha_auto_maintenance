@@ -1,0 +1,144 @@
+# HA Auto Maintenance – Self Update automation. Version is in the description
+# (keep "Version x.y" first – the integration reads it to offer updates).
+id: ha_auto_maintenance_self_update
+alias: HA Auto Maintenance – Self Update
+description: >-
+  Version 1.0 · Created by HA Auto Maintenance (gear → Self-update automation).
+  Every night at 12:15am: if the Marketplace shows a new HA Auto Maintenance
+  release, takes a partial backup (Home Assistant only), installs it and
+  restarts Home Assistant so the new version runs before the update night.
+  Restarts only when a new release was installed. Holds off while updates are
+  installing or the house is on UPS battery. The Marketplace checks about every
+  48 hours (Marketplace → HA Auto Maintenance → ⋮ → Refresh information to
+  hurry it). After every start, checks the integration loaded and leaves a
+  notification if it didn't. Uses only plain Home Assistant actions, so it
+  still installs a fix if a release fails to load. Turn this automation off to
+  pause self-updates. Keep: integration_update. Changelog: 1.0 initial (from
+  the PlotAV Self Update 1.5 automation).
+mode: single
+variables:
+  integration_update: update.ha_auto_maintenance
+  update_entity: >-
+    {% if states(integration_update) not in ['unknown', 'unavailable'] %}{{ integration_update }}
+    {%- else %}{{ state_attr('sensor.ha_auto_maintenance_status', 'integration_update_entity') or integration_update }}{% endif %}
+triggers:
+  - alias: Every night at 12:15am
+    trigger: time
+    at: "00:15:00"
+    id: nightly
+  - alias: Home Assistant started
+    trigger: homeassistant
+    event: start
+    id: started
+conditions: []
+actions:
+  - alias: Nightly update or after-start check
+    choose:
+      - alias: Nightly - install a new HA Auto Maintenance release
+        conditions:
+          - alias: Triggered by the nightly time
+            condition: trigger
+            id: nightly
+          - alias: HA Auto Maintenance is installed from the Marketplace
+            condition: template
+            value_template: "{{ states(update_entity) not in ['unknown', 'unavailable'] }}"
+          - alias: A new HA Auto Maintenance release is available
+            condition: template
+            value_template: "{{ is_state(update_entity, 'on') }}"
+          - alias: Nothing is installing updates and not on UPS battery
+            condition: template
+            value_template: >-
+              {{ not (is_state('binary_sensor.ha_auto_maintenance_updating', 'on')
+                      or is_state('binary_sensor.ha_auto_maintenance_on_battery', 'on')) }}
+        sequence:
+          - alias: Remember which versions this is
+            variables:
+              from_version: "{{ state_attr(update_entity, 'installed_version') }}"
+              to_version: "{{ state_attr(update_entity, 'latest_version') }}"
+          - alias: Note the install in the logbook
+            action: logbook.log
+            data:
+              name: HA Auto Maintenance Self Update
+              message: "Installing HA Auto Maintenance {{ to_version }} (was {{ from_version }})."
+          - alias: Partial backup (Home Assistant only) before installing
+            action: hassio.backup_partial
+            continue_on_error: true
+            data:
+              name: "Before HA Auto Maintenance {{ to_version }}"
+              homeassistant: true
+          - alias: Install the new release
+            action: update.install
+            continue_on_error: true
+            target:
+              entity_id: "{{ update_entity }}"
+          - alias: Wait for the download to finish (max 10 minutes)
+            wait_template: "{{ is_state(update_entity, 'off') }}"
+            timeout: "00:10:00"
+            continue_on_timeout: true
+          - alias: Restart to load the new version, or log the failure
+            if:
+              - alias: The new release is installed
+                condition: template
+                value_template: "{{ is_state(update_entity, 'off') }}"
+            then:
+              - alias: Note the restart in the logbook
+                action: logbook.log
+                data:
+                  name: HA Auto Maintenance Self Update
+                  message: "HA Auto Maintenance {{ to_version }} installed - restarting Home Assistant to load it."
+              - alias: Wait 10 seconds
+                delay: "00:00:10"
+              - alias: Restart Home Assistant
+                action: homeassistant.restart
+            else:
+              - alias: Note the failure in the logbook
+                action: logbook.log
+                data:
+                  name: HA Auto Maintenance Self Update
+                  message: >-
+                    HA Auto Maintenance {{ to_version }} didn't finish
+                    installing within 10 minutes - still on
+                    {{ from_version }}; it will try again tomorrow night.
+      - alias: After start - check HA Auto Maintenance loaded
+        conditions:
+          - alias: Triggered by Home Assistant starting
+            condition: trigger
+            id: started
+          - alias: HA Auto Maintenance is installed from the Marketplace
+            condition: template
+            value_template: "{{ states(update_entity) not in ['unknown', 'unavailable'] }}"
+        sequence:
+          - alias: Give integrations 5 minutes to load
+            delay: "00:05:00"
+          - alias: Flag it if HA Auto Maintenance didn't load
+            if:
+              - alias: Its status sensor is missing or unavailable
+                condition: template
+                value_template: >-
+                  {{ states('sensor.ha_auto_maintenance_status') in ['unknown', 'unavailable'] }}
+            then:
+              - alias: Note the failure in the logbook
+                action: logbook.log
+                data:
+                  name: HA Auto Maintenance Self Update
+                  message: >-
+                    HA Auto Maintenance {{ state_attr(update_entity, 'installed_version') }}
+                    did not load after Home Assistant started - updates,
+                    reboots and watchdogs are not running.
+              - alias: Leave a notification on this box
+                action: persistent_notification.create
+                data:
+                  notification_id: ha_auto_maintenance_self_update_load_failed
+                  title: HA Auto Maintenance did not load
+                  message: >-
+                    Version {{ state_attr(update_entity, 'installed_version') }}
+                    did not load after Home Assistant started, so updates,
+                    reboots and watchdogs are not running. Check Settings →
+                    System → Logs. A fixed release will install automatically
+                    at 12:15am once the Marketplace has seen it, or restore
+                    the backup "Before HA Auto Maintenance …".
+            else:
+              - alias: Clear any old failure notification
+                action: persistent_notification.dismiss
+                data:
+                  notification_id: ha_auto_maintenance_self_update_load_failed

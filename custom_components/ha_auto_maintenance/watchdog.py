@@ -34,6 +34,7 @@ from .const import (
     WD_DOWN_MODE,
     WD_ENTITIES,
     WD_INT_DEFAULTS,
+    WD_INTERNET,
     WD_KIND,
     WD_KIND_INTEGRATION,
     WD_REQUIRED,
@@ -100,7 +101,7 @@ class Watchdog:
             self._gave_up_notified = False
             self.status = ST_DOWN
         self._cancel_timer()
-        if self.status in (ST_DOWN, ST_WAITING, ST_COOLDOWN):
+        if self.status in (ST_DOWN, ST_WAITING, ST_WAIT_NET, ST_WAIT_HA, ST_COOLDOWN):
             self.status = ST_OK  # re-evaluate from scratch
         self.evaluate()
 
@@ -497,7 +498,9 @@ class IntegrationWatchdog(Watchdog):
         entry = self.config_entry
         if entry is not None and entry.state is not ConfigEntryState.LOADED:
             return ST_WAIT_HA  # HA is already retrying / it failed – IHN reports that
-        req = self.cfg.get(WD_REQUIRED)
+        # internet check: the entity picked on this watchdog (0.3.3b1), else the
+        # box's internet check (gear, or the first Ping sensor) – if it's on
+        req = self.cfg.get(WD_REQUIRED) or (self.mgr.internet_entity() if self.cfg.get(WD_INTERNET) else None)
         if req:
             st = self.hass.states.get(req)
             if st is not None and st.state == STATE_OFF:  # unavailable check = go ahead

@@ -49,6 +49,7 @@ from .const import (
     WD_ESCALATE,
     WD_MAX_PER_HOUR,
     WD_WINDOW_HOURS,
+    WD_INTERNET,
 )
 
 DEV_CORE = "core"
@@ -193,8 +194,13 @@ def watchdog_numbers(wd) -> list:
     return INT_WATCHDOG_NUMBERS if wd.kind == "integration" else WATCHDOG_NUMBERS
 
 
+INT_WATCHDOG_SWITCHES = [
+    SwitchSetting(WD_INTERNET, "", "Reload – Only while the internet is up", "reload_internet_check", "mdi:web-check"),
+]
+
+
 def watchdog_switches(wd) -> list:
-    return [] if wd.kind == "integration" else WATCHDOG_SWITCHES
+    return INT_WATCHDOG_SWITCHES if wd.kind == "integration" else WATCHDOG_SWITCHES
 
 
 def device_enabled(manager, device, module: str | None = None) -> bool:
