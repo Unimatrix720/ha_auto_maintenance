@@ -229,7 +229,7 @@
           },
           "data_description": {
             "name": "Shown on the device and in the logbook, e.g. LG ThinQ.",
-            "config_entry": "For an integration that still shows as loaded while its entities are unavailable (often cloud integrations). Home Assistant already retries one that fails to load.",
+            "config_entry": "Type to search. Only integrations are listed (no groups, templates or other helpers). For one that still shows as loaded while its entities are unavailable – often cloud integrations. Home Assistant already retries one that fails to load.",
             "down_mode": "All (recommended): only when every watched entity is unavailable, so one device switched off doesn't count.",
             "entities": "Leave empty to watch all of the integration's entities.",
             "down_for": "Cloud services blip – short outages are ignored. Also counted from when Home Assistant starts.",
@@ -249,7 +249,7 @@
           },
           "data_description": {
             "name": "Shown on the device and in the logbook, e.g. LG ThinQ.",
-            "config_entry": "For an integration that still shows as loaded while its entities are unavailable (often cloud integrations). Home Assistant already retries one that fails to load.",
+            "config_entry": "Type to search. Only integrations are listed (no groups, templates or other helpers). For one that still shows as loaded while its entities are unavailable – often cloud integrations. Home Assistant already retries one that fails to load.",
             "down_mode": "All (recommended): only when every watched entity is unavailable, so one device switched off doesn't count.",
             "entities": "Leave empty to watch all of the integration's entities."
           }
@@ -257,6 +257,9 @@
       },
       "abort": {
         "reconfigure_successful": "Watchdog updated."
+      },
+      "error": {
+        "pick_integration": "Pick an integration from the list – start typing to search."
       }
     }
   },

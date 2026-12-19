@@ -356,3 +356,68 @@ async def test_bundled_automation_is_valid_and_aliased(hass: HomeAssistant) -> N
 
     walk(cfg["triggers"], "triggers")
     walk(cfg["actions"], "actions")
+
+
+# ================================================================ 0.3.3b3
+async def test_picker_only_integrations_and_searchable(hass: HomeAssistant) -> None:
+    cloud = _cloud(hass)
+    MockConfigEntry(domain="group", title="Downstairs lights").add_to_hass(hass)  # a helper
+    MockConfigEntry(domain="template", title="Some template").add_to_hass(hass)  # a helper
+    entry = await _setup(hass)
+    result = await hass.config_entries.subentries.async_init((entry.entry_id, "watchdog"), context={"source": "user"})
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {"next_step_id": "integration"})
+    field = next(v for k, v in result["data_schema"].schema.items() if str(k) == "config_entry")
+    assert field.config["custom_value"] is True  # type to search
+    assert [o["value"] for o in field.config["options"]] == [cloud.entry_id]
+    assert field.config["options"][0]["label"] == "LG ThinQ (fakecloud)"
+    # something typed that isn't in the list
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"],
+        {"name": "LG", "config_entry": "thinq", "down_mode": "all", "entities": [],
+         "down_for": 30, "cooldown": 15, "max_per_hour": 3, "window_hours": 6},
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"config_entry": "pick_integration"}
+
+
+def _register_automation(hass):
+    return er.async_get(hass).async_get_or_create(
+        "automation", "automation", "ha_auto_maintenance_self_update",
+        suggested_object_id="ha_auto_maintenance_self_update",
+    )
+
+
+async def test_maintenance_label_green_and_kept(hass: HomeAssistant, tmp_path, monkeypatch) -> None:
+    from homeassistant.helpers import label_registry as lr
+
+    path = tmp_path / "automations.yaml"
+    monkeypatch.setattr(self_update, "automations_path", lambda h: str(path))
+    entry = await _setup(hass)
+    mgr = entry.runtime_data
+    reg = er.async_get(hass)
+    ent = _register_automation(hass)
+    reg.async_update_entity(ent.entity_id, labels={"mine"})
+    await mgr.async_write_self_update_automation()
+    label = lr.async_get(hass).async_get_label_by_name("Maintenance")
+    assert (label.color, label.icon) == ("green", "mdi:wrench")
+    assert reg.async_get(ent.entity_id).labels == {"mine", label.label_id}  # others kept
+    # removed by hand: the hourly check doesn't put it back
+    reg.async_update_entity(ent.entity_id, labels={"mine"})
+    await mgr.async_check_self_update_automation()
+    assert reg.async_get(ent.entity_id).labels == {"mine"}
+
+
+async def test_existing_label_reused_and_added_once_after_upgrade(hass: HomeAssistant, tmp_path, monkeypatch) -> None:
+    from homeassistant.helpers import label_registry as lr
+
+    path = tmp_path / "automations.yaml"
+    monkeypatch.setattr(self_update, "automations_path", lambda h: str(path))
+    await hass.async_add_executor_job(self_update._write_sync, str(path))  # made on 0.3.3b2
+    existing = lr.async_get(hass).async_create("Maintenance", color="red")
+    ent = _register_automation(hass)
+    entry = await _setup(hass)
+    await entry.runtime_data.async_check_self_update_automation()
+    assert er.async_get(hass).async_get(ent.entity_id).labels == {existing.label_id}
+    assert lr.async_get(hass).async_get_label(existing.label_id).color == "red"  # left as is
+    assert len(lr.async_get(hass).async_list_labels()) == 1
+    assert entry.runtime_data.store.data["self_update_labelled"] is True

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.3b3
+
+Adds to 0.3.3b2:
+
+- **Integration watchdog – Integration to reload** is now a box you can type in to search, and lists only integrations (no groups, templates or other helpers, and no system or hardware entries), as *Title (Integration name)*. Typing something that isn't in the list asks you to pick one.
+- **Self Update automation gets a green Maintenance label** (wrench icon) when it's created or replaced. An existing *Maintenance* label is reused as it is; other labels on the automation are kept. If the automation was created on 0.3.3b2, the label is added once after upgrading – remove it and it stays removed.
+
 ## 0.3.3b2
 
 Adds to 0.3.3b1:

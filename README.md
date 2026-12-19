@@ -305,7 +305,7 @@ For integrations – often cloud ones like LG ThinQ – that lose their connecti
 
 | Field | Default | |
 |---|---|---|
-| Integration to reload | – | Any integration entry on the box |
+| Integration to reload | – | Type to search. Only integrations are listed – no groups, templates or other helpers – as *Title (Integration name)* |
 | Counts as down when | All watched entities are unavailable | *All* is recommended: one appliance switched off (and offline) doesn't count. *Any* reloads when one watched entity is unavailable |
 | Only watch these entities | empty = all of the integration's entities | Narrow it to the ones that matter |
 
@@ -464,7 +464,7 @@ After adding the integration:
 
 Update HA Auto Maintenance from **Settings → Marketplace** like anything else, then restart Home Assistant. It never updates itself during a run.
 
-**Self Update automation** – the integration can create an automation that does this for you: **gear → Self Update automation**, or **Fix** on the *Keep HA Auto Maintenance up to date* Repair. It's a normal automation (**HA Auto Maintenance – Self Update** in Settings → Automations) you can view, edit or turn off. Nightly at 12:15am, if the Marketplace shows a new release, it takes a partial backup, installs it and restarts Home Assistant – only when something was installed, and never while updates are installing or on UPS battery. After every start it checks the integration loaded. Its version is the first thing in its description; when a release carries a newer one, a Repair offers to replace it (your edits to it are replaced). It's written to `automations.yaml`, the file the automation editor uses.
+**Self Update automation** – the integration can create an automation that does this for you: **gear → Self Update automation**, or **Fix** on the *Keep HA Auto Maintenance up to date* Repair. It's a normal automation (**HA Auto Maintenance – Self Update** in Settings → Automations, with a green **Maintenance** label) you can view, edit or turn off. Nightly at 12:15am, if the Marketplace shows a new release, it takes a partial backup, installs it and restarts Home Assistant – only when something was installed, and never while updates are installing or on UPS battery. After every start it checks the integration loaded. Its version is the first thing in its description; when a release carries a newer one, a Repair offers to replace it (your edits to it are replaced). It's written to `automations.yaml`, the file the automation editor uses.
 
 If you'd rather write your own, use `update.ha_auto_maintenance` (or the entity in the `integration_update_entity` attribute of `sensor.ha_auto_maintenance_status`), and only install while `binary_sensor.ha_auto_maintenance_updating` is **off** – it stays on while a run is going, including *Any time* firmware. If a new version waits more than 3 days, a Repair says so.
 

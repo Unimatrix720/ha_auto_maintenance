@@ -819,6 +819,12 @@ class Manager:
             _LOGGER.debug("Couldn't read automations.yaml: %s", err)
             return
         self.self_update_status = status
+        # boxes that created it before 0.3.3b3: add the label once (never again
+        # if it's removed later)
+        if status in (self_update.ST_CURRENT, self_update.ST_OUTDATED) and not self.store.data.get("self_update_labelled"):
+            if self_update.async_add_label(self.hass):
+                self.store.data["self_update_labelled"] = True
+                self.store.save()
         if status == self_update.ST_MISSING:
             ir.async_create_issue(
                 self.hass, DOMAIN, ISSUE_SELF_UPDATE_MISSING, is_fixable=True,
@@ -839,6 +845,9 @@ class Manager:
 
     async def async_write_self_update_automation(self) -> None:
         await self_update.async_create_or_update(self.hass)
+        if self_update.async_add_label(self.hass):
+            self.store.data["self_update_labelled"] = True
+            self.store.save()
         self.tracker.log("Self Update automation created / updated in Settings → Automations")
         await self.async_check_self_update_automation()
 

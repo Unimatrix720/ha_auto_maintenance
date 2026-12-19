@@ -11,6 +11,7 @@ from typing import Any
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er, label_registry as lr
 from homeassistant.util.file import write_utf8_file_atomic
 from homeassistant.util.yaml import dump, load_yaml
 
@@ -98,6 +99,26 @@ async def async_create_or_update(hass: HomeAssistant) -> None:
     if hass.services.has_service("automation", "reload"):
         await hass.services.async_call("automation", "reload", blocking=True)
     _LOGGER.info("Self Update automation written to %s", path)
+
+
+LABEL_NAME = "Maintenance"
+
+
+def async_add_label(hass: HomeAssistant) -> bool:
+    """Put the Maintenance label (green, wrench; reused if the box has one) on
+    the automation. Only adds – other labels stay. False if not loaded yet."""
+    reg = er.async_get(hass)
+    entity_id = reg.async_get_entity_id("automation", "automation", AUTOMATION_ID)
+    if entity_id is None:
+        return False
+    labels = lr.async_get(hass)
+    label = labels.async_get_label_by_name(LABEL_NAME) or labels.async_create(
+        LABEL_NAME, icon="mdi:wrench", color="green"
+    )
+    ent = reg.async_get(entity_id)
+    if label.label_id not in ent.labels:
+        reg.async_update_entity(entity_id, labels={*ent.labels, label.label_id})
+    return True
 
 
 def loaded(hass: HomeAssistant) -> bool:

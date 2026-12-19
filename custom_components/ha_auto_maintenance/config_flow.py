@@ -17,6 +17,7 @@ from homeassistant.config_entries import (
     SubentryFlowResult,
 )
 from homeassistant.core import callback
+from homeassistant.loader import async_get_integrations
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import selector
 
@@ -89,6 +90,10 @@ EXCLUDE_SELECTOR = selector.EntitySelector(selector.EntitySelectorConfig(domain=
 def _time_str(value: Any) -> str:
     t = parse_time(value)
     return t.strftime("%H:%M:%S")
+
+
+# integration types the watchdog picker hides
+HIDDEN_INTEGRATION_TYPES = ("helper", "system", "hardware")
 
 
 def _clean(data: dict) -> dict:
@@ -421,20 +426,35 @@ class WatchdogSubentryFlow(ConfigSubentryFlow):
         }
         return vol.Schema(fields)
 
-    def _int_schema(self, defaults: dict, timings: bool) -> vol.Schema:
-        d = {**WD_DEFAULTS, **WD_INT_DEFAULTS, **defaults}
+    async def _integration_options(self) -> list[selector.SelectOptionDict]:
+        """Real integrations only – no helpers (groups, templates, …), system or
+        hardware entries. Label: Title (Integration name)."""
         entries = [
             e for e in self.hass.config_entries.async_entries()
             if e.domain != DOMAIN and not e.disabled_by
         ]
-        options = [
-            selector.SelectOptionDict(value=e.entry_id, label=f"{e.title} ({e.domain})")
-            for e in sorted(entries, key=lambda e: (e.title.lower(), e.domain))
-        ]
+        found = await async_get_integrations(self.hass, {e.domain for e in entries})
+        options = []
+        for e in entries:
+            integ = found.get(e.domain)
+            if isinstance(integ, Exception) or integ is None:
+                name = e.domain
+            elif integ.integration_type in HIDDEN_INTEGRATION_TYPES:
+                continue
+            else:
+                name = integ.name
+            options.append(selector.SelectOptionDict(value=e.entry_id, label=f"{e.title} ({name})"))
+        return sorted(options, key=lambda o: o["label"].lower())
+
+    def _int_schema(self, defaults: dict, timings: bool, options: list) -> vol.Schema:
+        d = {**WD_DEFAULTS, **WD_INT_DEFAULTS, **defaults}
         fields: dict = {
             vol.Required(WD_NAME, default=d.get(WD_NAME, vol.UNDEFINED)): selector.TextSelector(),
+            # custom_value makes it a box you can type in to search
             vol.Required(WD_CONFIG_ENTRY, default=d.get(WD_CONFIG_ENTRY, vol.UNDEFINED)): selector.SelectSelector(
-                selector.SelectSelectorConfig(options=options, mode=selector.SelectSelectorMode.DROPDOWN)
+                selector.SelectSelectorConfig(
+                    options=options, mode=selector.SelectSelectorMode.DROPDOWN, custom_value=True
+                )
             ),
             vol.Required(WD_DOWN_MODE, default=d[WD_DOWN_MODE]): selector.SelectSelector(
                 selector.SelectSelectorConfig(
@@ -466,12 +486,21 @@ class WatchdogSubentryFlow(ConfigSubentryFlow):
         return self.async_show_form(step_id="addon", data_schema=self._schema({}))
 
     async def async_step_integration(self, user_input: dict | None = None) -> SubentryFlowResult:
+        options = await self._integration_options()
+        errors: dict[str, str] = {}
         if user_input is not None:
-            data = {**_clean(user_input), WD_KIND: WD_KIND_INTEGRATION}
-            if not data.get(WD_REQUIRED):
-                data.pop(WD_REQUIRED, None)
-            return self.async_create_entry(title=data[WD_NAME], data=data)
-        return self.async_show_form(step_id="integration", data_schema=self._int_schema({}, True))
+            if user_input.get(WD_CONFIG_ENTRY) not in {o["value"] for o in options}:
+                errors[WD_CONFIG_ENTRY] = "pick_integration"
+            else:
+                data = {**_clean(user_input), WD_KIND: WD_KIND_INTEGRATION}
+                if not data.get(WD_REQUIRED):
+                    data.pop(WD_REQUIRED, None)
+                return self.async_create_entry(title=data[WD_NAME], data=data)
+        return self.async_show_form(
+            step_id="integration",
+            data_schema=self.add_suggested_values_to_schema(self._int_schema({}, True, options), user_input or {}),
+            errors=errors,
+        )
 
     async def async_step_reconfigure_integration(self, user_input: dict | None = None) -> SubentryFlowResult:
         return await self.async_step_reconfigure(user_input)
@@ -480,7 +509,11 @@ class WatchdogSubentryFlow(ConfigSubentryFlow):
         """Change what is watched / restarted. Timings are on the device page."""
         subentry = self._get_reconfigure_subentry()
         if subentry.data.get(WD_KIND) == WD_KIND_INTEGRATION:
-            if user_input is not None:
+            options = await self._integration_options()
+            errors: dict[str, str] = {}
+            if user_input is not None and user_input.get(WD_CONFIG_ENTRY) not in {o["value"] for o in options}:
+                errors[WD_CONFIG_ENTRY] = "pick_integration"
+            elif user_input is not None:
                 data = _clean(user_input)
                 new = {**subentry.data, **data}
                 if not data.get(WD_REQUIRED):
@@ -489,7 +522,9 @@ class WatchdogSubentryFlow(ConfigSubentryFlow):
                     self._get_entry(), subentry, title=data[WD_NAME], data=new
                 )
             return self.async_show_form(
-                step_id="reconfigure_integration", data_schema=self._int_schema(dict(subentry.data), False)
+                step_id="reconfigure_integration",
+                data_schema=self._int_schema({**dict(subentry.data), **(user_input or {})}, False, options),
+                errors=errors,
             )
         if user_input is not None:
             data = _clean(user_input)
