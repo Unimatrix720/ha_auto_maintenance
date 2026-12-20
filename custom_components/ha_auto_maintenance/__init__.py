@@ -142,10 +142,11 @@ def _rename_entity_ids(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
 
 def _keep_pre_032_defaults(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """0.3.2 changed some defaults (Marketplace order 2, Zigbee / Z-Wave /
+    """Defaults changed in 0.3.2 (Marketplace order 2, Zigbee / Z-Wave /
     Matter any time + order 3, OS release age 0, Other Updates 03:00–07:00
-    following OS Updates). A box set up before keeps what it was running:
-    anything it hadn't saved is saved with the old default."""
+    following OS Updates) and 0.3.3 (ESPHome order 2, Marketplace 3, Zigbee /
+    Z-Wave / Matter 4). A box set up before keeps what it was running:
+    anything it hadn't saved is saved with the default it was using."""
     from .const import (
         CONF_DEFAULTS_VERSION,
         CONF_OS_AGE,
@@ -155,21 +156,30 @@ def _keep_pre_032_defaults(hass: HomeAssistant, entry: ConfigEntry) -> None:
         CONF_OTHER_MARKETPLACE_ORDER,
         DEFAULTS_VERSION,
         MODE_NIGHT,
+        SLOW_NETWORK_DOMAINS,
+        default_int_mode,
     )
 
     opts = dict(entry.options)
-    if opts.get(CONF_DEFAULTS_VERSION, 1) >= DEFAULTS_VERSION:
+    version = opts.get(CONF_DEFAULTS_VERSION, 1)
+    if version >= DEFAULTS_VERSION:
         return
-    opts.setdefault(CONF_OTHER_MARKETPLACE_ORDER, 1)
-    opts.setdefault(CONF_OS_AGE, 3)
-    opts.setdefault("other_start", "02:00:00")
-    opts.setdefault("other_stop", "06:00:00")
-    opts.setdefault(CONF_OTHER_FOLLOW_OS, False)
     modes = dict(opts.get(CONF_OTHER_INT_MODE) or {})
     orders = dict(opts.get(CONF_OTHER_INT_ORDER) or {})
-    for domain in list(modes) + list(orders):
-        modes.setdefault(domain, MODE_NIGHT)
-        orders.setdefault(domain, 1)
+    if version < 2:  # set up before 0.3.2
+        opts.setdefault(CONF_OTHER_MARKETPLACE_ORDER, 1)
+        opts.setdefault(CONF_OS_AGE, 3)
+        opts.setdefault("other_start", "02:00:00")
+        opts.setdefault("other_stop", "06:00:00")
+        opts.setdefault(CONF_OTHER_FOLLOW_OS, False)
+        for domain in list(modes) + list(orders):
+            modes.setdefault(domain, MODE_NIGHT)
+            orders.setdefault(domain, 1)
+    else:  # set up on 0.3.2: keep its orders
+        opts.setdefault(CONF_OTHER_MARKETPLACE_ORDER, 2)
+        for domain in list(modes) + list(orders):
+            modes.setdefault(domain, default_int_mode(domain))
+            orders.setdefault(domain, 3 if domain in SLOW_NETWORK_DOMAINS else 1)
     opts[CONF_OTHER_INT_MODE] = modes
     opts[CONF_OTHER_INT_ORDER] = orders
     opts[CONF_DEFAULTS_VERSION] = DEFAULTS_VERSION

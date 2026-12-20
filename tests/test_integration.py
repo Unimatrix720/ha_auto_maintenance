@@ -401,7 +401,7 @@ async def test_setup_creates_entities(hass: HomeAssistant) -> None:
         "number.ha_auto_maintenance_other_addon_order": "1.0",
         "switch.ha_auto_maintenance_other_marketplace_update": "on",
         "number.ha_auto_maintenance_other_marketplace_age": "0.0",
-        "number.ha_auto_maintenance_other_marketplace_order": "2.0",
+        "number.ha_auto_maintenance_other_marketplace_order": "3.0",
         "switch.ha_auto_maintenance_other_follow_os": "on",
         "number.ha_auto_maintenance_other_follow_hours": "2.0",
         "number.ha_auto_maintenance_other_run_anytime_days": "5.0",
@@ -599,7 +599,7 @@ async def test_diagnostics_redacts(hass: HomeAssistant) -> None:
     diag = await async_get_config_entry_diagnostics(hass, entry)
     assert diag["options"]["smtp_password"] == "**REDACTED**"
     assert diag["options"]["email_to"] == "**REDACTED**"
-    assert diag["integrations"]["mqtt"]["order"] == 3
+    assert diag["integrations"]["mqtt"]["order"] == 4
     assert "other" in diag["updaters"] and "preview" in diag["updaters"]["other"]
     assert any("kitchen" in k or "update.kitchen_fw" in v for k, v in diag["lanes_now"].items() for v in [", ".join(v)])
 

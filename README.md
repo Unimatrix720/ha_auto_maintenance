@@ -61,7 +61,7 @@ Setup is one click. Defaults (change any time on the device pages):
 | | Default |
 |---|---|
 | OS Updates | 26th, 1:00–3:00am |
-| Other Updates | 26th, 3:00–7:00am (follows OS Updates + 2 h); Zigbee2MQTT / ZHA / Z-Wave JS / Matter on *Any time*, order 3; Marketplace order 2; everything else *Night window*, order 1 |
+| Other Updates | 26th, 3:00–7:00am (follows OS Updates + 2 h); order 1 for add-ons and most integrations, 2 for ESPHome, 3 for Marketplace, 4 for Zigbee2MQTT / ZHA / Z-Wave JS / Matter (those on *Any time*, the rest *Night window*) |
 | Maintenance Reboot | 13th at 2:00am, host reboot |
 | Watchdogs | None yet – **Configure → Find watchdogs** or **Add watchdog** |
 | Email | Off until you fill in **Configure → Email** |
@@ -129,10 +129,10 @@ The Supervisor is never touched – it updates itself.
 | Add-ons – Update / Back up first / Minimum release age | On / On / 0 | |
 | **Add-ons – Order** | 1 | Stage 1–10 for all add-ons (see *How updates run*) |
 | Marketplace – Update / Minimum release age | On / 0 | Marketplace (HACS) items; they show as `marketplace` or `hacs` – both work. This integration itself is always skipped |
-| **Marketplace – Order** | 2 | Stage 1–10 for all Marketplace items |
+| **Marketplace – Order** | 3 | Stage 1–10 for all Marketplace items |
 | **Integrations – *name* mode** (one per integration) | *Any time* for Zigbee2MQTT (MQTT), ZHA, Z-Wave JS and Matter; *Night window* for the rest | **Off** never updated · **Night window** only between start and stop-by (and retry nights) · **Any time** keeps going around the clock after stop-by |
 | **Integrations – *name* age** (one per integration) | 0 days | Minimum release age for that integration |
-| **Integrations – *name* order** (one per integration) | 3 for MQTT, ZHA, Z-Wave JS and Matter; 1 for the rest | Stage 1–10. **Every integration in a lower order is finished before a higher order starts** (see below) |
+| **Integrations – *name* order** (one per integration) | 4 for MQTT, ZHA, Z-Wave JS and Matter; 2 for ESPHome; 1 for the rest | Stage 1–10. **Every integration in a lower order is finished before a higher order starts** (see below) |
 | Run – Any time keeps going for | 5 days | How long *Any time* items keep going after the start; the rest waits for next month |
 | Release age – Catch-up (× age) | 2 | 0 = never |
 | **Schedule – Reset this month's run** (button) | | Same as on OS Updates |
@@ -180,7 +180,7 @@ Core (backup first) → OS, one at a time. Core restarts Home Assistant; progres
 **OS: the new version only runs after a reboot.** The Supervisor may just *stage* it (`version_pending` in `ha os info`) without rebooting. The run waits 3 minutes for the Supervisor to reboot; if it doesn't, the run reboots the host itself – with the same checks as every reboot: never on UPS battery (it waits, until stop-by), never on top of another install (it waits up to *Run – Timeout per item*), and never after **Stop**. If it can't reboot, the OS is recorded as **staged** (*starts at the next reboot*) and the next run checks it again. After the reboot the **running** OS version is checked: only then is the OS recorded as installed. If the box came back on the old version (HAOS fell back), it's recorded as failed and isn't tried again that month.
 
 ### Other Updates
-**Stages by order number.** Add-ons, Marketplace items and every integration have an order (1–10, default 1). Order 1 runs first; order 2 only starts when **everything in order 1 is finished** – installed, failed, timed out, too new, excluded or off all count as finished. If the night ends, a stage carries on the next night (retry night / any-time days) and later stages wait for it.
+**Stages by order number.** Add-ons, Marketplace items and every integration have an order (1–10; defaults above). Order 1 runs first; order 2 only starts when **everything in order 1 is finished** – installed, failed, timed out, too new, excluded or off all count as finished. If the night ends, a stage carries on the next night (retry night / any-time days) and later stages wait for it.
 
 Within a stage:
 1. **Add-ons**, then **Marketplace items** – one at a time with nothing else running (night window). Add-ons are backed up first.
@@ -464,7 +464,7 @@ After adding the integration:
 
 Update HA Auto Maintenance from **Settings → Marketplace** like anything else, then restart Home Assistant. It never updates itself during a run.
 
-**Self Update automation** – the integration can create an automation that does this for you: **gear → Self Update automation**, or **Fix** on the *Keep HA Auto Maintenance up to date* Repair. It's a normal automation (**HA Auto Maintenance – Self Update** in Settings → Automations, with a green **Maintenance** label) you can view, edit or turn off. Nightly at 12:15am, if the Marketplace shows a new release, it takes a partial backup, installs it and restarts Home Assistant – only when something was installed, and never while updates are installing or on UPS battery. After every start it checks the integration loaded. Its version is the first thing in its description; when a release carries a newer one, a Repair offers to replace it (your edits to it are replaced). It's written to `automations.yaml`, the file the automation editor uses.
+**Self Update automation** – the integration can create an automation that does this for you: **gear → Self Update automation**, or **Fix** on the *Keep HA Auto Maintenance up to date* Repair. It's a normal automation (**HA Auto Maintenance – Self Update** in Settings → Automations, with a green **Maintenance** label, in the **Maintenance** category) you can view, edit or turn off. Nightly at 12:15am, if the Marketplace shows a new release, it takes a partial backup, installs it and restarts Home Assistant – only when something was installed, and never while updates are installing or on UPS battery. After every start it checks the integration loaded. Its version is the first thing in its description; when a release carries a newer one, a Repair offers to replace it (your edits to it are replaced). It's written to `automations.yaml`, the file the automation editor uses.
 
 If you'd rather write your own, use `update.ha_auto_maintenance` (or the entity in the `integration_update_entity` attribute of `sensor.ha_auto_maintenance_status`), and only install while `binary_sensor.ha_auto_maintenance_updating` is **off** – it stays on while a run is going, including *Any time* firmware. If a new version waits more than 3 days, a Repair says so.
 

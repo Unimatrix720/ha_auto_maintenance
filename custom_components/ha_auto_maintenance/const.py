@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "ha_auto_maintenance"
 NAME = "HA Auto Maintenance"
-VERSION = "0.3.3b3"
+VERSION = "0.3.3b4"
 
 SIGNAL_UPDATE = f"{DOMAIN}_update"
 STORAGE_VERSION = 1
@@ -150,7 +150,7 @@ CONF_OTHER_FOLLOW_OS = "other_follow_os"
 CONF_OTHER_FOLLOW_HOURS = "other_follow_hours"
 # 0.3.2 changed defaults; boxes set up before keep what they had (see __init__)
 CONF_DEFAULTS_VERSION = "defaults_version"
-DEFAULTS_VERSION = 2
+DEFAULTS_VERSION = 3
 # Zigbee / Z-Wave / Matter networks: slow OTAs – any time, after everything else
 SLOW_NETWORK_DOMAINS = ("mqtt", "zha", "zwave_js", "matter")
 
@@ -160,7 +160,11 @@ def default_int_mode(domain: str) -> str:
 
 
 def default_int_order(domain: str) -> int:
-    return 3 if domain in SLOW_NETWORK_DOMAINS else 1
+    """0.3.3: add-ons / SMLIGHT / everything else 1, ESPHome 2, Marketplace 3
+    (its own setting), Zigbee / Z-Wave / Matter 4."""
+    if domain in SLOW_NETWORK_DOMAINS:
+        return 4
+    return 2 if domain == "esphome" else 1
 
 
 CONF_INTERNET_ENTITY = "internet_entity"
@@ -226,7 +230,7 @@ DEFAULT_OPTIONS: dict = {
     CONF_OTHER_ADDON_ORDER: 1,
     CONF_OTHER_MARKETPLACE: True,
     CONF_OTHER_MARKETPLACE_AGE: 0,
-    CONF_OTHER_MARKETPLACE_ORDER: 2,
+    CONF_OTHER_MARKETPLACE_ORDER: 3,
     CONF_OTHER_FOLLOW_OS: True,
     CONF_OTHER_FOLLOW_HOURS: 2,
     CONF_DEFAULTS_VERSION: DEFAULTS_VERSION,

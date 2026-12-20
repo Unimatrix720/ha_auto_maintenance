@@ -421,3 +421,61 @@ async def test_existing_label_reused_and_added_once_after_upgrade(hass: HomeAssi
     assert lr.async_get(hass).async_get_label(existing.label_id).color == "red"  # left as is
     assert len(lr.async_get(hass).async_list_labels()) == 1
     assert entry.runtime_data.store.data["self_update_labelled"] is True
+
+
+# ================================================================ 0.3.3b4
+async def test_box_from_032_keeps_its_orders(hass: HomeAssistant) -> None:
+    """Set up on 0.3.2 (defaults_version 2): Marketplace stayed on the 0.3.2
+    default, a Zigbee domain had no order saved – both keep 0.3.2's values."""
+    from custom_components.ha_auto_maintenance.const import DEFAULT_OPTIONS
+
+    old = {k: v for k, v in DEFAULT_OPTIONS.items() if k != "other_marketplace_order"}
+    old.update(defaults_version=2, other_int_mode={"mqtt": "anytime", "esphome": "night"}, other_int_order={})
+    entry = MockConfigEntry(domain=DOMAIN, title="HA Auto Maintenance", data={}, options=old)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    o = entry.options
+    assert o["other_marketplace_order"] == 2
+    assert o["other_int_order"] == {"mqtt": 3, "esphome": 1}
+    assert o["defaults_version"] == 3
+
+
+async def test_maintenance_category(hass: HomeAssistant, tmp_path, monkeypatch) -> None:
+    from homeassistant.helpers import category_registry as cr
+
+    path = tmp_path / "automations.yaml"
+    monkeypatch.setattr(self_update, "automations_path", lambda h: str(path))
+    entry = await _setup(hass)
+    mgr = entry.runtime_data
+    reg = er.async_get(hass)
+    ent = _register_automation(hass)
+    await mgr.async_write_self_update_automation()
+    cats = list(cr.async_get(hass).async_list_categories(scope="automation"))
+    assert [(c.name, c.icon) for c in cats] == [("Maintenance", "mdi:wrench")]
+    assert reg.async_get(ent.entity_id).categories == {"automation": cats[0].category_id}
+    # moved to the user's own category: left there, also on a later write
+    mine = cr.async_get(hass).async_create(scope="automation", name="Mine")
+    reg.async_update_entity(ent.entity_id, categories={"automation": mine.category_id})
+    await mgr.async_write_self_update_automation()
+    assert reg.async_get(ent.entity_id).categories == {"automation": mine.category_id}
+
+
+async def test_category_reused_and_once_after_upgrade(hass: HomeAssistant, tmp_path, monkeypatch) -> None:
+    from homeassistant.helpers import category_registry as cr
+
+    path = tmp_path / "automations.yaml"
+    monkeypatch.setattr(self_update, "automations_path", lambda h: str(path))
+    await hass.async_add_executor_job(self_update._write_sync, str(path))  # made on b2 / b3
+    existing = cr.async_get(hass).async_create(scope="automation", name="maintenance", icon="mdi:hammer")
+    ent = _register_automation(hass)
+    entry = await _setup(hass)
+    mgr = entry.runtime_data
+    await mgr.async_check_self_update_automation()
+    reg = er.async_get(hass)
+    assert reg.async_get(ent.entity_id).categories == {"automation": existing.category_id}
+    assert len(cr.async_get(hass).async_list_categories(scope="automation")) == 1
+    # taken out by hand: the hourly check leaves it ungrouped
+    reg.async_update_entity(ent.entity_id, categories={})
+    await mgr.async_check_self_update_automation()
+    assert reg.async_get(ent.entity_id).categories == {}

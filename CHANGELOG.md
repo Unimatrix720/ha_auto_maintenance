@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.3b4
+
+Adds to 0.3.3b3:
+
+- **New default orders** (new installs and newly found integrations): add-ons, SMLIGHT and most integrations **1**, ESPHome **2**, Marketplace **3**, Zigbee2MQTT (MQTT) / ZHA / Z-Wave JS / Matter **4** (still *Any time*). Existing installs keep the orders they have – change them on the Other Updates device page.
+- **Self Update automation is grouped in a Maintenance category** (wrench icon) in Settings → Automations instead of *Ungrouped*, when it's created or replaced. An existing *Maintenance* automation category is reused; if you've put the automation in another category, it stays there. If it was created on 0.3.3b2 / b3, it's moved once after upgrading – take it out and it stays out.
+
 ## 0.3.3b3
 
 Adds to 0.3.3b2:

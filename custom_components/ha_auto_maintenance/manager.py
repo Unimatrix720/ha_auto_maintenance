@@ -821,10 +821,8 @@ class Manager:
         self.self_update_status = status
         # boxes that created it before 0.3.3b3: add the label once (never again
         # if it's removed later)
-        if status in (self_update.ST_CURRENT, self_update.ST_OUTDATED) and not self.store.data.get("self_update_labelled"):
-            if self_update.async_add_label(self.hass):
-                self.store.data["self_update_labelled"] = True
-                self.store.save()
+        if status in (self_update.ST_CURRENT, self_update.ST_OUTDATED):
+            self._tidy_self_update_automation(force=False)
         if status == self_update.ST_MISSING:
             ir.async_create_issue(
                 self.hass, DOMAIN, ISSUE_SELF_UPDATE_MISSING, is_fixable=True,
@@ -843,11 +841,25 @@ class Manager:
         else:
             ir.async_delete_issue(self.hass, DOMAIN, ISSUE_SELF_UPDATE_OUTDATED)
 
+    @callback
+    def _tidy_self_update_automation(self, force: bool) -> None:
+        """Maintenance label + Maintenance category: on every write, and once
+        for an automation made by an earlier version (never again after that,
+        so removing either sticks)."""
+        changed = False
+        for key, apply in (
+            ("self_update_labelled", self_update.async_add_label),
+            ("self_update_categorised", self_update.async_set_category),
+        ):
+            if (force or not self.store.data.get(key)) and apply(self.hass):
+                self.store.data[key] = True
+                changed = True
+        if changed:
+            self.store.save()
+
     async def async_write_self_update_automation(self) -> None:
         await self_update.async_create_or_update(self.hass)
-        if self_update.async_add_label(self.hass):
-            self.store.data["self_update_labelled"] = True
-            self.store.save()
+        self._tidy_self_update_automation(force=True)
         self.tracker.log("Self Update automation created / updated in Settings → Automations")
         await self.async_check_self_update_automation()
 

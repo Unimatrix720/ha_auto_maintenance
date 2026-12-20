@@ -75,11 +75,12 @@ async def test_ota_idle_too_long_fails(hass: HomeAssistant, monkeypatch) -> None
 async def test_new_integrations_get_new_defaults(hass: HomeAssistant, monkeypatch) -> None:
     for domain in ("mqtt", "zha", "zwave_js", "matter"):
         assert const.default_int_mode(domain) == "anytime"
-        assert const.default_int_order(domain) == 3
+        assert const.default_int_order(domain) == 4
     assert const.default_int_mode("esphome") == "night"
-    assert const.default_int_order("esphome") == 1
+    assert const.default_int_order("esphome") == 2
+    assert const.default_int_order("smlight") == 1
     entry = await _setup(hass)
-    assert entry.options["other_marketplace_order"] == 2
+    assert entry.options["other_marketplace_order"] == 3
     assert entry.options["os_age"] == 0
     # a newly found integration is saved with its defaults ("fakebee" stands
     # in for a Zigbee integration; real domains linger in the test harness)
@@ -89,7 +90,7 @@ async def test_new_integrations_get_new_defaults(hass: HomeAssistant, monkeypatc
     entry.runtime_data._check_new_integrations()
     await hass.async_block_till_done()
     assert entry.options["other_int_mode"]["fakebee"] == "anytime"
-    assert entry.options["other_int_order"]["fakebee"] == 3
+    assert entry.options["other_int_order"]["fakebee"] == 4
     assert entry.options["other_int_mode"]["fakeplug"] == "night"
     assert entry.options["other_int_order"]["fakeplug"] == 1
 
@@ -184,7 +185,7 @@ async def test_existing_box_keeps_its_settings(hass: HomeAssistant) -> None:
     assert o["other_follow_os"] is False
     assert o["other_int_mode"]["mqtt"] == "night"
     assert o["other_int_order"]["mqtt"] == 1
-    assert o["defaults_version"] == 2
+    assert o["defaults_version"] == 3
     # and changing the OS start doesn't drag Other along
     entry.runtime_data.async_set_option("os_start", "00:00:00")
     await hass.async_block_till_done()

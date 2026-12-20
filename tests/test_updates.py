@@ -463,7 +463,7 @@ async def test_order_default_zigbee_after_everything_else(hass: HomeAssistant, l
     entry = await _setup(hass)
     upd = entry.runtime_data.updaters["other"]
     assert hass.states.get("number.ha_auto_maintenance_other_integration_smlight_order").state == "1.0"
-    assert hass.states.get("number.ha_auto_maintenance_other_integration_mqtt_order").state == "3.0"
+    assert hass.states.get("number.ha_auto_maintenance_other_integration_mqtt_order").state == "4.0"
     await _run(upd)
     assert lane_install["order"] == ["update.slzb_core", "update.sw_0"]
     assert lane_install["max_overall"] == 1

@@ -11,7 +11,7 @@ from typing import Any
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import entity_registry as er, label_registry as lr
+from homeassistant.helpers import category_registry as cr, entity_registry as er, label_registry as lr
 from homeassistant.util.file import write_utf8_file_atomic
 from homeassistant.util.yaml import dump, load_yaml
 
@@ -118,6 +118,29 @@ def async_add_label(hass: HomeAssistant) -> bool:
     ent = reg.async_get(entity_id)
     if label.label_id not in ent.labels:
         reg.async_update_entity(entity_id, labels={*ent.labels, label.label_id})
+    return True
+
+
+CATEGORY_NAME = "Maintenance"
+
+
+def async_set_category(hass: HomeAssistant) -> bool:
+    """Put the automation in the Maintenance automation category (reused if
+    the box has one) – only if it isn't in a category already. False if the
+    automation isn't loaded yet."""
+    reg = er.async_get(hass)
+    entity_id = reg.async_get_entity_id("automation", "automation", AUTOMATION_ID)
+    if entity_id is None:
+        return False
+    ent = reg.async_get(entity_id)
+    if ent.categories.get("automation"):
+        return True  # the user grouped it – leave it there
+    cats = cr.async_get(hass)
+    cat = next(
+        (c for c in cats.async_list_categories(scope="automation") if c.name.casefold() == CATEGORY_NAME.casefold()),
+        None,
+    ) or cats.async_create(scope="automation", name=CATEGORY_NAME, icon="mdi:wrench")
+    reg.async_update_entity(entity_id, categories={**ent.categories, "automation": cat.category_id})
     return True
 
 
