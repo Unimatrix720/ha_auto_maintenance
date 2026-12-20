@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.3b5
+
+Adds to 0.3.3b4:
+
+- **Fix – integration watchdog stayed OK while the integration was down.** When watching all of an integration's entities, configuration entities are now skipped: settings such as a scan interval keep their value on the box whether or not the integration is connected, so one of them alone kept the watchdog at OK. Entities picked by hand are watched as picked.
+- **Entities to watch is now a second step** that lists only the chosen integration's entities (the same in Reconfigure).
+
 ## 0.3.3b4
 
 Adds to 0.3.3b3:

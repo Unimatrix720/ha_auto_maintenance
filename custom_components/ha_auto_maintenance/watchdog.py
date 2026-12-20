@@ -8,7 +8,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from homeassistant.config_entries import ConfigEntryState, ConfigSubentry
-from homeassistant.const import STATE_OFF, STATE_UNAVAILABLE
+from homeassistant.const import STATE_OFF, STATE_UNAVAILABLE, EntityCategory
 from homeassistant.helpers import entity_registry as er
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, State, callback
 from homeassistant.helpers import issue_registry as ir
@@ -462,10 +462,12 @@ class IntegrationWatchdog(Watchdog):
         if picked:
             return picked
         reg = er.async_get(self.hass)
+        # configuration entities (e.g. a scan-interval setting) hold a value on
+        # the box whether or not the integration is connected – not a signal
         return [
             e.entity_id
             for e in er.async_entries_for_config_entry(reg, self.config_entry_id)
-            if not e.disabled_by
+            if not e.disabled_by and e.entity_category is not EntityCategory.CONFIG
         ]
 
     def integration_title(self) -> str:

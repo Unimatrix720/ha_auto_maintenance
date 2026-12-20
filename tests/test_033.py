@@ -177,9 +177,14 @@ async def test_add_integration_watchdog_flow(hass: HomeAssistant) -> None:
     assert {o["value"] for o in field.config["options"]} == {cloud.entry_id}  # not this integration itself
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"],
-        {"name": "LG", "config_entry": cloud.entry_id, "down_mode": "all", "entities": [],
+        {"name": "LG", "config_entry": cloud.entry_id, "down_mode": "all",
          "down_for": 30, "cooldown": 15, "max_per_hour": 3, "window_hours": 6},
     )
+    # step 2 lists only that integration's entities
+    assert result["step_id"] == "integration_entities"
+    field = next(v for k, v in result["data_schema"].schema.items() if str(k) == "entities")
+    assert set(field.config["include_entities"]) == set(ENTS)
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     sub = next(iter(entry.subentries.values()))
@@ -189,6 +194,15 @@ async def test_add_integration_watchdog_flow(hass: HomeAssistant) -> None:
     # reconfigure shows the integration form
     result = await entry.start_subentry_reconfigure_flow(hass, sub.subentry_id)
     assert result["step_id"] == "reconfigure_integration"
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {"name": "LG", "config_entry": cloud.entry_id, "down_mode": "all"}
+    )
+    assert result["step_id"] == "reconfigure_entities"
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {"entities": [ENTS[0]]})
+    assert result["type"] is FlowResultType.ABORT and result["reason"] == "reconfigure_successful"
+    await hass.async_block_till_done()
+    sub = next(iter(entry.subentries.values()))
+    assert sub.data["entities"] == [ENTS[0]] and sub.data["down_for"] == 30
 
 
 # ================================================================ 0.3.3b2
@@ -373,7 +387,7 @@ async def test_picker_only_integrations_and_searchable(hass: HomeAssistant) -> N
     # something typed that isn't in the list
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"],
-        {"name": "LG", "config_entry": "thinq", "down_mode": "all", "entities": [],
+        {"name": "LG", "config_entry": "thinq", "down_mode": "all",
          "down_for": 30, "cooldown": 15, "max_per_hour": 3, "window_hours": 6},
     )
     assert result["type"] is FlowResultType.FORM
@@ -479,3 +493,38 @@ async def test_category_reused_and_once_after_upgrade(hass: HomeAssistant, tmp_p
     reg.async_update_entity(ent.entity_id, categories={})
     await mgr.async_check_self_update_automation()
     assert reg.async_get(ent.entity_id).categories == {}
+
+
+# ================================================================ 0.3.3b5
+async def test_config_entities_dont_count(hass: HomeAssistant, freezer) -> None:
+    """A setting the integration keeps on the box (scan interval) doesn't keep
+    the watchdog at OK when everything else is unavailable."""
+    from homeassistant.const import EntityCategory
+
+    cloud = _cloud(hass)
+    er.async_get(hass).async_get_or_create(
+        "number", "fakecloud", "scan", suggested_object_id="scan_interval",
+        config_entry=cloud, entity_category=EntityCategory.CONFIG,
+    )
+    hass.states.async_set("number.scan_interval", "300.0")
+    entry = await _setup(hass, subentries=[_int_sub(cloud)])
+    wd = _wd(entry)
+    assert "number.scan_interval" not in wd.watched and len(wd.watched) == 3
+    with patch.object(hass.config_entries, "async_reload", new=AsyncMock()) as reload:
+        _all(hass, "unavailable")
+        await hass.async_block_till_done()
+        assert wd.status == "Down"
+        await _tick(hass, freezer, 31)
+        reload.assert_awaited_once()
+
+
+async def test_picked_config_entity_is_still_watched(hass: HomeAssistant) -> None:
+    from homeassistant.const import EntityCategory
+
+    cloud = _cloud(hass)
+    er.async_get(hass).async_get_or_create(
+        "number", "fakecloud", "scan", suggested_object_id="scan_interval",
+        config_entry=cloud, entity_category=EntityCategory.CONFIG,
+    )
+    entry = await _setup(hass, subentries=[_int_sub(cloud, entities=["number.scan_interval"])])
+    assert _wd(entry).watched == ["number.scan_interval"]

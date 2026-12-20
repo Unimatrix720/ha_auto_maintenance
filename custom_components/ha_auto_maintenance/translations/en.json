@@ -221,7 +221,6 @@
             "name": "Name",
             "config_entry": "Integration to reload",
             "down_mode": "Counts as down when",
-            "entities": "Only watch these entities (optional)",
             "down_for": "Down for (minutes) before reloading",
             "cooldown": "Wait after a reload (minutes)",
             "max_per_hour": "Maximum reloads",
@@ -231,7 +230,6 @@
             "name": "Shown on the device and in the logbook, e.g. LG ThinQ.",
             "config_entry": "Type to search. Only integrations are listed (no groups, templates or other helpers). For one that still shows as loaded while its entities are unavailable – often cloud integrations. Home Assistant already retries one that fails to load.",
             "down_mode": "All (recommended): only when every watched entity is unavailable, so one device switched off doesn't count.",
-            "entities": "Leave empty to watch all of the integration's entities.",
             "down_for": "Cloud services blip – short outages are ignored. Also counted from when Home Assistant starts.",
             "cooldown": "Time the integration gets to reconnect before it's tried again.",
             "max_per_hour": "After this many reloads the watchdog stops and raises a Repair; it starts again when the entities come back.",
@@ -244,13 +242,31 @@
           "data": {
             "name": "Name",
             "config_entry": "Integration to reload",
-            "down_mode": "Counts as down when",
-            "entities": "Only watch these entities (optional)"
+            "down_mode": "Counts as down when"
           },
           "data_description": {
             "name": "Shown on the device and in the logbook, e.g. LG ThinQ.",
             "config_entry": "Type to search. Only integrations are listed (no groups, templates or other helpers). For one that still shows as loaded while its entities are unavailable – often cloud integrations. Home Assistant already retries one that fails to load.",
-            "down_mode": "All (recommended): only when every watched entity is unavailable, so one device switched off doesn't count.",
+            "down_mode": "All (recommended): only when every watched entity is unavailable, so one device switched off doesn't count."
+          }
+        },
+        "integration_entities": {
+          "title": "Entities to watch",
+          "description": "Only {integration}'s entities are listed. Leave empty to watch all of them (its configuration entities, like a scan-interval setting, are skipped).",
+          "data": {
+            "entities": "Only watch these entities (optional)"
+          },
+          "data_description": {
+            "entities": "Leave empty to watch all of the integration's entities."
+          }
+        },
+        "reconfigure_entities": {
+          "title": "Entities to watch",
+          "description": "Only {integration}'s entities are listed. Leave empty to watch all of them (its configuration entities, like a scan-interval setting, are skipped).",
+          "data": {
+            "entities": "Only watch these entities (optional)"
+          },
+          "data_description": {
             "entities": "Leave empty to watch all of the integration's entities."
           }
         }

@@ -307,7 +307,7 @@ For integrations – often cloud ones like LG ThinQ – that lose their connecti
 |---|---|---|
 | Integration to reload | – | Type to search. Only integrations are listed – no groups, templates or other helpers – as *Title (Integration name)* |
 | Counts as down when | All watched entities are unavailable | *All* is recommended: one appliance switched off (and offline) doesn't count. *Any* reloads when one watched entity is unavailable |
-| Only watch these entities | empty = all of the integration's entities | Narrow it to the ones that matter |
+| Only watch these entities | empty = all of the integration's entities | A second step, listing only the chosen integration's entities. When watching all, its configuration entities (settings like a scan interval, which keep a value while the integration is disconnected) are skipped |
 
 Timings (watchdog device page):
 

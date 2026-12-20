@@ -19,7 +19,7 @@ from homeassistant.config_entries import (
 from homeassistant.core import callback
 from homeassistant.loader import async_get_integrations
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import selector
+from homeassistant.helpers import entity_registry as er, selector
 
 from . import self_update, supervisor
 from .const import (
@@ -462,9 +462,6 @@ class WatchdogSubentryFlow(ConfigSubentryFlow):
                     mode=selector.SelectSelectorMode.DROPDOWN,
                 )
             ),
-            vol.Optional(WD_ENTITIES, default=d.get(WD_ENTITIES) or []): selector.EntitySelector(
-                selector.EntitySelectorConfig(multiple=True)
-            ),
         }
         if timings:
             fields.update({
@@ -492,18 +489,55 @@ class WatchdogSubentryFlow(ConfigSubentryFlow):
             if user_input.get(WD_CONFIG_ENTRY) not in {o["value"] for o in options}:
                 errors[WD_CONFIG_ENTRY] = "pick_integration"
             else:
-                data = {**_clean(user_input), WD_KIND: WD_KIND_INTEGRATION}
-                if not data.get(WD_REQUIRED):
-                    data.pop(WD_REQUIRED, None)
-                return self.async_create_entry(title=data[WD_NAME], data=data)
+                self._int_data = {**_clean(user_input), WD_KIND: WD_KIND_INTEGRATION}
+                return await self.async_step_integration_entities()
         return self.async_show_form(
             step_id="integration",
             data_schema=self.add_suggested_values_to_schema(self._int_schema({}, True, options), user_input or {}),
             errors=errors,
         )
 
+    def _entities_schema(self, config_entry_id: str, picked: list[str]) -> vol.Schema:
+        """Step 2: only the chosen integration's entities to pick from."""
+        reg = er.async_get(self.hass)
+        ids = sorted(
+            e.entity_id for e in er.async_entries_for_config_entry(reg, config_entry_id) if not e.disabled_by
+        )
+        return vol.Schema({
+            vol.Optional(WD_ENTITIES, default=[e for e in picked if e in ids]): selector.EntitySelector(
+                selector.EntitySelectorConfig(multiple=True, include_entities=ids)
+            ),
+        })
+
+    async def async_step_integration_entities(self, user_input: dict | None = None) -> SubentryFlowResult:
+        data = self._int_data
+        if user_input is not None:
+            data = {**data, WD_ENTITIES: list(user_input.get(WD_ENTITIES) or [])}
+            return self.async_create_entry(title=data[WD_NAME], data=data)
+        return self.async_show_form(
+            step_id="integration_entities",
+            data_schema=self._entities_schema(data[WD_CONFIG_ENTRY], []),
+            description_placeholders={"integration": self._entry_title(data[WD_CONFIG_ENTRY])},
+        )
+
+    def _entry_title(self, entry_id: str) -> str:
+        entry = self.hass.config_entries.async_get_entry(entry_id)
+        return entry.title if entry else entry_id
+
     async def async_step_reconfigure_integration(self, user_input: dict | None = None) -> SubentryFlowResult:
         return await self.async_step_reconfigure(user_input)
+
+    async def async_step_reconfigure_entities(self, user_input: dict | None = None) -> SubentryFlowResult:
+        subentry = self._get_reconfigure_subentry()
+        new = self._int_data
+        if user_input is not None:
+            new = {**new, WD_ENTITIES: list(user_input.get(WD_ENTITIES) or [])}
+            return self.async_update_and_abort(self._get_entry(), subentry, title=new[WD_NAME], data=new)
+        return self.async_show_form(
+            step_id="reconfigure_entities",
+            data_schema=self._entities_schema(new[WD_CONFIG_ENTRY], list(new.get(WD_ENTITIES) or [])),
+            description_placeholders={"integration": self._entry_title(new[WD_CONFIG_ENTRY])},
+        )
 
     async def async_step_reconfigure(self, user_input: dict | None = None) -> SubentryFlowResult:
         """Change what is watched / restarted. Timings are on the device page."""
@@ -518,9 +552,8 @@ class WatchdogSubentryFlow(ConfigSubentryFlow):
                 new = {**subentry.data, **data}
                 if not data.get(WD_REQUIRED):
                     new.pop(WD_REQUIRED, None)
-                return self.async_update_and_abort(
-                    self._get_entry(), subentry, title=data[WD_NAME], data=new
-                )
+                self._int_data = new
+                return await self.async_step_reconfigure_entities()
             return self.async_show_form(
                 step_id="reconfigure_integration",
                 data_schema=self._int_schema({**dict(subentry.data), **(user_input or {})}, False, options),
