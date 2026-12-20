@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.3b6
+
+Adds to 0.3.3b5:
+
+- **Integration Health Notifications report Repairs** – new **Watch – Repairs** switch (default on, also on existing installs). Everything in Settings → Repairs is reported, from any integration and regardless of *Pick list*; ignored Repairs are skipped and the same *Alert after* delay applies. The email gets *New repairs*, *Repairs still open* (follows *Reminders*) and *Repairs resolved* (follows *Email – Back to normal*). The *Integration problems* sensor has `repairs_count` / `repairs`, and *Send report now* includes them.
+
 ## 0.3.3b5
 
 Adds to 0.3.3b4:

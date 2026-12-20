@@ -19,6 +19,7 @@ from .const import (
     CONF_OTHER_FOLLOW_HOURS,
     CONF_OTHER_FOLLOW_OS,
     CONF_IHN_BACK,
+    CONF_IHN_REPAIRS,
     CONF_IHN_TIME,
     CONF_HEALTH_WAIT,
     CONF_KEEP_SUMMARY,
@@ -159,6 +160,7 @@ SWITCHES = [
     SwitchSetting(CONF_OTHER_MARKETPLACE, DEV_OTHER, "Marketplace – Update", "other_marketplace_update", "mdi:package-variant"),
     SwitchSetting(CONF_OTHER_REBOOT, DEV_OTHER, "Run – Reboot after add-ons / Marketplace", "other_run_reboot", "mdi:restart"),
     # Integration Health Notifications
+    SwitchSetting(CONF_IHN_REPAIRS, DEV_IHN, "Watch – Repairs", "ihn_watch_repairs", "mdi:tools", module="ihn"),
     SwitchSetting(CONF_IHN_BACK, DEV_IHN, "Email – Back to normal", "ihn_email_back_to_normal", "mdi:email-check-outline", module="ihn_all"),
 ]
 

@@ -11,6 +11,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.util import dt as dt_util
+from homeassistant.helpers import issue_registry as ir
 
 from .conftest import _opts, _setup
 
@@ -46,7 +47,7 @@ async def test_module_off_by_default_no_entities(hass: HomeAssistant) -> None:
 
 
 async def test_device_settings_created(hass: HomeAssistant) -> None:
-    await _setup(hass, _opts(mod_ihn=True, **EMAIL))
+    await _setup(hass, _opts(mod_ihn=True, ihn_repairs=False, **EMAIL))
     assert hass.states.get("select.ha_auto_maintenance_ihn_watch_mode").state == "All integrations"
     assert hass.states.get("select.ha_auto_maintenance_ihn_email_schedule").state == "Daily"
     assert hass.states.get("number.ha_auto_maintenance_ihn_watch_alert_after").state == "30.0"
@@ -65,7 +66,7 @@ async def test_report_new_still_back_to_normal(hass: HomeAssistant, freezer) -> 
     _entry(hass, "fakebot", "Front Door Lock", ConfigEntryState.SETUP_RETRY, "Device not found")
     _entry(hass, "fakebot", "Hall Bot", ConfigEntryState.LOADED)
     nvr = _entry(hass, "fakenvr", "Protect NVR", ConfigEntryState.SETUP_ERROR, "Cannot connect")
-    entry = await _setup(hass, _opts(mod_ihn=True, **EMAIL))
+    entry = await _setup(hass, _opts(mod_ihn=True, ihn_repairs=False, **EMAIL))
     mgr = entry.runtime_data
     _names(mgr)
     ihn = mgr.ihn
@@ -112,7 +113,7 @@ async def test_report_new_still_back_to_normal(hass: HomeAssistant, freezer) -> 
 async def test_short_blip_never_reported(hass: HomeAssistant, freezer) -> None:
     freezer.move_to("2026-12-06T13:00:00+00:00")
     e = _entry(hass, "fakebot", "Front Door Lock", ConfigEntryState.SETUP_RETRY)
-    entry = await _setup(hass, _opts(mod_ihn=True, **EMAIL))
+    entry = await _setup(hass, _opts(mod_ihn=True, ihn_repairs=False, **EMAIL))
     ihn = entry.runtime_data.ihn
     ihn.poll()
     freezer.tick(timedelta(minutes=10))
@@ -129,7 +130,7 @@ async def test_disabled_entries_and_own_entry_ignored(hass: HomeAssistant, freez
     e = MockConfigEntry(domain="fakebot", title="Old Bot", disabled_by=ConfigEntryDisabler.USER)
     e.add_to_hass(hass)
     e.mock_state(hass, ConfigEntryState.SETUP_ERROR)
-    entry = await _setup(hass, _opts(mod_ihn=True, **EMAIL))
+    entry = await _setup(hass, _opts(mod_ihn=True, ihn_repairs=False, **EMAIL))
     entry.runtime_data.ihn.poll()
     assert entry.runtime_data.ihn.data["problems"] == {}
 
@@ -137,7 +138,7 @@ async def test_disabled_entries_and_own_entry_ignored(hass: HomeAssistant, freez
 async def test_nothing_judged_during_startup(hass: HomeAssistant, freezer) -> None:
     freezer.move_to("2026-12-06T13:00:00+00:00")
     _entry(hass, "fakebot", "Front Door Lock", ConfigEntryState.SETUP_RETRY)
-    entry = await _setup(hass, _opts(mod_ihn=True, **EMAIL))
+    entry = await _setup(hass, _opts(mod_ihn=True, ihn_repairs=False, **EMAIL))
     mgr = entry.runtime_data
     mgr.started_at = dt_util.utcnow() - timedelta(minutes=5)
     mgr.ihn.poll()
@@ -151,7 +152,7 @@ async def test_pick_list_switches(hass: HomeAssistant, freezer) -> None:
     freezer.move_to("2026-12-06T13:00:00+00:00")
     _entry(hass, "fakebot", "Front Door Lock", ConfigEntryState.SETUP_RETRY)
     nvr = _entry(hass, "fakenvr", "Protect NVR", ConfigEntryState.SETUP_ERROR)
-    entry = await _setup(hass, _opts(mod_ihn=True, ihn_watch="pick", **EMAIL))
+    entry = await _setup(hass, _opts(mod_ihn=True, ihn_repairs=False, ihn_watch="pick", **EMAIL))
     mgr = entry.runtime_data
     # one pair per integration, on by default; no global Back to normal
     assert hass.states.get("switch.ha_auto_maintenance_ihn_fakebot").state == "on"
@@ -177,7 +178,7 @@ async def test_pick_list_switches(hass: HomeAssistant, freezer) -> None:
 
 
 async def test_send_report_now_with_nothing_to_report(hass: HomeAssistant) -> None:
-    entry = await _setup(hass, _opts(mod_ihn=True, **EMAIL))
+    entry = await _setup(hass, _opts(mod_ihn=True, ihn_repairs=False, **EMAIL))
     mgr = entry.runtime_data
     with patch.object(mgr.notifier, "async_send", AsyncMock(return_value=True)) as send:
         await hass.services.async_call(
@@ -191,7 +192,7 @@ async def test_send_report_now_with_nothing_to_report(hass: HomeAssistant) -> No
 async def test_daily_schedule_sends_at_the_set_time(hass: HomeAssistant, freezer) -> None:
     # a fixed mid-month Tuesday, so no maintenance restart / update window lands in the jump
     freezer.move_to(dt_util.as_utc(datetime(2026, 6, 16, 12, 0, tzinfo=dt_util.get_default_time_zone())))
-    entry = await _setup(hass, _opts(mod_ihn=True, ihn_time="07:00:00", **EMAIL))
+    entry = await _setup(hass, _opts(mod_ihn=True, ihn_repairs=False, ihn_time="07:00:00", **EMAIL))
     ihn = entry.runtime_data.ihn
     with patch.object(ihn, "async_report", AsyncMock(return_value=True)) as report:
         local = dt_util.as_local(dt_util.utcnow())
@@ -237,7 +238,7 @@ async def test_weekly_schedule_and_weekly_reminders(hass: HomeAssistant, freezer
     repeats what's still failing, never new problems early."""
     freezer.move_to("2026-12-07T15:00:00+00:00")  # Mon Dec 7, 07:00 Pacific
     _entry(hass, "fakebot", "Front Door Lock", ConfigEntryState.SETUP_RETRY)
-    entry = await _setup(hass, _opts(mod_ihn=True, ihn_schedule="weekly", ihn_weekly_day="mon",
+    entry = await _setup(hass, _opts(mod_ihn=True, ihn_repairs=False, ihn_schedule="weekly", ihn_weekly_day="mon",
                                      ihn_reminders="weekly", ihn_reminder_day="thu", **EMAIL))
     mgr = entry.runtime_data
     _names(mgr)
@@ -268,7 +269,7 @@ async def test_weekly_schedule_and_weekly_reminders(hass: HomeAssistant, freezer
 async def test_daily_with_weekly_reminders_on_the_same_day(hass: HomeAssistant, freezer) -> None:
     freezer.move_to("2026-12-07T15:00:00+00:00")
     _entry(hass, "fakebot", "Front Door Lock", ConfigEntryState.SETUP_RETRY)
-    entry = await _setup(hass, _opts(mod_ihn=True, ihn_reminders="weekly", ihn_reminder_day="wed", **EMAIL))
+    entry = await _setup(hass, _opts(mod_ihn=True, ihn_repairs=False, ihn_reminders="weekly", ihn_reminder_day="wed", **EMAIL))
     ihn = entry.runtime_data.ihn
     ihn.poll()
     freezer.tick(timedelta(minutes=40))
@@ -283,7 +284,7 @@ async def test_daily_with_weekly_reminders_on_the_same_day(hass: HomeAssistant, 
 
 
 async def test_tick_sends_one_email_per_slot(hass: HomeAssistant, freezer) -> None:
-    entry = await _setup(hass, _opts(mod_ihn=True, ihn_schedule="hourly", **EMAIL))
+    entry = await _setup(hass, _opts(mod_ihn=True, ihn_repairs=False, ihn_schedule="hourly", **EMAIL))
     ihn = entry.runtime_data.ihn
     with patch.object(ihn, "async_report", AsyncMock(return_value=True)) as report:
         ihn._tick(dt_util.parse_datetime("2026-12-07T15:30:00+00:00"))
@@ -301,7 +302,7 @@ async def test_reminders_switch_migrates_to_dropdown(hass: HomeAssistant) -> Non
     from custom_components.ha_auto_maintenance.const import DOMAIN
 
     entry = MockConfigEntry(domain=DOMAIN, title="HA Auto Maintenance", data={},
-                            options=_opts(mod_ihn=True, ihn_reminders=False, **EMAIL))
+                            options=_opts(mod_ihn=True, ihn_repairs=False, ihn_reminders=False, **EMAIL))
     entry.add_to_hass(hass)
     reg = er.async_get(hass)
     reg.async_get_or_create("switch", DOMAIN, f"{entry.entry_id}_cfg_ihn_reminders", config_entry=entry,
@@ -311,3 +312,86 @@ async def test_reminders_switch_migrates_to_dropdown(hass: HomeAssistant) -> Non
     assert entry.options["ihn_reminders"] == "off"
     assert hass.states.get("select.ha_auto_maintenance_ihn_reminders").state == "Off"
     assert reg.async_get("switch.ha_auto_maintenance_ihn_reminders") is None  # old switch gone
+
+
+# ================================================================ 0.3.3b6: Repairs
+def _repair(hass, domain, issue_id, severity=ir.IssueSeverity.WARNING, key=None, **ph):
+    ir.async_create_issue(
+        hass, domain, issue_id, is_fixable=False, severity=severity,
+        translation_key=key or issue_id, translation_placeholders=ph or None,
+    )
+
+
+async def test_repairs_reported_new_still_resolved(hass: HomeAssistant, freezer) -> None:
+    freezer.move_to("2026-12-06T13:00:00+00:00")
+    entry = await _setup(hass, _opts(mod_ihn=True, **EMAIL))
+    mgr = entry.runtime_data
+    _names(mgr)
+    ihn = mgr.ihn
+    assert hass.states.get("switch.ha_auto_maintenance_ihn_watch_repairs").state == "on"
+    reg = ir.async_get(hass)
+    for d, i in list(reg.issues):  # start clean (this integration's own suggestions)
+        reg.async_delete(d, i)
+    _repair(hass, "fakebot", "low_battery_front_door", ir.IssueSeverity.ERROR)
+    _repair(hass, "fakenvr", "ignored_one")
+    reg.async_ignore("fakenvr", "ignored_one", True)
+    ihn.poll()
+    assert ihn.repairs() == [] and len(ihn.repairs(qualified=False)) == 1  # ignored one skipped
+    assert await _report(mgr) is None  # not past Alert after yet
+
+    freezer.tick(timedelta(minutes=31))
+    subject, body = await _report(mgr)
+    assert subject == "Integration health: 1 new repair"
+    assert "NEW REPAIRS (1)" in body and "SwitchBot Bluetooth" in body
+    assert "  - Low battery front door" in body and "Error – since" in body
+    assert "Settings → Repairs" in body and "all integrations + Repairs" in body
+    assert hass.states.get("sensor.ha_auto_maintenance_ihn_problems").attributes["repairs_count"] == 1
+
+    freezer.tick(timedelta(hours=1))
+    subject, body = await _report(mgr)
+    assert subject == "Integration health: 1 repair still open"
+    assert "REPAIRS STILL OPEN (1)" in body
+
+    reg.async_delete("fakebot", "low_battery_front_door")
+    freezer.tick(timedelta(minutes=5))
+    subject, body = await _report(mgr)
+    assert subject == "Integration health: 1 repair resolved"
+    assert "REPAIRS RESOLVED (1)" in body and "Resolved at" in body
+    assert await _report(mgr) is None
+
+
+async def test_repairs_not_limited_by_pick_list_and_can_be_off(hass: HomeAssistant, freezer) -> None:
+    freezer.move_to("2026-12-06T13:00:00+00:00")
+    entry = await _setup(hass, _opts(mod_ihn=True, ihn_watch="pick", ihn_int_watch={"fakebot": False}, **EMAIL))
+    mgr = entry.runtime_data
+    _names(mgr)
+    reg = ir.async_get(hass)
+    for d, i in list(reg.issues):
+        reg.async_delete(d, i)
+    _repair(hass, "fakebot", "jammed")
+    mgr.ihn.poll()
+    freezer.tick(timedelta(minutes=31))
+    subject, _body = await _report(mgr)
+    assert subject == "Integration health: 1 new repair"  # reported though fakebot isn't picked
+    await hass.services.async_call(
+        "switch", "turn_off", {"entity_id": "switch.ha_auto_maintenance_ihn_watch_repairs"}, blocking=True
+    )
+    _repair(hass, "fakebot", "another")
+    freezer.tick(timedelta(hours=2))
+    assert await _report(mgr) is None
+    assert mgr.ihn.data["repairs"] == {}
+
+
+async def test_repair_title_from_translations(hass: HomeAssistant, freezer) -> None:
+    freezer.move_to("2026-12-06T13:00:00+00:00")
+    entry = await _setup(hass, _opts(mod_ihn=True, **EMAIL))
+    mgr = entry.runtime_data
+    reg = ir.async_get(hass)
+    for d, i in list(reg.issues):
+        reg.async_delete(d, i)
+    # this integration's own Repair: its real title comes from strings
+    _repair(hass, "ha_auto_maintenance", "internet_check_missing", names="LG")
+    mgr.ihn.poll()
+    freezer.tick(timedelta(minutes=31))
+    _subject, body = await _report(mgr)
+    assert "  - Set up an internet check" in body

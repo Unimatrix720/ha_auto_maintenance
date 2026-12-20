@@ -367,6 +367,12 @@ class IhnProblemsSensor(_Sensor):
         ihn = self.mgr.ihn
         return {
             "problems": [self._row(self.mgr, p) for p in ihn.problems()],
+            "repairs_count": len(ihn.repairs()),
+            "repairs": [
+                {"integration": self.mgr.integration_name(r["domain"]), "title": r["title"],
+                 "severity": r.get("severity"), "since": r["since"]}
+                for r in ihn.repairs()
+            ],
             "waiting": [self._row(self.mgr, p) for p in ihn.problems(qualified=False)],
             "back_to_normal_next_report": [
                 {"integration": self.mgr.integration_name(r["domain"]), "name": r["title"], "until": r["until"]}

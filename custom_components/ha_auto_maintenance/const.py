@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "ha_auto_maintenance"
 NAME = "HA Auto Maintenance"
-VERSION = "0.3.3b5"
+VERSION = "0.3.3b6"
 
 SIGNAL_UPDATE = f"{DOMAIN}_update"
 STORAGE_VERSION = 1
@@ -74,6 +74,7 @@ CONF_IHN_REMINDERS = "ihn_reminders"  # off / every / weekly (was a switch: True
 CONF_IHN_REMINDER_DAY = "ihn_reminder_day"  # mon..sun, weekly reminders
 CONF_IHN_WEEKLY_DAY = "ihn_weekly_day"  # mon..sun, weekly email schedule
 CONF_IHN_BACK = "ihn_back"  # back-to-normal section (Watch = all)
+CONF_IHN_REPAIRS = "ihn_repairs"  # report Settings → Repairs too
 CONF_IHN_INT_WATCH = "ihn_int_watch"  # {domain: bool}, pick list (default on)
 CONF_IHN_INT_BACK = "ihn_int_back"  # {domain: bool}, pick list (default on)
 IHN_ALL = "all"
@@ -208,6 +209,7 @@ DEFAULT_OPTIONS: dict = {
     CONF_IHN_REMINDER_DAY: "mon",
     CONF_IHN_WEEKLY_DAY: "mon",
     CONF_IHN_BACK: True,
+    CONF_IHN_REPAIRS: True,
     CONF_IHN_INT_WATCH: {},
     CONF_IHN_INT_BACK: {},
     "os_day": 26,

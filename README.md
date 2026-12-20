@@ -8,7 +8,7 @@ Hands-off monthly maintenance for Home Assistant boxes:
 - **Other Updates**: add-ons, Marketplace (HACS) items and every integration's update entities (Zigbee2MQTT, ZHA, Z-Wave JS, Shelly, UniFi, ESPHome…), with a choice per integration of *Off*, *Night window* or *Any time*. Zigbee and Z-Wave networks update in parallel, one device at a time per coordinator.
 - **Maintenance Reboot**: a monthly host reboot (or HA restart).
 - **Watchdogs**: restart an add-on (e.g. Zigbee2MQTT) when the thing it serves goes down. As many as you need, e.g. one per Zigbee coordinator.
-- **Integration Health Notifications** (optional): an hourly or daily email listing integrations that failed to set up – new problems, ones still failing, and ones back to normal.
+- **Integration Health Notifications** (optional): an hourly, daily or weekly email listing integrations that failed to set up and open Repairs – new, still open, and back to normal / resolved.
 - **Alerts**: in-place progress notifications, logbook entries for every action, and optional **email** (your own SMTP server) and/or any **notify service**.
 
 Everything is set up in the UI. Nothing goes in `configuration.yaml`. The integration never contacts any outside server: the Marketplace (HACS) checks GitHub for new versions, and alerts go only to the mail server / notify service you configure.
@@ -336,7 +336,8 @@ Off by default – turn it on in **gear → Modules**. It watches the state of e
 | Setting | Default | What it does |
 |---|---|---|
 | Watch – Mode | All integrations | *All integrations* or *Pick list* |
-| Watch – Alert after | 30 min | How long an entry must be failing before it's reported |
+| Watch – Alert after | 30 min | How long an entry must be failing (or a Repair open) before it's reported |
+| Watch – Repairs | On | Also report everything in **Settings → Repairs** – from any integration, regardless of *Pick list*. Ignored Repairs are skipped. The email gets *New repairs*, *Repairs still open* (follows *Reminders*) and *Repairs resolved* (follows *Email – Back to normal*) |
 | Email – Schedule | Daily | *Hourly* (on the hour), *Daily* or *Weekly* – when new problems and back-to-normal are sent |
 | Email – Time | 07:00 | Used with *Daily* and *Weekly*, and for weekly reminders |
 | Email – Weekly day | Monday | Used with *Weekly* |
