@@ -175,10 +175,10 @@ async def test_app_repair_until_notify_service_picked(hass: HomeAssistant) -> No
     assert ir.async_get(hass).async_get_issue(DOMAIN, "app_notify_missing").is_fixable
     flow = rep.AppNotifyFix()
     flow.hass = hass
-    res = await flow.async_step_init()
+    res = await flow.async_step_confirm()
     field = next(v for k, v in res["data_schema"].schema.items() if str(k) == "notify_service")
     assert "notify.mobile_app_phone" in field.config["options"]
-    res = await flow.async_step_init({"notify_service": "notify.mobile_app_phone"})
+    res = await flow.async_step_confirm({"notify_service": "notify.mobile_app_phone"})
     await hass.async_block_till_done()
     assert entry.options["notify_service"] == "notify.mobile_app_phone"
     assert ir.async_get(hass).async_get_issue(DOMAIN, "app_notify_missing") is None

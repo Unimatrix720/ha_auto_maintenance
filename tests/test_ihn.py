@@ -236,9 +236,9 @@ async def test_turning_on_without_email_raises_repair_and_fix_sets_it_up(hass: H
     assert issue is not None and issue.is_fixable
     flow = rep.HealthEmailFix()
     flow.hass = hass
-    res = await flow.async_step_init()
+    res = await flow.async_step_confirm()
     assert res["type"] is FlowResultType.FORM
-    res = await flow.async_step_init({"email_to": "t@example.com; u@example.com", "smtp_host": "smtp.example.com"})
+    res = await flow.async_step_confirm({"email_to": "t@example.com; u@example.com", "smtp_host": "smtp.example.com"})
     assert res["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     assert entry.options["smtp_host"] == "smtp.example.com"

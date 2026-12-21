@@ -333,7 +333,7 @@
       "title": "Set up an internet check",
       "fix_flow": {
         "step": {
-          "init": {
+          "confirm": {
             "title": "Set up an internet check",
             "description": "Integration watchdogs ({names}) only reload while the internet is up, but there's nothing on this box to check it with. This sets up Home Assistant's Ping (ICMP) integration for the address below. To use something else (e.g. your router's WAN sensor), pick it in the gear → Internet check instead.",
             "data": {
@@ -351,7 +351,7 @@
       "title": "Keep HA Auto Maintenance up to date",
       "fix_flow": {
         "step": {
-          "init": {
+          "confirm": {
             "title": "Self Update automation",
             "description": "Creates the **HA Auto Maintenance – Self Update** automation in Settings → Automations. You can view, edit or turn it off there like any automation."
           }
@@ -366,7 +366,7 @@
       "title": "Newer Self Update automation available",
       "fix_flow": {
         "step": {
-          "init": {
+          "confirm": {
             "title": "Update the Self Update automation",
             "description": "Version {have} of the Self Update automation is on this box; this release carries {new}. Submit to replace it – any edits you made to it are replaced."
           }
@@ -381,7 +381,7 @@
       "title": "Set up email",
       "fix_flow": {
         "step": {
-          "init": {
+          "confirm": {
             "title": "Set up email",
             "description": "Send emails is on (Email & Health → Controls), but there's no email server or address set up. Fill in the email settings below (also in the gear → Email). Or turn Send emails off.",
             "data": {
@@ -412,7 +412,7 @@
       "title": "Set up app notifications",
       "fix_flow": {
         "step": {
-          "init": {
+          "confirm": {
             "title": "Set up app notifications",
             "description": "Send app notifications is on (Email & Health → Controls), but no notify service is picked. Pick the phone (or other notify service) to send to. Or turn Send app notifications off.",
             "data": {

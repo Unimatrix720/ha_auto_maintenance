@@ -274,15 +274,15 @@ async def test_internet_fix_sets_up_ping(hass: HomeAssistant) -> None:
     flow.hass = hass
     flow.handler = DOMAIN
     flow.flow_id = "x"
-    res = await flow.async_step_init()
+    res = await flow.async_step_confirm()
     assert res["type"] is FlowResultType.FORM
     bad = {"type": FlowResultType.FORM, "errors": {"base": "invalid_ip_address"}}
     good = {"type": FlowResultType.CREATE_ENTRY}
     with patch.object(hass.config_entries.flow, "async_init", new=AsyncMock(side_effect=[bad, good])) as init:
-        res = await flow.async_step_init({"host": "one.one"})
+        res = await flow.async_step_confirm({"host": "one.one"})
         assert res["errors"] == {"host": "invalid_ip"}
         _ping(hass)  # what Ping would create
-        res = await flow.async_step_init({"host": " 1.1.1.1 "})
+        res = await flow.async_step_confirm({"host": " 1.1.1.1 "})
     assert res["type"] is FlowResultType.CREATE_ENTRY
     assert init.await_args.args == ("ping",) and init.await_args.kwargs["data"] == {"host": "1.1.1.1"}
     assert _issue(hass, "internet_check_missing") is None
@@ -306,8 +306,8 @@ async def test_self_update_repair_create_and_update(hass: HomeAssistant, tmp_pat
     # Fix creates it; the user's own automation stays
     flow = rep.SelfUpdateFix()
     flow.hass = hass
-    assert (await flow.async_step_init())["type"] is FlowResultType.FORM
-    res = await flow.async_step_init({})
+    assert (await flow.async_step_confirm())["type"] is FlowResultType.FORM
+    res = await flow.async_step_confirm({})
     assert res["type"] is FlowResultType.CREATE_ENTRY
     items = _yaml(path)
     assert [a["id"] for a in items] == ["abc", "ha_auto_maintenance_self_update"]
@@ -320,7 +320,7 @@ async def test_self_update_repair_create_and_update(hass: HomeAssistant, tmp_pat
     await mgr.async_check_self_update_automation()
     issue = _issue(hass, "self_update_outdated")
     assert issue.translation_placeholders == {"have": "0.9", "new": "1.0"}
-    await flow.async_step_init({})
+    await flow.async_step_confirm({})
     items = _yaml(path)
     assert [a["id"] for a in items] == ["abc", "ha_auto_maintenance_self_update"]
     assert items[1]["description"].startswith("Version 1.0")

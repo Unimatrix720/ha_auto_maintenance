@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.4b3
+
+Adds to 0.3.4b2:
+
+- **Fix – Repairs' Fix button.** Home Assistant opens a Repair's fix with the Repair's own details, and the fixes read that as a submitted form: *Set up an internet check* failed with "500 Internal Server Error", *Keep HA Auto Maintenance up to date* created the automation without showing its screen, and *Set up email* could save an empty email form. Each now shows its form first and acts only when you submit it. (The first two were also in 0.3.3.)
+
 ## 0.3.4b2
 
 Adds to 0.3.4b1:

@@ -34,6 +34,10 @@ class InternetCheckFix(RepairsFlow):
     """Sets up Home Assistant's Ping (ICMP) integration for an IP address."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> data_entry_flow.FlowResult:
+        # Home Assistant starts a fix flow with the issue's data – that isn't a submit
+        return await self.async_step_confirm()
+
+    async def async_step_confirm(self, user_input: dict[str, Any] | None = None) -> data_entry_flow.FlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
             host = str(user_input["host"]).strip()
@@ -57,7 +61,7 @@ class InternetCheckFix(RepairsFlow):
                 return self.async_create_entry(data={})
             errors["host"] = "invalid_ip" if result is not None and result.get("errors") else "ping_failed"
         return self.async_show_form(
-            step_id="init",
+            step_id="confirm",
             data_schema=vol.Schema(
                 {vol.Required("host", default=(user_input or {}).get("host", DEFAULT_PING_HOST)): selector.TextSelector()}
             ),
@@ -69,6 +73,10 @@ class SelfUpdateFix(RepairsFlow):
     """Creates the Self Update automation (or replaces it with this release's version)."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> data_entry_flow.FlowResult:
+        # Home Assistant starts a fix flow with the issue's data – that isn't a submit
+        return await self.async_step_confirm()
+
+    async def async_step_confirm(self, user_input: dict[str, Any] | None = None) -> data_entry_flow.FlowResult:
         if user_input is not None:
             mgr = _manager(self.hass)
             if mgr is None:
@@ -78,13 +86,17 @@ class SelfUpdateFix(RepairsFlow):
             except HomeAssistantError as err:
                 return self.async_abort(reason="self_update_failed", description_placeholders={"error": str(err)})
             return self.async_create_entry(data={})
-        return self.async_show_form(step_id="init", data_schema=vol.Schema({}))
+        return self.async_show_form(step_id="confirm", data_schema=vol.Schema({}))
 
 
 class HealthEmailFix(RepairsFlow):
     """A Health watch switch is on but nothing can send: the email form."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> data_entry_flow.FlowResult:
+        # Home Assistant starts a fix flow with the issue's data – that isn't a submit
+        return await self.async_step_confirm()
+
+    async def async_step_confirm(self, user_input: dict[str, Any] | None = None) -> data_entry_flow.FlowResult:
         from .config_flow import email_data, email_schema
 
         entry = next(iter(self.hass.config_entries.async_loaded_entries(DOMAIN)), None)
@@ -95,13 +107,17 @@ class HealthEmailFix(RepairsFlow):
             self.hass.config_entries.async_update_entry(entry, options={**opts, **email_data(user_input, opts)})
             await self.hass.async_block_till_done()
             return self.async_create_entry(data={})
-        return self.async_show_form(step_id="init", data_schema=email_schema(opts))
+        return self.async_show_form(step_id="confirm", data_schema=email_schema(opts))
 
 
 class AppNotifyFix(RepairsFlow):
     """Send app notifications is on but no notify service is picked."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> data_entry_flow.FlowResult:
+        # Home Assistant starts a fix flow with the issue's data – that isn't a submit
+        return await self.async_step_confirm()
+
+    async def async_step_confirm(self, user_input: dict[str, Any] | None = None) -> data_entry_flow.FlowResult:
         entry = next(iter(self.hass.config_entries.async_loaded_entries(DOMAIN)), None)
         if entry is None:
             return self.async_abort(reason="not_loaded")
@@ -114,7 +130,7 @@ class AppNotifyFix(RepairsFlow):
             return self.async_create_entry(data={})
         phones = [t for t in targets if t.startswith("notify.mobile_app_")]
         return self.async_show_form(
-            step_id="init",
+            step_id="confirm",
             data_schema=vol.Schema({
                 vol.Required("notify_service", default=phones[0] if phones else vol.UNDEFINED): selector.SelectSelector(
                     selector.SelectSelectorConfig(
