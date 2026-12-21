@@ -185,7 +185,7 @@ async def test_existing_box_keeps_its_settings(hass: HomeAssistant) -> None:
     assert o["other_follow_os"] is False
     assert o["other_int_mode"]["mqtt"] == "night"
     assert o["other_int_order"]["mqtt"] == 1
-    assert o["defaults_version"] == 3
+    assert o["defaults_version"] == 4
     # and changing the OS start doesn't drag Other along
     entry.runtime_data.async_set_option("os_start", "00:00:00")
     await hass.async_block_till_done()
@@ -214,10 +214,10 @@ async def test_heads_up_day_before_one_email(hass: HomeAssistant) -> None:
     entry = await _setup(hass, _opts(**EMAIL))
     mgr = entry.runtime_data
     with patch.object(mgr.notifier, "send") as send:
-        mgr._heads_up_tick(_at(2026, 12, 25, 6, 59))
+        mgr._heads_up_tick(_at(2026, 12, 25, 7, 29))
         assert not send.called
-        mgr._heads_up_tick(_at(2026, 12, 25, 7, 0))
-        mgr._heads_up_tick(_at(2026, 12, 25, 7, 0))  # never twice
+        mgr._heads_up_tick(_at(2026, 12, 25, 7, 30))
+        mgr._heads_up_tick(_at(2026, 12, 25, 7, 30))  # never twice
         assert send.call_count == 1
         subject, body = send.call_args.args
         assert subject == "Updates tomorrow – 2 to install"
@@ -232,7 +232,7 @@ async def test_heads_up_skips_when_nothing_or_off(hass: HomeAssistant) -> None:
     entry = await _setup(hass, _opts(other_exclude=["update.lamp"], exclude=["update.lamp"], **EMAIL))
     mgr = entry.runtime_data
     with patch.object(mgr.notifier, "send") as send:
-        mgr._heads_up_tick(_at(2026, 12, 25, 7, 0))
+        mgr._heads_up_tick(_at(2026, 12, 25, 7, 30))
         assert not send.called  # only excluded items
     entry2_opts = {**entry.options, "exclude": [], "email_heads_up": False}
     hass.config_entries.async_update_entry(entry, options=entry2_opts)
@@ -240,14 +240,14 @@ async def test_heads_up_skips_when_nothing_or_off(hass: HomeAssistant) -> None:
     mgr = entry.runtime_data
     mgr.store.data["heads_up_sent"] = None
     with patch.object(mgr.notifier, "send") as send:
-        mgr._heads_up_tick(_at(2026, 12, 25, 7, 0))
+        mgr._heads_up_tick(_at(2026, 12, 25, 7, 30))
         assert not send.called  # switched off
     # not the day before -> nothing
     hass.config_entries.async_update_entry(entry, options={**entry2_opts, "email_heads_up": True})
     await hass.async_block_till_done()
     mgr = entry.runtime_data
     with patch.object(mgr.notifier, "send") as send:
-        mgr._heads_up_tick(_at(2026, 12, 20, 7, 0))
+        mgr._heads_up_tick(_at(2026, 12, 20, 7, 30))
         assert not send.called
 
 

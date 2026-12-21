@@ -8,7 +8,7 @@ Hands-off monthly maintenance for Home Assistant boxes:
 - **Other Updates**: add-ons, Marketplace (HACS) items and every integration's update entities (Zigbee2MQTT, ZHA, Z-Wave JS, Shelly, UniFi, ESPHome…), with a choice per integration of *Off*, *Night window* or *Any time*. Zigbee and Z-Wave networks update in parallel, one device at a time per coordinator.
 - **Maintenance Reboot**: a monthly host reboot (or HA restart).
 - **Watchdogs**: restart an add-on (e.g. Zigbee2MQTT) when the thing it serves goes down. As many as you need, e.g. one per Zigbee coordinator.
-- **Integration Health Notifications** (optional): an hourly, daily or weekly email listing integrations that failed to set up and open Repairs – new, still open, and back to normal / resolved.
+- **Email & Health**: every email setting in one place, plus an optional hourly, daily or weekly **health report** listing integrations that failed to set up and open Repairs – new, still open, and back to normal / resolved.
 - **Alerts**: in-place progress notifications, logbook entries for every action, and optional **email** (your own SMTP server) and/or any **notify service**.
 
 Everything is set up in the UI. Nothing goes in `configuration.yaml`. The integration never contacts any outside server: the Marketplace (HACS) checks GitHub for new versions, and alerts go only to the mail server / notify service you configure.
@@ -28,7 +28,7 @@ Everything is set up in the UI. Nothing goes in `configuration.yaml`. The integr
 8. [Health checks](#health-checks)
 9. [Email and notify alerts](#email-and-notify-alerts)
 10. [Watchdogs](#watchdogs)
-11. [Integration Health Notifications](#integration-health-notifications)
+11. [Email & Health](#email--health)
 12. [Entities](#entities)
 13. [Actions](#actions)
 14. [Repairs](#repairs)
@@ -72,12 +72,12 @@ Setup is one click. Defaults (change any time on the device pages):
 
 | Device | What's on it |
 |---|---|
-| **HA Auto Maintenance** | Overall status, *Updating*, *On UPS battery*, *Watchdogs* summary; shared settings for runs, notifications and email; *Email – Send test* |
+| **HA Auto Maintenance** | Overall status, *Updating*, *On UPS battery*, *Watchdogs* summary; shared settings for runs and notifications |
 | **HA Auto Maintenance – OS Updates** | Auto update switch, Run now / Stop, status (+ history), next run, pending (+ preview), schedule and Core / OS settings |
 | **HA Auto Maintenance – Other Updates** | The same controls and sensors, schedule, add-on / Marketplace settings and **one dropdown + one age + one order per integration** |
 | **HA Auto Maintenance – Utilities** | Monthly reboot, watchdog host-reboot cooldown |
 | **HA Auto Maintenance – Watchdog: *name*** | One per watchdog |
-| **HA Auto Maintenance – Integration Health Notifications** | Only when that module is on (gear → Modules) |
+| **HA Auto Maintenance – Email & Health** | Always – email settings, the health report, *Send test email* and *Send report now* |
 
 Entity IDs all start with `ha_auto_maintenance_`, so they're easy to filter.
 
@@ -97,13 +97,6 @@ Settings live on the device they belong to, under **Configuration**. They save t
 | Notifications – Progress | On | In-place progress notification during runs |
 | Notifications – Keep summary | On | Keep the summary notification after a run |
 | Notifications – Watchdogs | On | Live watchdog notification |
-| Email – Problems | On | Email when something goes wrong (see [Email](#email-and-notify-alerts)) |
-| Email – Run summary | Problems only | Off / Problems only / Every run |
-| Email – Watchdog host reboot | On | Email when a watchdog reboots the host |
-| Email – UPS on battery during a run | Off | Email when a run is postponed because of the UPS |
-| Email – Heads-up day before | On | The day before a scheduled run, email what it would install (see [Email](#email-and-notify-alerts)) |
-| Email – Heads-up time | 07:00 | When the heads-up email goes out |
-| Email – Send test (button) | | Sends a test email / notification |
 
 ### OS Updates
 
@@ -162,7 +155,7 @@ A Repair warns if the reboot falls within 24 hours of an update window (includin
 | Email | Send to, SMTP server, port, security, username, password, from, location name |
 | Notify service | Optional `notify.*` service or notify entity that gets every alert too |
 | Find watchdogs | Auto-detect watchdogs |
-| Modules | OS Updates / Other Updates / Maintenance Reboot / Watchdogs / Integration Health Notifications on or off (off removes the device). Turning Integration Health Notifications on with no email or notify service set up takes you to the Email page |
+| Modules | OS Updates / Other Updates / Maintenance Reboot / Watchdogs on or off (off removes the device) |
 
 ---
 
@@ -258,7 +251,7 @@ Each check looks at every watchdog's watched entity (with that watchdog's "down"
 
 1. **Configure → Email**: *Send to* (one or more addresses, separated by semicolons or commas), SMTP server, port, security, username, password (blank keeps the saved one), from, **location name** (subject prefix, defaults to this HA's name). Gmail / Microsoft 365 work with an app password.
 2. Optional: **Configure → Notify service** – e.g. `notify.pushover`, a notify entity, a mobile app.
-3. **HA Auto Maintenance → Email – Send test**.
+3. **Email & Health → Send test email**.
 
 Subjects look like `[Smith Residence] Other Updates: Stopped: health check failed after Kitchen…`.
 
@@ -321,51 +314,66 @@ Timings (watchdog device page):
 
 **Internet check** – the box's internet check is the first **Ping (ICMP)** binary sensor on it, or whatever you pick in **gear → Internet check** (e.g. your router's WAN sensor). If a watchdog has the check on and there's nothing to check with, a Repair **Set up an internet check** appears – **Fix** sets up Home Assistant's Ping integration for an IP address (default `1.1.1.1`). Until then, and whenever the check is unavailable, the watchdog reloads as normal – a missing check never blocks a reload.
 
-It **holds off** while anything is installing, and leaves alone an integration that isn't loaded (*retrying*, *failed*) – Home Assistant is already retrying that, and Integration Health Notifications reports it. Integration watchdogs never reboot the host and aren't part of the update run's health checks. The device shows status, *Last reload* and *Reloads today*.
+It **holds off** while anything is installing, and leaves alone an integration that isn't loaded (*retrying*, *failed*) – Home Assistant is already retrying that, and the Email & Health health report covers it. Integration watchdogs never reboot the host and aren't part of the update run's health checks. The device shows status, *Last reload* and *Reloads today*.
 
 ---
 
-## Integration Health Notifications
+## Email & Health
 
-Off by default – turn it on in **gear → Modules**. It watches the state of every integration entry on the box and emails a report on a schedule.
+One device for everything email. The email server, login and recipients stay in **gear → Email** (or a notify service in **gear → Notify service**).
 
-**What counts as a problem:** an entry that *failed to set up, retrying*, *failed to set up*, hit a *migration error* or *failed to unload* – for at least **Watch – Alert after**. Entries you disabled are ignored, and nothing is judged in the first 15 minutes after Home Assistant starts. Shorter blips never appear.
+**Controls:** **Send test email** and **Send report now** (the health report straight away – everything open right now, including what's newer than *Health – Alert after*, marked as new).
 
-### Settings (Integration Health Notifications device)
+### Email settings – emails about this box
 
 | Setting | Default | What it does |
 |---|---|---|
-| Watch – Mode | All integrations | *All integrations* or *Pick list* |
-| Watch – Alert after | 30 min | How long an entry must be failing (or a Repair open) before it's reported |
-| Watch – Repairs | On | Also report everything in **Settings → Repairs** – from any integration, regardless of *Pick list*. Ignored Repairs are skipped. The email gets *New repairs*, *Repairs still open* (follows *Reminders*) and *Repairs resolved* (follows *Email – Back to normal*) |
-| Email – Schedule | Daily | *Hourly* (on the hour), *Daily* or *Weekly* – when new problems and back-to-normal are sent |
-| Email – Time | 07:00 | Used with *Daily* and *Weekly*, and for weekly reminders |
-| Email – Weekly day | Monday | Used with *Weekly* |
-| Email – Back to normal | On | Recoveries are listed in the next report (Watch = All integrations) |
-| Reminders – Frequency | Every report | *Off*, *Every report* (problems still failing are listed again in every report) or *Weekly* |
-| Reminders – Day | Monday | Used with *Weekly* reminders: the still-failing list is sent that day at *Email – Time* |
+| Email – Heads-up day before | On | The day before a scheduled run, email what it would install (see [Email](#email-and-notify-alerts)) |
+| Email – Heads-up time | 07:30 | When the heads-up email goes out |
+| Email – Problems | On | Email when something goes wrong |
+| Email – Run summary | Problems only | Off / Problems only / Every run |
+| Email – UPS on battery during a run | Off | Email when a run is postponed because of the UPS |
+| Email – Watchdog host reboot | On | Email when a watchdog reboots the host |
+
+### Health report
+
+Off by default. **Health – Watch integrations** watches the state of every integration entry; **Health – Watch repairs** watches everything in **Settings → Repairs** (any integration, regardless of *Pick list*; ignored Repairs are skipped). With either on and nothing to send with, a Repair **Set up email for health notifications** appears – **Fix** opens the email form.
+
+**What counts as a problem:** an entry that *failed to set up, retrying*, *failed to set up*, hit a *migration error* or *failed to unload* – or an open Repair – for at least **Health – Alert after**. Entries you disabled are ignored, and nothing is judged in the first 15 minutes after Home Assistant starts. Shorter blips never appear in scheduled reports.
+
+| Setting | Default | What it does |
+|---|---|---|
+| Health – Watch integrations | Off | Report integrations that failed to set up |
+| Health – Watch repairs | Off | Report open Repairs |
+| Health – Watch mode | All integrations | *All integrations* or *Pick list* (integrations only – Repairs are always all) |
+| Health – Alert after | 30 min | How long a problem must last before a scheduled report lists it |
+| Health – Report schedule | Daily | *Hourly* (on the hour), *Daily* or *Weekly* |
+| Health – Report time | 07:00 | Used with *Daily* and *Weekly*, and for weekly reminders |
+| Health – Report weekly day | Monday | Used with *Weekly* |
+| Health – Back to normal | On | Recoveries and resolved Repairs are listed in the next report |
+| Health – Reminders | Every report | *Off*, *Every report* (what's still failing / open is listed again) or *Weekly* |
+| Health – Reminders day | Monday | Used with *Weekly* reminders, at *Health – Report time* |
 
 **How schedule and reminders combine** – always one email per slot:
 
-| Email – Schedule | Reminders | You get |
+| Health – Report schedule | Health – Reminders | You get |
 |---|---|---|
 | Daily | Weekly (Monday) | New problems each morning; Monday's email also lists everything still failing |
-| Hourly | Weekly (Monday) | New problems every hour, plus a reminder email on Monday at *Email – Time* |
+| Hourly | Weekly (Monday) | New problems every hour, plus a reminder email on Monday at *Health – Report time* |
 | Weekly (Monday) | Weekly (Monday) | One email on Mondays with everything |
 | Weekly (Monday) | Weekly (Thursday) | Mondays: new problems and back to normal. Thursdays: only what's still failing – never new problems early |
 | Weekly | Every report | The reminders come with each weekly email |
-| Send report now (button) | | Sends the report straight away, even if there's nothing to report |
 
-**Pick list:** every integration on the box gets **Integrations – *name*** (watch it) and **Integrations – *name* back to normal**, both **on** by default – turn off the ones you don't want. A new integration gets its switches (on) within the hour.
+**Pick list:** every integration on the box gets **Health – *name*** (watch it) and **Health – *name* back to normal**, both **on** by default – turn off the ones you don't want. A new integration gets its switches (on) within the hour.
 
 ### The report
 
-One email per schedule slot, only when there's something to say: **New problems**, **Still failing** (see *Reminders – Frequency*) and **Back to normal**, each grouped by integration with the affected entries listed:
+One email per schedule slot, only when there's something to say: **New problems**, **Still failing**, **Back to normal**, **New repairs**, **Repairs still open** and **Repairs resolved**, grouped by integration:
 
 ```
-Subject: [Smith Residence] Integration health: 1 new problem, 1 back to normal
+Subject: [Smith Residence] Health report: 1 new problem, 1 back to normal, 1 new repair
 
-Integration Health Notifications – Smith Residence
+Health report – Smith Residence
 Daily report – Sun Dec 6, 2026 at 07:00
 
 NEW PROBLEMS (1)
@@ -383,10 +391,16 @@ UniFi Protect – 1 of 1 entry
   - Protect NVR
     Working again at 01:59 – was down 45 min (01:14–01:59)
 
-Where to look: Settings → Devices & services.
+NEW REPAIRS (1)
+
+Z-Wave
+  - Node 12 is dead
+    Error – since 02:10 (4 h 50 min)
+
+Where to look: Settings → Devices & services, and Settings → Repairs.
 ```
 
-*Hourly* with *Reminders – Frequency* = *Every report* means an email every hour while something stays broken – use *Weekly* reminders to avoid that.
+*Hourly* with *Health – Reminders* = *Every report* means an email every hour while something stays broken – use *Weekly* reminders to avoid that.
 
 ## Entities
 
@@ -409,9 +423,9 @@ Where to look: Settings → Devices & services.
 | `switch.ha_auto_maintenance_other_marketplace_update`, `number.…_other_marketplace_age` | Marketplace update on/off, age |
 | `switch.ha_auto_maintenance_reboot_monthly`, `sensor.ha_auto_maintenance_reboot_next` / `reboot_last`, `button.ha_auto_maintenance_reboot_now` | Utilities |
 | `switch.ha_auto_maintenance_watchdog_<name>` + its sensors and timings | Per watchdog |
-| `sensor.ha_auto_maintenance_ihn_problems` | Integration problems (entries failing past *Watch – Alert after*). Attributes: `problems`, `waiting`, `back_to_normal_next_report`, `last_report` |
-| `button.ha_auto_maintenance_ihn_send_report` | Send report now |
-| `switch.ha_auto_maintenance_ihn_<domain>` / `…_back_to_normal` | Pick list switches |
+| `sensor.ha_auto_maintenance_health_problems` | Health problems (entries failing past *Health – Alert after*). Attributes: `problems`, `waiting`, `repairs_count`, `repairs`, `back_to_normal_next_report`, `last_report` |
+| `button.ha_auto_maintenance_health_send_report_now` / `button.ha_auto_maintenance_email_send_test` | Send report now / Send test email |
+| `switch.ha_auto_maintenance_health_<domain>` / `…_back_to_normal` | Pick list switches |
 
 ## Actions
 
@@ -453,7 +467,7 @@ Where to look: Settings → Devices & services.
 
 After adding the integration:
 
-1. **Email** (gear → Email): an account for alerts with an **app password** (Gmail / Microsoft 365), and a **Location name** – it starts every subject, so you can tell boxes apart. Press **Email – Send test**.
+1. **Email** (gear → Email): an account for alerts with an **app password** (Gmail / Microsoft 365), and a **Location name** – it starts every subject, so you can tell boxes apart. Press **Send test email** on the Email & Health device.
 2. **Watchdogs** (gear → Find watchdogs): tick each Zigbee2MQTT bridge with its add-on. Add Mosquitto / Z-Wave JS if you use them.
 3. **UPS** (gear → UPS), if Home Assistant knows about your UPS.
 4. **Automatic backups**: set them up in Settings → System → Backups (otherwise a Repair reminds you).
@@ -481,7 +495,7 @@ If you'd rather write your own, use `update.ha_auto_maintenance` (or the entity 
       custom_components.ha_auto_maintenance: debug
   ```
 - **A run seems stuck**: press **Stop** on that device. "Updating" is always worked out live.
-- **No emails**: check the *alerts are not being sent* Repair and the `last_email_error` attribute of the status sensor; use **Email – Send test**.
+- **No emails**: check the *alerts are not being sent* Repair and the `last_email_error` attribute of the status sensor; use **Send test email**.
 
 ## Changelog
 

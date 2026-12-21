@@ -452,7 +452,7 @@ async def test_box_from_032_keeps_its_orders(hass: HomeAssistant) -> None:
     o = entry.options
     assert o["other_marketplace_order"] == 2
     assert o["other_int_order"] == {"mqtt": 3, "esphome": 1}
-    assert o["defaults_version"] == 3
+    assert o["defaults_version"] == 4
 
 
 async def test_maintenance_category(hass: HomeAssistant, tmp_path, monkeypatch) -> None:

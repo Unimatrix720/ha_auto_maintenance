@@ -16,7 +16,7 @@ DEVICE_NAMES = {
     DEV_OS: f"{NAME} – OS Updates",
     DEV_OTHER: f"{NAME} – Other Updates",
     DEV_UTILITIES: f"{NAME} – Utilities",
-    DEV_IHN: f"{NAME} – Integration Health Notifications",
+    DEV_IHN: f"{NAME} – Email & Health",
 }
 
 

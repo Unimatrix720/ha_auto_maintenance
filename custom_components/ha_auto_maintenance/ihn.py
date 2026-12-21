@@ -1,4 +1,4 @@
-"""Integration Health Notifications.
+"""Email & Health: the health report (integrations that failed to set up, and Repairs).
 
 Watches the state of every integration entry (config entry) on the box and
 emails a report on a schedule (hourly, daily or weekly at a set time) listing:
@@ -57,7 +57,7 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-TITLE = "Integration Health Notifications"
+TITLE = "Email & Health"
 STORE_KEY = "ihn"
 
 PROBLEM_STATES = {
@@ -222,6 +222,8 @@ class IntegrationHealth:
     @callback
     def _tick(self, now: datetime) -> None:
         self.poll(now)
+        if not (self.mgr.ihn_module or self.repairs_on):
+            return  # both Health watch switches off: no scheduled report
         report, reminder = self.slots(now)
         if report or reminder:
             kind = {IHN_HOURLY: "Hourly", IHN_WEEKLY: "Weekly"}.get(self.schedule, "Daily")
@@ -238,6 +240,8 @@ class IntegrationHealth:
         problems = self.data["problems"]
         current = {}
         for entry in self.hass.config_entries.async_entries():
+            if not self.mgr.ihn_module:  # Health – Watch integrations off: track nothing
+                break
             if entry.disabled_by is not None or not self.watched(entry.domain):
                 continue
             if entry.state in PROBLEM_STATES:
@@ -261,8 +265,9 @@ class IntegrationHealth:
             p = problems.pop(eid)
             changed = True
             entry = self.hass.config_entries.async_get_entry(eid)
-            # removed, disabled or no longer watched: drop it quietly
-            if entry is None or entry.disabled_by is not None or not self.watched(entry.domain):
+            # removed, disabled, no longer watched or watching off: drop it quietly
+            if entry is None or entry.disabled_by is not None or not self.watched(entry.domain) \
+                    or not self.mgr.ihn_module:
                 continue
             if self.qualified(p, now):  # blips shorter than Alert after never show
                 self.data["recovered"].append(
@@ -358,7 +363,8 @@ class IntegrationHealth:
         label = STATE_LABELS.get(p.get("state"), p.get("state", "Problem"))
         out = [
             f"  - {p['title']}",
-            f"    {label} – since {self._when(p['since'], now)} ({duration_text(now - self._since(p))})",
+            f"    {label} – since {self._when(p['since'], now)} ({duration_text(now - self._since(p))})"
+            + (self._fresh_note() if p.get("fresh") else ""),
         ]
         if p.get("reason"):
             out.append(f"    Error: {p['reason']}")
@@ -394,13 +400,19 @@ class IntegrationHealth:
                     lines.append(
                         f"    {str(r.get('severity', 'warning')).capitalize()} – since "
                         f"{self._when(r['since'], now)} ({duration_text(now - self._since(r))})"
+                        + (self._fresh_note() if r.get("fresh") else "")
                     )
             lines.append("")
         return lines
 
+    def _fresh_note(self) -> str:
+        return f" – new, not in scheduled emails until {int(self.after.total_seconds() // 60)} min"
+
     def settings_line(self) -> str:
         o = self.options
         watching = IHN_WATCH_LABELS.get(o.get(CONF_IHN_WATCH), "All integrations").lower()
+        if not self.mgr.ihn_module:
+            watching = "no integrations"
         hh, mm = self._email_time()
         if self.schedule == IHN_HOURLY:
             schedule = "Hourly"
@@ -431,6 +443,8 @@ class IntegrationHealth:
         so a weekly schedule never sends new problems early."""
         now = now or dt_util.utcnow()
         current = self.problems(now)
+        if manual:  # Send report now: everything open right now
+            current += [{**p, "fresh": True} for p in self.problems(now, qualified=False)]
         include_main = manual or report_slot
         new = [p for p in current if not p.get("reported")] if include_main else []
         still = [p for p in current if p.get("reported")]
@@ -439,6 +453,8 @@ class IntegrationHealth:
         back = [r for r in self.data["recovered"] if self.back_on(r["domain"])] if include_main else []
         # Repairs (all integrations, separate from the pick list)
         open_repairs = self.repairs(now) if self.repairs_on else []
+        if manual and self.repairs_on:
+            open_repairs += [{**r, "fresh": True} for r in self.repairs(now, qualified=False)]
         new_rep = [r for r in open_repairs if not r.get("reported")] if include_main else []
         still_rep = [r for r in open_repairs if r.get("reported")]
         if not (manual or reminder_slot or (report_slot and self.reminders == REMIND_EVERY)):
@@ -465,11 +481,11 @@ class IntegrationHealth:
             parts.append(f"{len(still_rep)} repair{'s' if len(still_rep) != 1 else ''} still open")
         if resolved:
             parts.append(f"{len(resolved)} repair{'s' if len(resolved) != 1 else ''} resolved")
-        subject = "Integration health: " + (", ".join(parts) if parts else "no problems")
+        subject = "Health report: " + (", ".join(parts) if parts else "no problems")
 
         local = dt_util.as_local(now)
         lines = [
-            f"{TITLE} – {self.mgr.notifier.location()}",
+            f"Health report – {self.mgr.notifier.location()}",
             f"{kind} report – {local:%a %b %-d, %Y} at {local:%H:%M}",
             "",
         ]
@@ -486,15 +502,17 @@ class IntegrationHealth:
             "Where to look: Settings → Devices & services" + (", and Settings → Repairs." if self.repairs_on else "."),
             "",
             "–",
-            f"HA Auto Maintenance {VERSION} · {TITLE}",
+            f"HA Auto Maintenance {VERSION} · Health report",
             self.settings_line(),
             f"Change these on the {TITLE} device.",
         ]
         # reported now: next time they're "still failing"; recoveries are done
         for p in new:
-            self.data["problems"][p["entry_id"]]["reported"] = True
+            if not p.get("fresh"):  # not yet past Alert after: the scheduled email still reports it
+                self.data["problems"][p["entry_id"]]["reported"] = True
         for r in new_rep:
-            self.data["repairs"][r["key"]]["reported"] = True
+            if not r.get("fresh"):
+                self.data["repairs"][r["key"]]["reported"] = True
         if include_main:
             self.data["recovered"] = []
             self.data["repairs_resolved"] = []
@@ -507,7 +525,7 @@ class IntegrationHealth:
     ) -> bool:
         """Check, then send the report (if there's anything to say)."""
         if not self.mgr.notifier.configured:
-            self.mgr.tracker.log(f"{TITLE}: no email or notify service set up – report not sent")
+            self.mgr.tracker.log("Health report: no email or notify service set up – not sent")
             return False
         await self.async_load_repair_titles()
         self.poll()
@@ -516,5 +534,5 @@ class IntegrationHealth:
         if report is None:
             return False
         subject, body = report
-        self.mgr.tracker.log(f"{TITLE}: sent – {subject.removeprefix('Integration health: ')}")
+        self.mgr.tracker.log(f"Health report sent – {subject.removeprefix('Health report: ')}")
         return await self.mgr.notifier.async_send(subject, body, footer=False)

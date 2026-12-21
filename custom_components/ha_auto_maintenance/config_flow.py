@@ -42,7 +42,6 @@ from .const import (
     CONF_MOD_OS,
     CONF_MOD_OTHER,
     CONF_MOD_REBOOT,
-    CONF_MOD_IHN,
     CONF_MOD_WATCHDOGS,
     CONF_NOTIFY_SERVICE,
     CONF_RB_TIME,
@@ -95,6 +94,40 @@ def _time_str(value: Any) -> str:
 # integration types the watchdog picker hides
 HIDDEN_INTEGRATION_TYPES = ("helper", "system", "hardware")
 
+
+
+def email_schema(o: dict) -> vol.Schema:
+    """The email form (gear → Email, and the Set up email Repair)."""
+
+    def sv(key):
+        return {"suggested_value": o.get(key) or None}
+
+    return vol.Schema(
+        {
+            vol.Optional(CONF_EMAIL_TO, description=sv(CONF_EMAIL_TO)): selector.TextSelector(),
+            vol.Optional(CONF_SMTP_HOST, description=sv(CONF_SMTP_HOST)): selector.TextSelector(),
+            vol.Optional(CONF_SMTP_PORT, default=o.get(CONF_SMTP_PORT) or 587): _num(1, 65535),
+            vol.Optional(CONF_SMTP_SECURITY, default=o.get(CONF_SMTP_SECURITY) or SMTP_STARTTLS): selector.SelectSelector(
+                selector.SelectSelectorConfig(options=[SMTP_STARTTLS, SMTP_SSL, SMTP_NONE], translation_key="smtp_security")
+            ),
+            vol.Optional(CONF_SMTP_USER, description=sv(CONF_SMTP_USER)): selector.TextSelector(),
+            vol.Optional(CONF_SMTP_PASSWORD): selector.TextSelector(
+                selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
+            ),
+            vol.Optional(CONF_EMAIL_FROM, description=sv(CONF_EMAIL_FROM)): selector.TextSelector(),
+            vol.Optional(CONF_LOCATION_NAME, description=sv(CONF_LOCATION_NAME)): selector.TextSelector(),
+        }
+    )
+
+
+def email_data(user_input: dict, o: dict) -> dict:
+    data = {k: user_input.get(k, "") for k in (
+        CONF_EMAIL_TO, CONF_SMTP_HOST, CONF_SMTP_USER, CONF_SMTP_PASSWORD, CONF_EMAIL_FROM, CONF_LOCATION_NAME)}
+    data[CONF_SMTP_PORT] = int(user_input.get(CONF_SMTP_PORT) or 587)
+    data[CONF_SMTP_SECURITY] = user_input.get(CONF_SMTP_SECURITY) or SMTP_STARTTLS
+    if not data[CONF_SMTP_PASSWORD]:
+        data[CONF_SMTP_PASSWORD] = o.get(CONF_SMTP_PASSWORD, "")  # blank = keep
+    return data
 
 def _clean(data: dict) -> dict:
     """Coerce number selector floats to ints and normalise times."""
@@ -250,42 +283,10 @@ class HamOptionsFlow(OptionsFlow):
     async def async_step_email(self, user_input: dict | None = None) -> ConfigFlowResult:
         return await self._email_form(user_input, "email")
 
-    async def async_step_ihn_email(self, user_input: dict | None = None) -> ConfigFlowResult:
-        """Integration Health Notifications was turned on with no email set
-        up: same form, with a note why. Saves the modules too."""
-        return await self._email_form(user_input, "ihn_email")
-
     async def _email_form(self, user_input: dict | None, step_id: str) -> ConfigFlowResult:
         if user_input is not None:
-            data = {k: user_input.get(k, "") for k in (
-                CONF_EMAIL_TO, CONF_SMTP_HOST, CONF_SMTP_USER, CONF_SMTP_PASSWORD, CONF_EMAIL_FROM, CONF_LOCATION_NAME)}
-            data[CONF_SMTP_PORT] = int(user_input.get(CONF_SMTP_PORT) or 587)
-            data[CONF_SMTP_SECURITY] = user_input.get(CONF_SMTP_SECURITY) or SMTP_STARTTLS
-            if not data[CONF_SMTP_PASSWORD]:
-                data[CONF_SMTP_PASSWORD] = self._opts.get(CONF_SMTP_PASSWORD, "")  # blank = keep
-            return self._save({**getattr(self, "_pending_modules", {}), **data})
-        o = self._opts
-
-        def sv(key):
-            return {"suggested_value": o.get(key) or None}
-
-        schema = vol.Schema(
-            {
-                vol.Optional(CONF_EMAIL_TO, description=sv(CONF_EMAIL_TO)): selector.TextSelector(),
-                vol.Optional(CONF_SMTP_HOST, description=sv(CONF_SMTP_HOST)): selector.TextSelector(),
-                vol.Optional(CONF_SMTP_PORT, default=o.get(CONF_SMTP_PORT) or 587): _num(1, 65535),
-                vol.Optional(CONF_SMTP_SECURITY, default=o.get(CONF_SMTP_SECURITY) or SMTP_STARTTLS): selector.SelectSelector(
-                    selector.SelectSelectorConfig(options=[SMTP_STARTTLS, SMTP_SSL, SMTP_NONE], translation_key="smtp_security")
-                ),
-                vol.Optional(CONF_SMTP_USER, description=sv(CONF_SMTP_USER)): selector.TextSelector(),
-                vol.Optional(CONF_SMTP_PASSWORD): selector.TextSelector(
-                    selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
-                ),
-                vol.Optional(CONF_EMAIL_FROM, description=sv(CONF_EMAIL_FROM)): selector.TextSelector(),
-                vol.Optional(CONF_LOCATION_NAME, description=sv(CONF_LOCATION_NAME)): selector.TextSelector(),
-            }
-        )
-        return self.async_show_form(step_id=step_id, data_schema=schema)
+            return self._save(email_data(user_input, self._opts))
+        return self.async_show_form(step_id=step_id, data_schema=email_schema(self._opts))
 
     async def async_step_notify_service(self, user_input: dict | None = None) -> ConfigFlowResult:
         if user_input is not None:
@@ -306,12 +307,6 @@ class HamOptionsFlow(OptionsFlow):
 
     async def async_step_modules(self, user_input: dict | None = None) -> ConfigFlowResult:
         if user_input is not None:
-            mgr = getattr(self.config_entry, "runtime_data", None)
-            turning_on = user_input.get(CONF_MOD_IHN) and not self._opts.get(CONF_MOD_IHN)
-            if turning_on and mgr is not None and not mgr.notifier.configured:
-                # it only sends email: set that up now
-                self._pending_modules = dict(user_input)
-                return await self.async_step_ihn_email()
             return self._save(user_input)
         o = self._opts
         return self.async_show_form(
@@ -322,7 +317,6 @@ class HamOptionsFlow(OptionsFlow):
                     vol.Required(CONF_MOD_OTHER, default=o[CONF_MOD_OTHER]): BOOL,
                     vol.Required(CONF_MOD_REBOOT, default=o[CONF_MOD_REBOOT]): BOOL,
                     vol.Required(CONF_MOD_WATCHDOGS, default=o[CONF_MOD_WATCHDOGS]): BOOL,
-                    vol.Required(CONF_MOD_IHN, default=bool(o.get(CONF_MOD_IHN))): BOOL,
                 }
             ),
         )

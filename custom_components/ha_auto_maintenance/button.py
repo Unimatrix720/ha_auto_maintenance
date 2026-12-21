@@ -11,7 +11,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity import EntityCategory
 
 from .const import UPD_OS
-from .entity import DEV_CORE, DEV_IHN, DEV_OS, DEV_OTHER, DEV_UTILITIES, HamEntity
+from .entity import DEV_IHN, DEV_OS, DEV_OTHER, DEV_UTILITIES, HamEntity
 from .manager import Manager
 from .updates import Updater
 
@@ -25,8 +25,7 @@ async def async_setup_entry(
         entities += [RunButton(mgr, upd), StopButton(mgr, upd), ResetRunButton(mgr, upd)]
     if mgr.reboot_module:
         entities.append(RebootNowButton(mgr))
-    if mgr.ihn_module:
-        entities.append(IhnReportButton(mgr))
+    entities.append(IhnReportButton(mgr))
     async_add_entities(entities)
     mgr_ = entry.runtime_data
     mgr_.platforms_ok.add("button")
@@ -83,7 +82,7 @@ class IhnReportButton(_Button):
     _attr_icon = "mdi:email-fast-outline"
 
     def __init__(self, mgr: Manager) -> None:
-        super().__init__(mgr, DEV_IHN, "ihn_send_report", "Send report now", "ihn_send_report")
+        super().__init__(mgr, DEV_IHN, "ihn_send_report", "Send report now", "health_send_report_now")
 
     async def async_press(self) -> None:
         if not self.mgr.notifier.configured:
@@ -93,10 +92,10 @@ class IhnReportButton(_Button):
 
 class TestEmailButton(_Button):
     _attr_icon = "mdi:email-check-outline"
-    _attr_entity_category = EntityCategory.CONFIG
 
     def __init__(self, mgr: Manager) -> None:
-        super().__init__(mgr, DEV_CORE, "send_test_email", "Email – Send test", "email_send_test")
+        # next to Send report now (Controls), on the Email & Health device
+        super().__init__(mgr, DEV_IHN, "send_test_email", "Send test email", "email_send_test")
 
     async def async_press(self) -> None:
         if not self.mgr.notifier.configured:

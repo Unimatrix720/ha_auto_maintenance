@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "ha_auto_maintenance"
 NAME = "HA Auto Maintenance"
-VERSION = "0.3.3"
+VERSION = "0.3.4b1"
 
 SIGNAL_UPDATE = f"{DOMAIN}_update"
 STORAGE_VERSION = 1
@@ -151,7 +151,7 @@ CONF_OTHER_FOLLOW_OS = "other_follow_os"
 CONF_OTHER_FOLLOW_HOURS = "other_follow_hours"
 # 0.3.2 changed defaults; boxes set up before keep what they had (see __init__)
 CONF_DEFAULTS_VERSION = "defaults_version"
-DEFAULTS_VERSION = 3
+DEFAULTS_VERSION = 4
 # Zigbee / Z-Wave / Matter networks: slow OTAs – any time, after everything else
 SLOW_NETWORK_DOMAINS = ("mqtt", "zha", "zwave_js", "matter")
 
@@ -181,7 +181,7 @@ DEFAULT_OPTIONS: dict = {
     CONF_EMAIL_WD_REBOOT: True,
     CONF_EMAIL_UPS: False,
     CONF_EMAIL_HEADSUP: True,
-    CONF_EMAIL_HEADSUP_TIME: "07:00:00",
+    CONF_EMAIL_HEADSUP_TIME: "07:30:00",
     CONF_EXCLUDE: [],
     CONF_HEALTH_ENTITIES: [],
     CONF_UPS_ENTITY: "",
@@ -209,7 +209,7 @@ DEFAULT_OPTIONS: dict = {
     CONF_IHN_REMINDER_DAY: "mon",
     CONF_IHN_WEEKLY_DAY: "mon",
     CONF_IHN_BACK: True,
-    CONF_IHN_REPAIRS: True,
+    CONF_IHN_REPAIRS: False,
     CONF_IHN_INT_WATCH: {},
     CONF_IHN_INT_BACK: {},
     "os_day": 26,
@@ -345,6 +345,7 @@ ISSUE_HEALTH_FAILED = "health_check_failed"
 ISSUE_EMAIL_FAILED = "email_failed"
 ISSUE_BACKUPS_NOT_SET_UP = "backups_not_set_up"
 ISSUE_INTERNET_MISSING = "internet_check_missing"
+ISSUE_HEALTH_EMAIL = "health_email_missing"
 ISSUE_SELF_UPDATE_MISSING = "self_update_missing"
 ISSUE_SELF_UPDATE_OUTDATED = "self_update_outdated"
 

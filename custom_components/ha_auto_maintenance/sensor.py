@@ -32,8 +32,7 @@ async def async_setup_entry(
         entities += [UpdateStatusSensor(mgr, upd), NextUpdateSensor(mgr, upd), PendingSensor(mgr, upd)]
     if mgr.reboot_module:
         entities += [NextRebootSensor(mgr), LastRebootSensor(mgr)]
-    if mgr.ihn_module:
-        entities.append(IhnProblemsSensor(mgr))
+    entities.append(IhnProblemsSensor(mgr))
     async_add_entities(entities)
     for sub_id, wd in mgr.watchdogs.items():
         async_add_entities(
@@ -343,7 +342,7 @@ class IhnProblemsSensor(_Sensor):
     _attr_native_unit_of_measurement = "entries"
 
     def __init__(self, mgr: Manager) -> None:
-        super().__init__(mgr, DEV_IHN, "ihn_problems", "Integration problems", "ihn_problems")
+        super().__init__(mgr, DEV_IHN, "ihn_problems", "Health problems", "health_problems")
 
     @staticmethod
     def _row(mgr: Manager, p: dict) -> dict:

@@ -28,7 +28,7 @@ from .const import (
     UPD_OTHER,
 )
 from .entity import HamEntity, OptionEntity
-from .settings import DEV_CORE, DEV_IHN, DEV_OTHER, DEV_UTILITIES, REBOOT_TYPE_LABELS, SwitchSetting
+from .settings import DEV_IHN, DEV_OTHER, DEV_UTILITIES, REBOOT_TYPE_LABELS, SwitchSetting
 
 
 async def async_setup_entry(
@@ -38,7 +38,7 @@ async def async_setup_entry(
     entities: list[SelectEntity] = [
         LabelSelect(
             mgr,
-            SwitchSetting(CONF_EMAIL_SUMMARY, DEV_CORE, "Email – Run summary", "email_run_summary", "mdi:email-newsletter"),
+            SwitchSetting(CONF_EMAIL_SUMMARY, DEV_IHN, "Email – Run summary", "email_run_summary", "mdi:email-newsletter"),
             SUMMARY_LABELS,
         )
     ]
@@ -53,19 +53,18 @@ async def async_setup_entry(
     if mgr.module_on(UPD_OTHER):
         for domain in mgr.integration_domains():
             entities.append(IntegrationModeSelect(mgr, domain))
-    if mgr.ihn_module:
-        entities += [
-            LabelSelect(mgr, SwitchSetting(CONF_IHN_WATCH, DEV_IHN, "Watch – Mode", "ihn_watch_mode",
-                                           "mdi:format-list-checks"), IHN_WATCH_LABELS),
-            LabelSelect(mgr, SwitchSetting(CONF_IHN_SCHEDULE, DEV_IHN, "Email – Schedule", "ihn_email_schedule",
-                                           "mdi:calendar-clock"), IHN_SCHEDULE_LABELS),
-            LabelSelect(mgr, SwitchSetting(CONF_IHN_WEEKLY_DAY, DEV_IHN, "Email – Weekly day", "ihn_email_weekly_day",
-                                           "mdi:calendar-week"), WEEKDAY_LABELS),
-            LabelSelect(mgr, SwitchSetting(CONF_IHN_REMINDERS, DEV_IHN, "Reminders – Frequency", "ihn_reminders",
-                                           "mdi:email-sync-outline"), IHN_REMINDER_LABELS),
-            LabelSelect(mgr, SwitchSetting(CONF_IHN_REMINDER_DAY, DEV_IHN, "Reminders – Day", "ihn_reminders_day",
-                                           "mdi:calendar-week"), WEEKDAY_LABELS),
-        ]
+    entities += [  # Email & Health device (always there)
+        LabelSelect(mgr, SwitchSetting(CONF_IHN_WATCH, DEV_IHN, "Health – Watch mode", "health_watch_mode",
+                                       "mdi:format-list-checks"), IHN_WATCH_LABELS),
+        LabelSelect(mgr, SwitchSetting(CONF_IHN_SCHEDULE, DEV_IHN, "Health – Report schedule", "health_report_schedule",
+                                       "mdi:calendar-clock"), IHN_SCHEDULE_LABELS),
+        LabelSelect(mgr, SwitchSetting(CONF_IHN_WEEKLY_DAY, DEV_IHN, "Health – Report weekly day",
+                                       "health_report_weekly_day", "mdi:calendar-week"), WEEKDAY_LABELS),
+        LabelSelect(mgr, SwitchSetting(CONF_IHN_REMINDERS, DEV_IHN, "Health – Reminders", "health_reminders",
+                                       "mdi:email-sync-outline"), IHN_REMINDER_LABELS),
+        LabelSelect(mgr, SwitchSetting(CONF_IHN_REMINDER_DAY, DEV_IHN, "Health – Reminders day", "health_reminders_day",
+                                       "mdi:calendar-week"), WEEKDAY_LABELS),
+    ]
     async_add_entities(entities)
     mgr_ = entry.runtime_data
     mgr_.platforms_ok.add("select")

@@ -15,6 +15,7 @@ from homeassistant.helpers import selector
 
 from .const import (
     DOMAIN,
+    ISSUE_HEALTH_EMAIL,
     ISSUE_INTERNET_MISSING,
     ISSUE_SELF_UPDATE_MISSING,
     ISSUE_SELF_UPDATE_OUTDATED,
@@ -79,9 +80,28 @@ class SelfUpdateFix(RepairsFlow):
         return self.async_show_form(step_id="init", data_schema=vol.Schema({}))
 
 
+class HealthEmailFix(RepairsFlow):
+    """A Health watch switch is on but nothing can send: the email form."""
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> data_entry_flow.FlowResult:
+        from .config_flow import email_data, email_schema
+
+        entry = next(iter(self.hass.config_entries.async_loaded_entries(DOMAIN)), None)
+        if entry is None:
+            return self.async_abort(reason="not_loaded")
+        opts = dict(entry.options)
+        if user_input is not None:
+            self.hass.config_entries.async_update_entry(entry, options={**opts, **email_data(user_input, opts)})
+            await self.hass.async_block_till_done()
+            return self.async_create_entry(data={})
+        return self.async_show_form(step_id="init", data_schema=email_schema(opts))
+
+
 async def async_create_fix_flow(
     hass: HomeAssistant, issue_id: str, data: dict[str, Any] | None
 ) -> RepairsFlow:
+    if issue_id == ISSUE_HEALTH_EMAIL:
+        return HealthEmailFix()
     if issue_id == ISSUE_INTERNET_MISSING:
         return InternetCheckFix()
     if issue_id in (ISSUE_SELF_UPDATE_MISSING, ISSUE_SELF_UPDATE_OUTDATED):

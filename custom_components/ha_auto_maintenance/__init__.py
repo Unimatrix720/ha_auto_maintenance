@@ -97,10 +97,24 @@ ENTITY_ID_RENAMES = {
     ("switch", "maintenance_reboot"): "reboot_monthly",
     ("sensor", "next_reboot"): "reboot_next",
     ("sensor", "last_reboot"): "reboot_last",
-    ("select", "ihn_watch"): "ihn_watch_mode",
-    ("number", "ihn_alert_after"): "ihn_watch_alert_after",
-    ("time", "ihn_daily_time"): "ihn_email_time",
-    ("switch", "ihn_back_to_normal"): "ihn_email_back_to_normal",
+    # 0.3.0 names -> 0.3.4 names directly
+    ("select", "ihn_watch"): "health_watch_mode",
+    ("number", "ihn_alert_after"): "health_alert_after",
+    ("time", "ihn_daily_time"): "health_report_time",
+    ("switch", "ihn_back_to_normal"): "health_back_to_normal",
+    ("switch", "ihn_reminders"): "health_reminders",  # 0.3.0 switch (became a select)
+    # 0.3.4: Integration Health Notifications -> Email & Health ("ihn_" -> "health_")
+    ("select", "ihn_watch_mode"): "health_watch_mode",
+    ("number", "ihn_watch_alert_after"): "health_alert_after",
+    ("time", "ihn_email_time"): "health_report_time",
+    ("switch", "ihn_email_back_to_normal"): "health_back_to_normal",
+    ("switch", "ihn_watch_repairs"): "health_watch_repairs",
+    ("select", "ihn_email_schedule"): "health_report_schedule",
+    ("select", "ihn_email_weekly_day"): "health_report_weekly_day",
+    ("select", "ihn_reminders"): "health_reminders",
+    ("select", "ihn_reminders_day"): "health_reminders_day",
+    ("button", "ihn_send_report"): "health_send_report_now",
+    ("sensor", "ihn_problems"): "health_problems",
 }
 # per-integration / per-watchdog: (domain, unique-id piece, old ending, new ending)
 ENTITY_ID_PATTERNS = (
@@ -122,6 +136,10 @@ def _rename_entity_ids(hass: HomeAssistant, entry: ConfigEntry) -> None:
             continue  # renamed by the user: leave it
         obj = obj[len(prefix):]
         new = ENTITY_ID_RENAMES.get((domain, obj))
+        if new is None and domain == "switch" and obj.startswith("ihn_") and (
+            f"{entry.entry_id}_ihn_watch_" in ent.unique_id or f"{entry.entry_id}_ihn_back_" in ent.unique_id
+        ):
+            new = "health_" + obj[len("ihn_"):]  # Pick list switches
         if new is None:
             for p_domain, piece, old_end, new_end in ENTITY_ID_PATTERNS:
                 if domain != p_domain or piece not in ent.unique_id:
@@ -166,6 +184,12 @@ def _keep_pre_032_defaults(hass: HomeAssistant, entry: ConfigEntry) -> None:
         return
     modes = dict(opts.get(CONF_OTHER_INT_MODE) or {})
     orders = dict(opts.get(CONF_OTHER_INT_ORDER) or {})
+    if version < 4:  # set up before 0.3.4: health report as it was, heads-up time as it was
+        if opts.get("mod_ihn"):
+            opts.setdefault("ihn_repairs", True)  # 0.3.3: repairs were reported with the module on
+        else:
+            opts["ihn_repairs"] = False  # ... and never with it off
+        opts.setdefault("email_heads_up_time", "07:00:00")
     if version < 2:  # set up before 0.3.2
         opts.setdefault(CONF_OTHER_MARKETPLACE_ORDER, 1)
         opts.setdefault(CONF_OS_AGE, 3)
@@ -175,7 +199,7 @@ def _keep_pre_032_defaults(hass: HomeAssistant, entry: ConfigEntry) -> None:
         for domain in list(modes) + list(orders):
             modes.setdefault(domain, MODE_NIGHT)
             orders.setdefault(domain, 1)
-    else:  # set up on 0.3.2: keep its orders
+    elif version < 3:  # set up on 0.3.2: keep its orders
         opts.setdefault(CONF_OTHER_MARKETPLACE_ORDER, 2)
         for domain in list(modes) + list(orders):
             modes.setdefault(domain, default_int_mode(domain))

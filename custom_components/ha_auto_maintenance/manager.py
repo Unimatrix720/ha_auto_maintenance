@@ -24,6 +24,7 @@ from homeassistant.util import dt as dt_util
 from . import self_update, supervisor
 from .const import (
     CONF_INTERNET_ENTITY,
+    ISSUE_HEALTH_EMAIL,
     ISSUE_INTERNET_MISSING,
     ISSUE_SELF_UPDATE_MISSING,
     ISSUE_SELF_UPDATE_OUTDATED,
@@ -181,8 +182,8 @@ class Manager:
                 upd.reschedule()
         if self.reboot_module:
             self.reboot.reschedule()
-        if self.ihn_module:
-            self.ihn.reschedule()
+        self.ihn.reschedule()
+        self._check_health_email()
         for sub_id, wd in self.watchdogs.items():
             sub = self.entry.subentries.get(sub_id)
             if sub:
@@ -332,10 +333,9 @@ class Manager:
             self.integration_entities = set(self.integration_domains())
         if self.reboot_module:
             self.reboot.async_start()
-        if self.ihn_module:
-            if self.ihn.pick_mode:
-                self.ihn_entities = set(self.ihn.domains())
-            self.ihn.async_start()
+        if self.ihn_module and self.ihn.pick_mode:
+            self.ihn_entities = set(self.ihn.domains())
+        self.ihn.async_start()  # always: each watch switch is checked every minute
         if self.watchdog_module:
             for sub in self.entry.subentries.values():
                 if sub.subentry_type == SUBENTRY_WATCHDOG:
@@ -507,8 +507,7 @@ class Manager:
         from homeassistant.loader import async_get_integration
 
         domains = self.updaters[UPD_OTHER].integration_domains() | set((self.options.get(CONF_OTHER_INT_MODE) or {}).keys())
-        if self.ihn_module:
-            domains |= {e.domain for e in self.hass.config_entries.async_entries()}
+        domains |= {e.domain for e in self.hass.config_entries.async_entries()}  # health report names
         for domain in domains:
             if domain in self.integration_names:
                 continue
@@ -535,7 +534,7 @@ class Manager:
         new = set(self.ihn.domains()) - self.ihn_entities
         if not new:
             return
-        self.tracker.log(f"Integration Health Notifications: new integration(s) {', '.join(sorted(new))} – watched")
+        self.tracker.log(f"Health – Watch integrations: new integration(s) {', '.join(sorted(new))} – watched")
         self.ihn_entities |= new
         self.hass.config_entries.async_schedule_reload(self.entry.entry_id)
 
@@ -769,6 +768,7 @@ class Manager:
         self._check_self_update()
         self._check_backups()
         self._check_internet()
+        self._check_health_email()
         self.hass.async_create_task(self.async_check_self_update_automation())
         if _now is not None and self.started_at is not None and self.seconds_since_start_needed(STARTUP_DELAY) <= 0:
             self._catch_up_missed()
@@ -786,6 +786,18 @@ class Manager:
             if ent.platform == "ping" and ent.domain == "binary_sensor" and not ent.disabled_by:
                 return ent.entity_id
         return None
+
+    @callback
+    def _check_health_email(self) -> None:
+        """Repair while a Health watch switch is on but nothing can send
+        (Fix opens the email form)."""
+        if (self.ihn_module or self.ihn.repairs_on) and not self.notifier.configured:
+            ir.async_create_issue(
+                self.hass, DOMAIN, ISSUE_HEALTH_EMAIL, is_fixable=True,
+                severity=ir.IssueSeverity.WARNING, translation_key=ISSUE_HEALTH_EMAIL,
+            )
+        else:
+            ir.async_delete_issue(self.hass, DOMAIN, ISSUE_HEALTH_EMAIL)
 
     @callback
     def _check_internet(self) -> None:

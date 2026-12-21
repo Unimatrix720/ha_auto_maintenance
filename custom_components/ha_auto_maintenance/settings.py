@@ -20,6 +20,7 @@ from .const import (
     CONF_OTHER_FOLLOW_OS,
     CONF_IHN_BACK,
     CONF_IHN_REPAIRS,
+    CONF_MOD_IHN,
     CONF_IHN_TIME,
     CONF_HEALTH_WAIT,
     CONF_KEEP_SUMMARY,
@@ -57,9 +58,9 @@ DEV_CORE = "core"
 DEV_OS = "os_updates"
 DEV_OTHER = "other_updates"
 DEV_UTILITIES = "utilities"
-DEV_IHN = "ihn"  # Integration Health Notifications
+DEV_IHN = "ihn"  # Email & Health (key kept so the device stays the same)
 # module each device belongs to (None = always there)
-DEVICE_MODULE = {DEV_CORE: None, DEV_OS: "os", DEV_OTHER: "other", DEV_UTILITIES: "reboot", DEV_IHN: "ihn"}
+DEVICE_MODULE = {DEV_CORE: None, DEV_OS: "os", DEV_OTHER: "other", DEV_UTILITIES: "reboot", DEV_IHN: None}
 
 
 @dataclass(frozen=True)
@@ -134,7 +135,7 @@ NUMBERS = [
     NumberSetting(CONF_RB_DAY, DEV_UTILITIES, "Reboot – Day of month", "reboot_day", "mdi:calendar", 1, 28),
     NumberSetting(CONF_RB_SKIP_DAYS, DEV_UTILITIES, "Reboot – Skip if rebooted within", "reboot_skip_days", "mdi:debug-step-over", 0, 27, "days"),
     # Integration Health Notifications
-    NumberSetting(CONF_IHN_AFTER, DEV_IHN, "Watch – Alert after", "ihn_watch_alert_after", "mdi:timer-alert-outline", 5, 1440, "min"),
+    NumberSetting(CONF_IHN_AFTER, DEV_IHN, "Health – Alert after", "health_alert_after", "mdi:timer-alert-outline", 5, 1440, "min"),
     NumberSetting(CONF_WD_HOST_REBOOT_HOURS, DEV_UTILITIES, "Watchdogs – Host reboot at most every", "watchdog_host_reboot_hours", "mdi:timer-cog-outline", 1, 168, "h", module="watchdogs"),
 ]
 
@@ -144,11 +145,11 @@ SWITCHES = [
     SwitchSetting(CONF_NOTIFY, DEV_CORE, "Notifications – Progress", "notifications_progress", "mdi:bell-ring-outline"),
     SwitchSetting(CONF_KEEP_SUMMARY, DEV_CORE, "Notifications – Keep summary", "notifications_keep_summary", "mdi:text-box-check-outline"),
     SwitchSetting(CONF_NOTIFY_WATCHDOGS, DEV_CORE, "Notifications – Watchdogs", "notifications_watchdogs", "mdi:dog-service", module="watchdogs"),
-    SwitchSetting(CONF_EMAIL_PROBLEMS, DEV_CORE, "Email – Problems", "email_problems", "mdi:email-alert-outline"),
-    SwitchSetting(CONF_EMAIL_WD_REBOOT, DEV_CORE, "Email – Watchdog host reboot", "email_watchdog_host_reboot", "mdi:email-outline", module="watchdogs"),
-    SwitchSetting(CONF_EMAIL_HEADSUP, DEV_CORE, "Email – Heads-up day before", "email_heads_up",
+    SwitchSetting(CONF_EMAIL_PROBLEMS, DEV_IHN, "Email – Problems", "email_problems", "mdi:email-alert-outline"),
+    SwitchSetting(CONF_EMAIL_WD_REBOOT, DEV_IHN, "Email – Watchdog host reboot", "email_watchdog_host_reboot", "mdi:email-outline", module="watchdogs"),
+    SwitchSetting(CONF_EMAIL_HEADSUP, DEV_IHN, "Email – Heads-up day before", "email_heads_up",
                   "mdi:email-fast-outline", module="updates"),
-    SwitchSetting(CONF_EMAIL_UPS, DEV_CORE, "Email – UPS on battery during a run", "email_ups_on_battery", "mdi:email-outline", module="updates"),
+    SwitchSetting(CONF_EMAIL_UPS, DEV_IHN, "Email – UPS on battery during a run", "email_ups_on_battery", "mdi:email-outline", module="updates"),
     # OS Updates
     SwitchSetting(CONF_OS_CORE, DEV_OS, "Core – Update", "os_core_update", "mdi:home-assistant"),
     SwitchSetting(CONF_OS_CORE_BACKUP, DEV_OS, "Core – Back up first", "os_core_backup", "mdi:backup-restore"),
@@ -160,17 +161,18 @@ SWITCHES = [
     SwitchSetting(CONF_OTHER_MARKETPLACE, DEV_OTHER, "Marketplace – Update", "other_marketplace_update", "mdi:package-variant"),
     SwitchSetting(CONF_OTHER_REBOOT, DEV_OTHER, "Run – Reboot after add-ons / Marketplace", "other_run_reboot", "mdi:restart"),
     # Integration Health Notifications
-    SwitchSetting(CONF_IHN_REPAIRS, DEV_IHN, "Watch – Repairs", "ihn_watch_repairs", "mdi:tools", module="ihn"),
-    SwitchSetting(CONF_IHN_BACK, DEV_IHN, "Email – Back to normal", "ihn_email_back_to_normal", "mdi:email-check-outline", module="ihn_all"),
+    SwitchSetting(CONF_MOD_IHN, DEV_IHN, "Health – Watch integrations", "health_watch_integrations", "mdi:heart-pulse"),
+    SwitchSetting(CONF_IHN_REPAIRS, DEV_IHN, "Health – Watch repairs", "health_watch_repairs", "mdi:tools"),
+    SwitchSetting(CONF_IHN_BACK, DEV_IHN, "Health – Back to normal", "health_back_to_normal", "mdi:email-check-outline", module="ihn_all"),
 ]
 
 TIMES = [
     *_OS_TIME,
     *_OTHER_TIME,
     TimeSetting(CONF_RB_TIME, DEV_UTILITIES, "Reboot – Time", "reboot_time", "mdi:clock-outline"),
-    TimeSetting(CONF_EMAIL_HEADSUP_TIME, DEV_CORE, "Email – Heads-up time", "email_heads_up_time",
+    TimeSetting(CONF_EMAIL_HEADSUP_TIME, DEV_IHN, "Email – Heads-up time", "email_heads_up_time",
                 "mdi:clock-outline", module="updates"),
-    TimeSetting(CONF_IHN_TIME, DEV_IHN, "Email – Time", "ihn_email_time", "mdi:clock-outline"),
+    TimeSetting(CONF_IHN_TIME, DEV_IHN, "Health – Report time", "health_report_time", "mdi:clock-outline"),
 ]
 
 REBOOT_TYPE_LABELS = {"host": "Reboot the host", "ha": "Restart Home Assistant"}
@@ -219,8 +221,6 @@ def device_enabled(manager, device, module: str | None = None) -> bool:
         return manager.module_on(module)
     if module == "reboot":
         return manager.reboot_module
-    if module == "ihn":
-        return manager.ihn_module
-    if module == "ihn_all":  # only with Watch = All integrations
-        return manager.ihn_module and not manager.ihn.pick_mode
+    if module == "ihn_all":  # only with Watch mode = All integrations
+        return not manager.ihn.pick_mode
     return True

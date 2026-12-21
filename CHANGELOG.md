@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.3.4b1
+
+**Email & Health device** – the *Integration Health Notifications* device becomes **HA Auto Maintenance – Email & Health** and is always there. Every email setting moved to it from the main device; the email server, login and recipients stay in gear → Email.
+- **Send test email** sits next to **Send report now** (Controls).
+- The health report settings are named **Health – …**; **Email – …** is only for emails about this box.
+- The gear's *Integration Health Notifications* module is gone: it's the **Health – Watch integrations** switch now (off by default; a box that had the module on keeps it on). **Health – Watch repairs** is also off by default (on where the module was on).
+- Turning either watch on with no email or notify service set up raises a Repair **Set up email for health notifications** – **Fix** opens the email form.
+- **Send report now** lists everything open right now, including what's newer than *Health – Alert after* (marked as new; scheduled reports still wait for *Alert after*).
+- The report is now titled **Health report** (subject `Health report: …`).
+- **Email – Heads-up time** defaults to **07:30** on new installs (existing installs keep theirs).
+
+**Entity IDs renamed** on upgrade (only IDs still on the old default; ones you changed stay):
+
+| Old | New |
+|---|---|
+| `select.ha_auto_maintenance_ihn_watch_mode` | `select.ha_auto_maintenance_health_watch_mode` |
+| `number.ha_auto_maintenance_ihn_watch_alert_after` | `number.ha_auto_maintenance_health_alert_after` |
+| `switch.ha_auto_maintenance_ihn_watch_repairs` | `switch.ha_auto_maintenance_health_watch_repairs` |
+| `select.ha_auto_maintenance_ihn_email_schedule` | `select.ha_auto_maintenance_health_report_schedule` |
+| `time.ha_auto_maintenance_ihn_email_time` | `time.ha_auto_maintenance_health_report_time` |
+| `select.ha_auto_maintenance_ihn_email_weekly_day` | `select.ha_auto_maintenance_health_report_weekly_day` |
+| `switch.ha_auto_maintenance_ihn_email_back_to_normal` | `switch.ha_auto_maintenance_health_back_to_normal` |
+| `select.ha_auto_maintenance_ihn_reminders` | `select.ha_auto_maintenance_health_reminders` |
+| `select.ha_auto_maintenance_ihn_reminders_day` | `select.ha_auto_maintenance_health_reminders_day` |
+| `button.ha_auto_maintenance_ihn_send_report` | `button.ha_auto_maintenance_health_send_report_now` |
+| `sensor.ha_auto_maintenance_ihn_problems` | `sensor.ha_auto_maintenance_health_problems` |
+| `switch.ha_auto_maintenance_ihn_<domain>` (+ `_back_to_normal`) | `switch.ha_auto_maintenance_health_<domain>` (+ `_back_to_normal`) |
+| *(new)* | `switch.ha_auto_maintenance_health_watch_integrations` |
+
+The `email_*` IDs don't change.
+
 ## 0.3.3
 
 Full release of 0.3.3b6 (no code changes) – includes everything in 0.3.3b1 to 0.3.3b6 below.

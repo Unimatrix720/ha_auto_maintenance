@@ -33,7 +33,7 @@ async def async_setup_entry(
                       "reboot_monthly", "mdi:restart")
         )
     entities += [OptionSwitch(mgr, s) for s in SWITCHES if device_enabled(mgr, s)]
-    if mgr.ihn_module and mgr.ihn.pick_mode:
+    if mgr.ihn_module and mgr.ihn.pick_mode:  # Health – Watch integrations on, Pick list
         for domain in mgr.ihn.domains():
             entities += [IhnIntegrationSwitch(mgr, domain, back=False), IhnIntegrationSwitch(mgr, domain, back=True)]
     async_add_entities(entities)
@@ -109,8 +109,8 @@ class IhnIntegrationSwitch(HamEntity, SwitchEntity):
         super().__init__(
             mgr, DEV_IHN,
             f"ihn_{'back' if back else 'watch'}_{domain}",
-            f"Integrations – {name}" + (" back to normal" if back else ""),
-            f"ihn_{slugify(domain)}" + ("_back_to_normal" if back else ""),
+            f"Health – {name}" + (" back to normal" if back else ""),
+            f"health_{slugify(domain)}" + ("_back_to_normal" if back else ""),
         )
         self._attr_entity_category = EntityCategory.CONFIG
         self._attr_icon = "mdi:email-check-outline" if back else "mdi:heart-pulse"
