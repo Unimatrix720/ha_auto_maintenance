@@ -322,9 +322,16 @@ It **holds off** while anything is installing, and leaves alone an integration t
 
 One device for everything email. The email server, login and recipients stay in **gear → Email** (or a notify service in **gear → Notify service**).
 
-**Controls:** **Send test email** and **Send report now** (the health report straight away – everything open right now, including what's newer than *Health – Alert after*, marked as new).
+**Controls**
+- **Send emails** (off on new installs) and **Send app notifications** (off on new installs) – the main switches. Off: nothing goes out on that channel. On with nothing set up: a Repair (*Set up email* – Fix opens the email form; *Set up app notifications* – Fix picks the notify service).
+- **Send test email** – always sends on every channel that's set up, main switches aside, so you can check the setup first.
+- **Send report now** – the health report straight away, on the channels that are on: everything open right now, including what's newer than *Health – Alert after*, marked as new.
+
+**App notifications** are a short version of each email: the subject as the title and a two- or three-line summary (e.g. *New: SwitchBot Bluetooth (2). New repairs: Z-Wave*). With a companion-app notify service (`notify.mobile_app_…`), tapping opens the right page (Settings → Repairs for health and watchdog alerts, the integration page for runs and the heads-up), and each kind replaces the previous one instead of piling up.
 
 ### Email settings – emails about this box
+
+These choose what's sent – by email and as app notifications.
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -337,14 +344,14 @@ One device for everything email. The email server, login and recipients stay in 
 
 ### Health report
 
-Off by default. **Health – Watch integrations** watches the state of every integration entry; **Health – Watch repairs** watches everything in **Settings → Repairs** (any integration, regardless of *Pick list*; ignored Repairs are skipped). With either on and nothing to send with, a Repair **Set up email for health notifications** appears – **Fix** opens the email form.
+**Health – Watch integrations** watches the state of every integration entry; **Health – Watch repairs** watches everything in **Settings → Repairs** (any integration, regardless of *Pick list*; ignored Repairs are skipped). Both on by default – the report goes out while **Send emails** / **Send app notifications** is on.
 
 **What counts as a problem:** an entry that *failed to set up, retrying*, *failed to set up*, hit a *migration error* or *failed to unload* – or an open Repair – for at least **Health – Alert after**. Entries you disabled are ignored, and nothing is judged in the first 15 minutes after Home Assistant starts. Shorter blips never appear in scheduled reports.
 
 | Setting | Default | What it does |
 |---|---|---|
-| Health – Watch integrations | Off | Report integrations that failed to set up |
-| Health – Watch repairs | Off | Report open Repairs |
+| Health – Watch integrations | On | Report integrations that failed to set up |
+| Health – Watch repairs | On | Report open Repairs |
 | Health – Watch mode | All integrations | *All integrations* or *Pick list* (integrations only – Repairs are always all) |
 | Health – Alert after | 30 min | How long a problem must last before a scheduled report lists it |
 | Health – Report schedule | Daily | *Hourly* (on the hour), *Daily* or *Weekly* |

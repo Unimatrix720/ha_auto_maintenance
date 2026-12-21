@@ -251,7 +251,7 @@ async def test_run_end_email_on_problems(hass: HomeAssistant) -> None:
         raise RuntimeError("boom")
 
     hass.services.async_register("update", "install", _install)
-    entry = await _setup(hass, _opts(smtp_host="smtp.example.com", email_to="t@example.com"))
+    entry = await _setup(hass, _opts(smtp_host="smtp.example.com", email_to="t@example.com", email_enabled=True))
     mgr = entry.runtime_data
     with patch.object(mgr.notifier, "async_send", AsyncMock(return_value=True)) as send:
         await _run(mgr.updaters["other"])
@@ -264,7 +264,7 @@ async def test_run_end_email_on_problems(hass: HomeAssistant) -> None:
 
 async def test_run_end_no_email_when_all_good(hass: HomeAssistant, lane_install) -> None:
     await _add_device_update(hass, "update.lamp", "shelly", "s1")
-    entry = await _setup(hass, _opts(smtp_host="smtp.example.com", email_to="t@example.com"))
+    entry = await _setup(hass, _opts(smtp_host="smtp.example.com", email_to="t@example.com", email_enabled=True))
     mgr = entry.runtime_data
     with patch.object(mgr.notifier, "async_send", AsyncMock(return_value=True)) as send:
         await _run(mgr.updaters["other"])
@@ -523,7 +523,7 @@ async def test_watchdogs_hold_off_during_coordinator_firmware(hass: HomeAssistan
 async def test_ups_postpone_sends_no_run_email(hass: HomeAssistant) -> None:
     await _add_device_update(hass, "update.lamp", "shelly", "s1")
     hass.states.async_set("binary_sensor.ups_on_battery", "on")
-    entry = await _setup(hass, _opts(ups_entity="binary_sensor.ups_on_battery", smtp_host="smtp.example.com", email_to="t@example.com"))
+    entry = await _setup(hass, _opts(ups_entity="binary_sensor.ups_on_battery", smtp_host="smtp.example.com", email_to="t@example.com", email_enabled=True))
     mgr = entry.runtime_data
     with patch.object(mgr.notifier, "async_send", AsyncMock(return_value=True)) as send:
         await _run(mgr.updaters["other"])

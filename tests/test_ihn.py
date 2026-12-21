@@ -17,7 +17,7 @@ from custom_components.ha_auto_maintenance.const import DOMAIN
 
 from .conftest import _opts, _setup
 
-EMAIL = {"email_to": "t@example.com", "smtp_host": "smtp.example.com"}
+EMAIL = {"email_to": "t@example.com", "smtp_host": "smtp.example.com", "email_enabled": True}
 NAMES = {"fakebot": "SwitchBot Bluetooth", "fakenvr": "UniFi Protect"}
 
 
@@ -42,11 +42,13 @@ async def _report(mgr, kind="Daily", **kw):
     return subject, body
 
 
-async def test_email_and_health_device_always_there_watching_off(hass: HomeAssistant) -> None:
+async def test_email_and_health_device_always_there_watching_on(hass: HomeAssistant) -> None:
     await _setup(hass)
     assert hass.states.get("sensor.ha_auto_maintenance_health_problems") is not None
-    assert hass.states.get("switch.ha_auto_maintenance_health_watch_integrations").state == "off"
-    assert hass.states.get("switch.ha_auto_maintenance_health_watch_repairs").state == "off"
+    assert hass.states.get("switch.ha_auto_maintenance_health_watch_integrations").state == "on"
+    assert hass.states.get("switch.ha_auto_maintenance_health_watch_repairs").state == "on"
+    assert hass.states.get("switch.ha_auto_maintenance_email_enabled").state == "off"
+    assert hass.states.get("switch.ha_auto_maintenance_app_notifications_enabled").state == "off"
     assert hass.states.get("button.ha_auto_maintenance_health_send_report_now") is not None
     assert hass.states.get("button.ha_auto_maintenance_email_send_test") is not None
     assert hass.states.get("time.ha_auto_maintenance_email_heads_up_time").state == "07:30:00"
@@ -226,10 +228,10 @@ async def test_turning_on_without_email_raises_repair_and_fix_sets_it_up(hass: H
 
     entry = await _setup(hass)
     await hass.services.async_call(
-        "switch", "turn_on", {"entity_id": "switch.ha_auto_maintenance_health_watch_integrations"}, blocking=True
+        "switch", "turn_on", {"entity_id": "switch.ha_auto_maintenance_email_enabled"}, blocking=True
     )
     await hass.async_block_till_done()
-    assert entry.options["mod_ihn"] is True
+    assert entry.options["email_enabled"] is True
     issue = ir.async_get(hass).async_get_issue(DOMAIN, "health_email_missing")
     assert issue is not None and issue.is_fixable
     flow = rep.HealthEmailFix()
@@ -239,7 +241,7 @@ async def test_turning_on_without_email_raises_repair_and_fix_sets_it_up(hass: H
     res = await flow.async_step_init({"email_to": "t@example.com; u@example.com", "smtp_host": "smtp.example.com"})
     assert res["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
-    assert entry.options["smtp_host"] == "smtp.example.com" and entry.options["mod_ihn"] is True
+    assert entry.options["smtp_host"] == "smtp.example.com"
     assert ir.async_get(hass).async_get_issue(DOMAIN, "health_email_missing") is None
 
 

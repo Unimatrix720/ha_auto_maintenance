@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.4b2
+
+Adds to 0.3.4b1:
+
+- **Main switches – Send emails and Send app notifications** (Controls on the Email & Health device). Off: nothing goes out on that channel. On with nothing set up: a Repair – *Set up email* (Fix opens the email form) or *Set up app notifications* (Fix picks the notify service). Off on new installs; on upgrade each is turned on where it's already set up, so alerts keep flowing.
+- **Health – Watch integrations** and **Health – Watch repairs** are **on by default** on new installs (existing installs keep theirs).
+- **Send test email** always goes out on every channel that's set up, main switches aside. **Send report now** follows the main switches.
+- **Short app notifications** – the subject plus a two- or three-line summary instead of the whole email. With the companion app, tapping opens the right page (Repairs for health / watchdog alerts, the integration page for runs and the heads-up) and each kind replaces the previous one.
+- The *Email – …* settings choose what's sent on both channels (the gear's Email and Notify service pages say so).
+
 ## 0.3.4b1
 
 **Email & Health device** – the *Integration Health Notifications* device becomes **HA Auto Maintenance – Email & Health** and is always there. Every email setting moved to it from the main device; the email server, login and recipients stay in gear → Email.

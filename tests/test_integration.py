@@ -531,6 +531,11 @@ async def test_notify_service_alert(hass: HomeAssistant) -> None:
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "notify_service"})
     await hass.config_entries.options.async_configure(result["flow_id"], {"notify_service": "notify.pushover"})
     await hass.async_block_till_done()
+    assert not entry.runtime_data.notifier.configured  # Send app notifications is off
+    await hass.services.async_call(
+        "switch", "turn_on", {"entity_id": "switch.ha_auto_maintenance_app_notifications_enabled"}, blocking=True
+    )
+    await hass.async_block_till_done()
     assert await entry.runtime_data.notifier.async_send("Hello", "Body")
     assert calls and calls[0]["title"].endswith("Hello")
 

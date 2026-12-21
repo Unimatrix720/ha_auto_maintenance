@@ -25,6 +25,9 @@ from . import self_update, supervisor
 from .const import (
     CONF_INTERNET_ENTITY,
     ISSUE_HEALTH_EMAIL,
+    ISSUE_APP_MISSING,
+    CONF_EMAIL_ENABLED,
+    CONF_APP_ENABLED,
     ISSUE_INTERNET_MISSING,
     ISSUE_SELF_UPDATE_MISSING,
     ISSUE_SELF_UPDATE_OUTDATED,
@@ -567,11 +570,12 @@ class Manager:
     def alert_ups(self, title: str) -> None:
         if self.options.get(CONF_EMAIL_UPS):
             self.notifier.send(f"{title} postponed – on UPS battery",
-                               "The house was running on UPS battery when updates were due, so they were postponed.")
+                               "The house was running on UPS battery when updates were due, so they were postponed.",
+                               kind="ups", url=URL_INTEGRATION)
 
     def alert_problem(self, subject: str, body: str) -> None:
         if self.options.get(CONF_EMAIL_PROBLEMS):
-            self.notifier.send(subject, body)
+            self.notifier.send(subject, body, kind="problem", url=URL_REPAIRS)
 
     async def async_alert_watchdog_reboot(self, name: str) -> None:
         """Sent (awaited) before the reboot so it gets out first."""
@@ -579,6 +583,7 @@ class Manager:
             await self.notifier.async_send(
                 f"Watchdog {name} rebooted the host",
                 f"Watchdog {name} hit its restart limit and rebooted the host.",
+                kind="watchdog_reboot", url=URL_REPAIRS,
             )
 
     def alert_run_end(self, upd: Updater, run: dict) -> None:
@@ -601,7 +606,7 @@ class Manager:
         device = upd.title.split("– ")[-1]
         subject = f"{device}: {run.get('reason')}"
         body = upd.summary_text(run, run.get("reason", "")).replace("**", "")
-        self.notifier.send(subject, body)
+        self.notifier.send(subject, body, short=_run_short(run), kind=f"run_{upd.kind}", url=URL_INTEGRATION)
 
     def watchdogs_not_ok(self) -> list:
         """Watchdogs that are switched on and not OK."""
@@ -755,7 +760,14 @@ class Manager:
             self.tracker.log(f"Heads-up: nothing to install tomorrow ({tomorrow:%b %-d}) – no email sent")
             return
         body = heads_up_body(tomorrow, runs)
-        self.notifier.send(f"Updates tomorrow – {count} to install", body)
+        short = "; ".join(
+            f"{upd.title.split('– ')[-1]} {start:%H:%M}: "
+            + ", ".join(i["name"] for i in items if i["plan"].startswith("will install"))
+            for upd, start, items in runs
+            if any(i["plan"].startswith("will install") for i in items)
+        )
+        self.notifier.send(f"Updates tomorrow – {count} to install", body, short=short, kind="heads_up",
+                           url=URL_INTEGRATION)
         self.tracker.log(f"Heads-up email sent: {count} update(s) to install tomorrow ({tomorrow:%b %-d})")
 
     @callback
@@ -789,15 +801,20 @@ class Manager:
 
     @callback
     def _check_health_email(self) -> None:
-        """Repair while a Health watch switch is on but nothing can send
-        (Fix opens the email form)."""
-        if (self.ihn_module or self.ihn.repairs_on) and not self.notifier.configured:
-            ir.async_create_issue(
-                self.hass, DOMAIN, ISSUE_HEALTH_EMAIL, is_fixable=True,
-                severity=ir.IssueSeverity.WARNING, translation_key=ISSUE_HEALTH_EMAIL,
-            )
-        else:
-            ir.async_delete_issue(self.hass, DOMAIN, ISSUE_HEALTH_EMAIL)
+        """Repairs while a main switch is on with nothing set up to send with:
+        Send emails -> the email form, Send app notifications -> pick a notify
+        service."""
+        for issue_id, wanted, ready in (
+            (ISSUE_HEALTH_EMAIL, self.options.get(CONF_EMAIL_ENABLED), self.notifier.email_configured),
+            (ISSUE_APP_MISSING, self.options.get(CONF_APP_ENABLED), self.notifier.notify_configured),
+        ):
+            if wanted and not ready:
+                ir.async_create_issue(
+                    self.hass, DOMAIN, issue_id, is_fixable=True,
+                    severity=ir.IssueSeverity.WARNING, translation_key=issue_id,
+                )
+            else:
+                ir.async_delete_issue(self.hass, DOMAIN, issue_id)
 
     @callback
     def _check_internet(self) -> None:
@@ -1069,3 +1086,17 @@ def heads_up_body(day, runs) -> str:
             lines.append(f" {plan}:")
             lines += groups[plan]
     return "\n".join(lines)
+
+
+URL_REPAIRS = "/config/repairs"
+URL_INTEGRATION = "/config/integrations/integration/ha_auto_maintenance"
+
+
+def _run_short(run: dict) -> str:
+    """App version of a run summary: the reason and the counts."""
+    counts: dict[str, int] = {}
+    for r in (run.get("results") or {}).values():
+        counts[r.get("result", "?")] = counts.get(r.get("result", "?"), 0) + 1
+    words = {"installed": "installed", "failed": "failed", "timed_out": "timed out", "too_new": "too new"}
+    parts = [f"{counts[k]} {w}" for k, w in words.items() if counts.get(k)]
+    return f"{run.get('reason', '')}" + (f" – {', '.join(parts)}" if parts else "")

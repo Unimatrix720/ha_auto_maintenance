@@ -74,7 +74,7 @@
       },
       "email": {
         "title": "Email",
-        "description": "Alerts are emailed from this box straight to your mail server (e.g. Gmail / Microsoft 365 with an app password, or your own server). What gets sent is chosen on the HA Auto Maintenance device (Email – …). Use Email – Send test there to check.",
+        "description": "Alerts are emailed from this box straight to your mail server (e.g. Gmail / Microsoft 365 with an app password, or your own server). What gets sent is chosen on the HA Auto Maintenance device (Email – …). Use Email – Send test there to check.\n\nEmails are only sent while **Send emails** is on (Email & Health → Controls). The Email – … settings on that device choose what's sent – by email and as app notifications.",
         "data": {
           "email_to": "Send to",
           "smtp_host": "SMTP server",
@@ -95,7 +95,7 @@
       },
       "notify_service": {
         "title": "Notify service",
-        "description": "Optional: also send every alert to a notify service or notify entity on this box (Pushover, Telegram, ntfy, a mobile app…). Clear it to turn this off.",
+        "description": "Optional: also send every alert to a notify service or notify entity on this box (Pushover, Telegram, ntfy, a mobile app…). Clear it to turn this off.\n\nApp notifications are only sent while **Send app notifications** is on (Email & Health → Controls). They're a short version of each email; the Email – … settings choose what's sent.",
         "data": {
           "notify_service": "Notify service"
         }
@@ -378,12 +378,12 @@
       }
     },
     "health_email_missing": {
-      "title": "Set up email for health notifications",
+      "title": "Set up email",
       "fix_flow": {
         "step": {
           "init": {
             "title": "Set up email",
-            "description": "Health – Watch integrations or Health – Watch repairs is on, but there's no email address or notify service to send the health report with. Fill in the email settings below (also in the gear → Email).",
+            "description": "Send emails is on (Email & Health → Controls), but there's no email server or address set up. Fill in the email settings below (also in the gear → Email). Or turn Send emails off.",
             "data": {
               "email_to": "Send to",
               "smtp_host": "SMTP server",
@@ -400,6 +400,26 @@
               "smtp_password": "Leave blank to keep the saved password.",
               "email_from": "Optional – defaults to the username.",
               "location_name": "Shown at the start of every subject, e.g. [Smith Residence]. Defaults to this Home Assistant's name."
+            }
+          }
+        },
+        "abort": {
+          "not_loaded": "HA Auto Maintenance isn't loaded."
+        }
+      }
+    },
+    "app_notify_missing": {
+      "title": "Set up app notifications",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Set up app notifications",
+            "description": "Send app notifications is on (Email & Health → Controls), but no notify service is picked. Pick the phone (or other notify service) to send to. Or turn Send app notifications off.",
+            "data": {
+              "notify_service": "Notify service"
+            },
+            "data_description": {
+              "notify_service": "E.g. notify.mobile_app_<phone>. Companion-app notifications open the right page when tapped."
             }
           }
         },

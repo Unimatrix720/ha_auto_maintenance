@@ -184,6 +184,13 @@ def _keep_pre_032_defaults(hass: HomeAssistant, entry: ConfigEntry) -> None:
         return
     modes = dict(opts.get(CONF_OTHER_INT_MODE) or {})
     orders = dict(opts.get(CONF_OTHER_INT_ORDER) or {})
+    if version < 5:  # set up before 0.3.4b2: keep alerts flowing, keep the health report as it was
+        from .notifier import recipients
+
+        opts.setdefault("email_enabled", bool(opts.get("smtp_host") and recipients(opts.get("email_to"))))
+        opts.setdefault("app_enabled", bool(opts.get("notify_service")))
+        opts.setdefault("mod_ihn", False)  # it was off unless turned on
+        opts.setdefault("ihn_repairs", bool(opts.get("mod_ihn")))
     if version < 4:  # set up before 0.3.4: health report as it was, heads-up time as it was
         if opts.get("mod_ihn"):
             opts.setdefault("ihn_repairs", True)  # 0.3.3: repairs were reported with the module on

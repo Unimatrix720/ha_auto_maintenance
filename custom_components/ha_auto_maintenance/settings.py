@@ -21,6 +21,8 @@ from .const import (
     CONF_IHN_BACK,
     CONF_IHN_REPAIRS,
     CONF_MOD_IHN,
+    CONF_EMAIL_ENABLED,
+    CONF_APP_ENABLED,
     CONF_IHN_TIME,
     CONF_HEALTH_WAIT,
     CONF_KEEP_SUMMARY,
@@ -197,6 +199,13 @@ INT_WATCHDOG_NUMBERS = [
 def watchdog_numbers(wd) -> list:
     return INT_WATCHDOG_NUMBERS if wd.kind == "integration" else WATCHDOG_NUMBERS
 
+
+# main switches – Controls on the Email & Health device (not settings)
+CONTROL_SWITCHES = [
+    SwitchSetting(CONF_EMAIL_ENABLED, DEV_IHN, "Send emails", "email_enabled", "mdi:email-arrow-right-outline"),
+    SwitchSetting(CONF_APP_ENABLED, DEV_IHN, "Send app notifications", "app_notifications_enabled",
+                  "mdi:cellphone-message"),
+]
 
 INT_WATCHDOG_SWITCHES = [
     SwitchSetting(WD_INTERNET, "", "Reload – Only while the internet is up", "reload_internet_check", "mdi:web-check"),

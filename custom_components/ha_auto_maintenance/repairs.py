@@ -15,6 +15,7 @@ from homeassistant.helpers import selector
 
 from .const import (
     DOMAIN,
+    ISSUE_APP_MISSING,
     ISSUE_HEALTH_EMAIL,
     ISSUE_INTERNET_MISSING,
     ISSUE_SELF_UPDATE_MISSING,
@@ -97,11 +98,40 @@ class HealthEmailFix(RepairsFlow):
         return self.async_show_form(step_id="init", data_schema=email_schema(opts))
 
 
+class AppNotifyFix(RepairsFlow):
+    """Send app notifications is on but no notify service is picked."""
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> data_entry_flow.FlowResult:
+        entry = next(iter(self.hass.config_entries.async_loaded_entries(DOMAIN)), None)
+        if entry is None:
+            return self.async_abort(reason="not_loaded")
+        targets = entry.runtime_data.notifier.notify_targets()
+        if user_input is not None and user_input.get("notify_service"):
+            self.hass.config_entries.async_update_entry(
+                entry, options={**entry.options, "notify_service": user_input["notify_service"]}
+            )
+            await self.hass.async_block_till_done()
+            return self.async_create_entry(data={})
+        phones = [t for t in targets if t.startswith("notify.mobile_app_")]
+        return self.async_show_form(
+            step_id="init",
+            data_schema=vol.Schema({
+                vol.Required("notify_service", default=phones[0] if phones else vol.UNDEFINED): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=targets, custom_value=True, mode=selector.SelectSelectorMode.DROPDOWN
+                    )
+                )
+            }),
+        )
+
+
 async def async_create_fix_flow(
     hass: HomeAssistant, issue_id: str, data: dict[str, Any] | None
 ) -> RepairsFlow:
     if issue_id == ISSUE_HEALTH_EMAIL:
         return HealthEmailFix()
+    if issue_id == ISSUE_APP_MISSING:
+        return AppNotifyFix()
     if issue_id == ISSUE_INTERNET_MISSING:
         return InternetCheckFix()
     if issue_id in (ISSUE_SELF_UPDATE_MISSING, ISSUE_SELF_UPDATE_OUTDATED):

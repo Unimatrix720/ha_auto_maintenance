@@ -86,7 +86,9 @@ class IhnReportButton(_Button):
 
     async def async_press(self) -> None:
         if not self.mgr.notifier.configured:
-            raise HomeAssistantError("Set up email or a notify service first (HA Auto Maintenance → Configure → Email).")
+            raise HomeAssistantError(
+                "Send emails and Send app notifications are off, or not set up (Email & Health → Controls)."
+            )
         await self.mgr.ihn.async_report("Manual", manual=True)
 
 
@@ -98,10 +100,12 @@ class TestEmailButton(_Button):
         super().__init__(mgr, DEV_IHN, "send_test_email", "Send test email", "email_send_test")
 
     async def async_press(self) -> None:
-        if not self.mgr.notifier.configured:
-            raise HomeAssistantError("Set up Email or a Notify service under Configure first.")
+        if not self.mgr.notifier.set_up:
+            raise HomeAssistantError("Set up email (Configure → Email) or a notify service (Configure → Notify service) first.")
+        # a test always goes out on every channel that's set up, main switches aside
         ok = await self.mgr.notifier.async_send(
-            "Test email", "This is a test from HA Auto Maintenance. If you can read this, alerts will reach you."
+            "Test email", "This is a test from HA Auto Maintenance. If you can read this, alerts will reach you.",
+            short="Test from HA Auto Maintenance – app notifications work.", kind="test", test=True,
         )
         if not ok:
             raise HomeAssistantError(f"Not sent: {self.mgr.notifier.last_error}")

@@ -13,7 +13,7 @@ from . import HamConfigEntry
 from .const import CONF_IHN_INT_BACK, CONF_IHN_INT_WATCH
 from .entity import DEV_IHN, DEV_OS, DEV_OTHER, DEV_UTILITIES, NAME, HamEntity, OptionEntity, WatchdogOptionEntity
 from .manager import Manager
-from .settings import SWITCHES, device_enabled, watchdog_switches
+from .settings import CONTROL_SWITCHES, SWITCHES, device_enabled, watchdog_switches
 from .watchdog import Watchdog
 
 
@@ -33,6 +33,7 @@ async def async_setup_entry(
                       "reboot_monthly", "mdi:restart")
         )
     entities += [OptionSwitch(mgr, s) for s in SWITCHES if device_enabled(mgr, s)]
+    entities += [ControlSwitch(mgr, s) for s in CONTROL_SWITCHES]
     if mgr.ihn_module and mgr.ihn.pick_mode:  # Health – Watch integrations on, Pick list
         for domain in mgr.ihn.domains():
             entities += [IhnIntegrationSwitch(mgr, domain, back=False), IhnIntegrationSwitch(mgr, domain, back=True)]
@@ -131,6 +132,12 @@ class IhnIntegrationSwitch(HamEntity, SwitchEntity):
 class OptionSwitch(OptionEntity, _OptionSwitchBase):
     """A yes/no setting on a device page."""
     _domain = "switch"
+
+
+class ControlSwitch(OptionSwitch):
+    """A main switch shown under Controls (Send emails / Send app notifications)."""
+
+    _attr_entity_category = None
 
 
 class WatchdogOptionSwitch(WatchdogOptionEntity, _OptionSwitchBase):

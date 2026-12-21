@@ -185,7 +185,7 @@ async def test_existing_box_keeps_its_settings(hass: HomeAssistant) -> None:
     assert o["other_follow_os"] is False
     assert o["other_int_mode"]["mqtt"] == "night"
     assert o["other_int_order"]["mqtt"] == 1
-    assert o["defaults_version"] == 4
+    assert o["defaults_version"] == 5
     # and changing the OS start doesn't drag Other along
     entry.runtime_data.async_set_option("os_start", "00:00:00")
     await hass.async_block_till_done()
@@ -193,7 +193,7 @@ async def test_existing_box_keeps_its_settings(hass: HomeAssistant) -> None:
 
 
 # ------------------------------------------------------------------ heads-up email
-EMAIL = {"email_to": "t@example.com; u@example.com", "smtp_host": "smtp.example.com"}
+EMAIL = {"email_to": "t@example.com; u@example.com", "smtp_host": "smtp.example.com", "email_enabled": True}
 
 
 def _at(y, mo, d, h, mi):

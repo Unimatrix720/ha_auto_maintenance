@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "ha_auto_maintenance"
 NAME = "HA Auto Maintenance"
-VERSION = "0.3.4b1"
+VERSION = "0.3.4b2"
 
 SIGNAL_UPDATE = f"{DOMAIN}_update"
 STORAGE_VERSION = 1
@@ -151,7 +151,7 @@ CONF_OTHER_FOLLOW_OS = "other_follow_os"
 CONF_OTHER_FOLLOW_HOURS = "other_follow_hours"
 # 0.3.2 changed defaults; boxes set up before keep what they had (see __init__)
 CONF_DEFAULTS_VERSION = "defaults_version"
-DEFAULTS_VERSION = 4
+DEFAULTS_VERSION = 5
 # Zigbee / Z-Wave / Matter networks: slow OTAs – any time, after everything else
 SLOW_NETWORK_DOMAINS = ("mqtt", "zha", "zwave_js", "matter")
 
@@ -169,6 +169,8 @@ def default_int_order(domain: str) -> int:
 
 
 CONF_INTERNET_ENTITY = "internet_entity"
+CONF_EMAIL_ENABLED = "email_enabled"  # main switch: send emails
+CONF_APP_ENABLED = "app_enabled"  # main switch: send app notifications
 DEFAULT_OPTIONS: dict = {
     CONF_NOTIFY: True,
     CONF_KEEP_SUMMARY: True,
@@ -200,7 +202,9 @@ DEFAULT_OPTIONS: dict = {
     CONF_MOD_OTHER: True,
     CONF_MOD_REBOOT: True,
     CONF_MOD_WATCHDOGS: True,
-    CONF_MOD_IHN: False,
+    CONF_MOD_IHN: True,
+    CONF_EMAIL_ENABLED: False,
+    CONF_APP_ENABLED: False,
     CONF_IHN_WATCH: "all",
     CONF_IHN_AFTER: 30,
     CONF_IHN_SCHEDULE: "daily",
@@ -209,7 +213,7 @@ DEFAULT_OPTIONS: dict = {
     CONF_IHN_REMINDER_DAY: "mon",
     CONF_IHN_WEEKLY_DAY: "mon",
     CONF_IHN_BACK: True,
-    CONF_IHN_REPAIRS: False,
+    CONF_IHN_REPAIRS: True,
     CONF_IHN_INT_WATCH: {},
     CONF_IHN_INT_BACK: {},
     "os_day": 26,
@@ -345,7 +349,8 @@ ISSUE_HEALTH_FAILED = "health_check_failed"
 ISSUE_EMAIL_FAILED = "email_failed"
 ISSUE_BACKUPS_NOT_SET_UP = "backups_not_set_up"
 ISSUE_INTERNET_MISSING = "internet_check_missing"
-ISSUE_HEALTH_EMAIL = "health_email_missing"
+ISSUE_HEALTH_EMAIL = "health_email_missing"  # Send emails on, no email set up
+ISSUE_APP_MISSING = "app_notify_missing"  # Send app notifications on, no notify service
 ISSUE_SELF_UPDATE_MISSING = "self_update_missing"
 ISSUE_SELF_UPDATE_OUTDATED = "self_update_outdated"
 

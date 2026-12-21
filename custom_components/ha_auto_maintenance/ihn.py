@@ -87,6 +87,7 @@ class IntegrationHealth:
         self.hass = hass
         self.mgr = mgr
         self._unsubs: list = []
+        self.last_short = ""
 
     # ------------------------------------------------------------ state
     @property
@@ -518,7 +519,24 @@ class IntegrationHealth:
             self.data["repairs_resolved"] = []
         self.data["last_report"] = now.isoformat()
         self.mgr.store.save()
+        self.last_short = self._short(new, still, back, new_rep, still_rep, resolved, parts)
         return subject, "\n".join(lines).rstrip()
+
+    def _short(self, new, still, back, new_rep, still_rep, resolved, parts) -> str:
+        """App version: what, and where (integration names)."""
+        def names(items):
+            by: dict[str, int] = {}
+            for i in items:
+                n = self.mgr.integration_name(i["domain"])
+                by[n] = by.get(n, 0) + 1
+            return ", ".join(f"{n} ({c})" if c > 1 else n for n, c in sorted(by.items()))
+
+        out = []
+        for label, items in (("New", new), ("Still failing", still), ("Back", back), ("New repairs", new_rep),
+                             ("Repairs open", still_rep), ("Resolved", resolved)):
+            if items:
+                out.append(f"{label}: {names(items)}")
+        return ". ".join(out) or "No problems right now."
 
     async def async_report(
         self, kind: str = "Daily", *, manual: bool = False, report_slot: bool = True, reminder_slot: bool = False
@@ -535,4 +553,6 @@ class IntegrationHealth:
             return False
         subject, body = report
         self.mgr.tracker.log(f"Health report sent – {subject.removeprefix('Health report: ')}")
-        return await self.mgr.notifier.async_send(subject, body, footer=False)
+        return await self.mgr.notifier.async_send(
+            subject, body, footer=False, short=self.last_short, kind="health_report", url="/config/repairs"
+        )

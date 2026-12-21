@@ -16,6 +16,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
 
 from .const import (
+    CONF_APP_ENABLED,
+    CONF_EMAIL_ENABLED,
     CONF_EMAIL_FROM,
     CONF_EMAIL_TO,
     CONF_LOCATION_NAME,
@@ -47,6 +49,23 @@ def recipients(value) -> list[str]:
     return [i.strip() for i in items if i and i.strip()]
 
 
+APP_MAX = 240  # characters in an app notification
+
+
+def short_text(body: str, lines: int = 3) -> str:
+    """A short version of an email for an app notification: its first few
+    lines with something in them."""
+    picked = []
+    for line in str(body).splitlines():
+        line = line.strip(" -–")
+        if line and not line.startswith(("Where to look", "HA Auto Maintenance")):
+            picked.append(line)
+        if len(picked) >= lines:
+            break
+    text = " · ".join(picked)
+    return text if len(text) <= APP_MAX else text[: APP_MAX - 1].rstrip() + "…"
+
+
 class Notifier:
     """Sends alerts by email and/or a notify service."""
 
@@ -69,31 +88,53 @@ class Notifier:
         return bool(self.options.get(CONF_NOTIFY_SERVICE))
 
     @property
+    def email_active(self) -> bool:
+        """Send emails is on and email is set up."""
+        return bool(self.options.get(CONF_EMAIL_ENABLED)) and self.email_configured
+
+    @property
+    def app_active(self) -> bool:
+        """Send app notifications is on and a notify service is set."""
+        return bool(self.options.get(CONF_APP_ENABLED)) and self.notify_configured
+
+    @property
     def configured(self) -> bool:
+        """Anything will actually be sent (a main switch on and set up)."""
+        return self.email_active or self.app_active
+
+    @property
+    def set_up(self) -> bool:
+        """Email or a notify service is set up (switches aside) – for the test."""
         return self.email_configured or self.notify_configured
 
     def location(self) -> str:
         return self.options.get(CONF_LOCATION_NAME) or self.hass.config.location_name or "Home Assistant"
 
-    def send(self, subject: str, body: str) -> None:
+    def send(self, subject: str, body: str, **kw) -> None:
         """Fire and forget (errors -> log + Repair)."""
         if not self.configured:
             return
-        self.hass.async_create_task(self.async_send(subject, body))
+        self.hass.async_create_task(self.async_send(subject, body, **kw))
 
-    async def async_send(self, subject: str, body: str, footer: bool = True) -> bool:
-        """Send now. Returns True if every configured channel worked."""
+    async def async_send(
+        self, subject: str, body: str, footer: bool = True, *,
+        short: str | None = None, kind: str = "alert", url: str | None = None, test: bool = False,
+    ) -> bool:
+        """Send now on the channels that are on (a test: every channel that's
+        set up). The app gets a short version. True if every channel worked."""
         full_subject = f"[{self.location()}] {subject}"
         text = f"{body}\n\n– {NAME} on {self.location()}" if footer else body
+        email = self.email_configured if test else self.email_active
+        app = self.notify_configured if test else self.app_active
         errors: list[str] = []
-        if self.email_configured:
+        if email:
             try:
                 await self.hass.async_add_executor_job(self._smtp_send, full_subject, text)
             except Exception as err:  # noqa: BLE001
                 errors.append(f"email: {err}")
-        if self.notify_configured:
+        if app:
             try:
-                await self._notify(full_subject, text)
+                await self._notify(full_subject, short or short_text(body), kind, url)
             except Exception as err:  # noqa: BLE001
                 errors.append(f"notify: {err}")
         if errors:
@@ -139,16 +180,23 @@ class Notifier:
             except Exception:  # noqa: BLE001
                 pass
 
-    async def _notify(self, subject: str, text: str) -> None:
+    async def _notify(self, subject: str, text: str, kind: str = "alert", url: str | None = None) -> None:
         target = str(self.options[CONF_NOTIFY_SERVICE]).strip()
         if target.startswith("notify.") and self.hass.states.get(target) is not None:
-            # notify entity (new style)
+            # notify entity (new style): title and text only
             await self.hass.services.async_call(
                 "notify", "send_message", {"entity_id": target, "title": subject, "message": text}, blocking=True
             )
             return
         service = target.removeprefix("notify.")
-        await self.hass.services.async_call("notify", service, {"title": subject, "message": text}, blocking=True)
+        data: dict = {"title": subject, "message": text}
+        if service.startswith("mobile_app_"):
+            # companion app: replace the previous alert of this kind, open the right page on tap
+            extra: dict = {"tag": f"ha_auto_maintenance_{kind}", "group": "ha_auto_maintenance"}
+            if url:
+                extra.update(url=url, clickAction=url)
+            data["data"] = extra
+        await self.hass.services.async_call("notify", service, data, blocking=True)
 
     def notify_targets(self) -> list[str]:
         """notify.* services and notify entities on this box."""
