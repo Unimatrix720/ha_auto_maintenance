@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "ha_auto_maintenance"
 NAME = "HA Auto Maintenance"
-VERSION = "0.3.4"
+VERSION = "0.3.5b1"
 
 SIGNAL_UPDATE = f"{DOMAIN}_update"
 STORAGE_VERSION = 1
@@ -151,7 +151,7 @@ CONF_OTHER_FOLLOW_OS = "other_follow_os"
 CONF_OTHER_FOLLOW_HOURS = "other_follow_hours"
 # 0.3.2 changed defaults; boxes set up before keep what they had (see __init__)
 CONF_DEFAULTS_VERSION = "defaults_version"
-DEFAULTS_VERSION = 5
+DEFAULTS_VERSION = 6
 # Zigbee / Z-Wave / Matter networks: slow OTAs – any time, after everything else
 SLOW_NETWORK_DOMAINS = ("mqtt", "zha", "zwave_js", "matter")
 
@@ -206,7 +206,7 @@ DEFAULT_OPTIONS: dict = {
     CONF_EMAIL_ENABLED: False,
     CONF_APP_ENABLED: False,
     CONF_IHN_WATCH: "all",
-    CONF_IHN_AFTER: 30,
+    CONF_IHN_AFTER: 60,
     CONF_IHN_SCHEDULE: "daily",
     CONF_IHN_TIME: "07:00:00",
     CONF_IHN_REMINDERS: "every",

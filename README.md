@@ -348,12 +348,14 @@ These choose what's sent – by email and as app notifications.
 
 **What counts as a problem:** an entry that *failed to set up, retrying*, *failed to set up*, hit a *migration error* or *failed to unload* – or an open Repair – for at least **Health – Alert after**. Entries you disabled are ignored, and nothing is judged in the first 15 minutes after Home Assistant starts. Shorter blips never appear in scheduled reports.
 
+**Back to normal has to stick, too.** Something only counts as back to normal (or a Repair as resolved) once it has stayed working for *Health – Alert after*. An integration that keeps retrying – working for a minute, failing again – is **one** problem: it keeps its first start time, is reported as new once, and is listed again only with reminders. When it's really fixed, *Back to normal* shows one line for it, e.g. *working again since 05:54 – kept failing: down 17 times since Sun Dec 27*.
+
 | Setting | Default | What it does |
 |---|---|---|
 | Health – Watch integrations | On | Report integrations that failed to set up |
 | Health – Watch repairs | On | Report open Repairs |
 | Health – Watch mode | All integrations | *All integrations* or *Pick list* (integrations only – Repairs are always all) |
-| Health – Alert after | 30 min | How long a problem must last before a scheduled report lists it |
+| Health – Alert after | 60 min | How long a problem must last before a scheduled report lists it – and how long something must keep working before it's back to normal |
 | Health – Report schedule | Daily | *Hourly* (on the hour), *Daily* or *Weekly* |
 | Health – Report time | 07:00 | Used with *Daily* and *Weekly*, and for weekly reminders |
 | Health – Report weekly day | Monday | Used with *Weekly* |

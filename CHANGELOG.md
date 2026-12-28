@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.5b1
+
+- **Fix – an integration that keeps retrying sent a health email every day.** It was "back to normal" for a minute between retries, so each new failure was reported as a new problem. Now something is only back to normal once it has stayed working for *Health – Alert after*; failing again before then is the same problem (first start time kept, reported as new once, then only with reminders). Repairs that are cleared and raised again work the same way.
+- **Back to normal: one line per entry** – e.g. *working again since 05:54 – kept failing: down 17 times since Sun Dec 27* – instead of one line per recovery.
+- **Fix – "15 of 9 entries"** in the report: the count is now distinct entries.
+- **Health – Alert after defaults to 60 min** on new installs (existing installs keep theirs).
+
 ## 0.3.4
 
 Full release of 0.3.4b3 (no code changes) – includes everything in 0.3.4b1 to 0.3.4b3 below.

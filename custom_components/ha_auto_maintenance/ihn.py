@@ -110,7 +110,8 @@ class IntegrationHealth:
     def repairs(self, now: datetime | None = None, *, qualified: bool = True) -> list[dict]:
         now = now or dt_util.utcnow()
         return [
-            {**r, "key": key} for key, r in self.data["repairs"].items() if self.qualified(r, now) == qualified
+            {**r, "key": key} for key, r in self.data["repairs"].items()
+            if "ok_since" not in r and self.qualified(r, now) == qualified
         ]
 
     def _repair_title(self, domain: str, issue: ir.IssueEntry) -> str:
@@ -196,7 +197,7 @@ class IntegrationHealth:
         return [
             {**p, "entry_id": eid}
             for eid, p in self.data["problems"].items()
-            if self.qualified(p, now) == qualified
+            if "ok_since" not in p and self.qualified(p, now) == qualified
         ]
 
     # -------------------------------------------------------- lifecycle
@@ -259,21 +260,39 @@ class IntegrationHealth:
             if p is None:
                 problems[eid] = {**info, "since": now.isoformat(), "reported": False}
                 changed = True
-            elif any(p.get(k) != v for k, v in info.items()):
-                p.update(info)
-                changed = True
+            else:
+                if "ok_since" in p:  # failed again before the recovery stuck: same problem
+                    p.pop("ok_since")
+                    p["times"] = int(p.get("times", 1)) + 1
+                    changed = True
+                if any(p.get(k) != v for k, v in info.items()):
+                    p.update(info)
+                    changed = True
         for eid in [e for e in problems if e not in current]:
-            p = problems.pop(eid)
-            changed = True
+            p = problems[eid]
             entry = self.hass.config_entries.async_get_entry(eid)
             # removed, disabled, no longer watched or watching off: drop it quietly
             if entry is None or entry.disabled_by is not None or not self.watched(entry.domain) \
                     or not self.mgr.ihn_module:
+                problems.pop(eid)
+                changed = True
                 continue
-            if self.qualified(p, now):  # blips shorter than Alert after never show
-                self.data["recovered"].append(
-                    {"domain": p["domain"], "title": p["title"], "since": p["since"], "until": now.isoformat()}
-                )
+            # working again: only back to normal once it has stayed working for
+            # Alert after – an entry that keeps retrying and failing is one problem
+            if "ok_since" not in p:
+                p["ok_since"] = now.isoformat()
+                changed = True
+                continue
+            ok_since = dt_util.parse_datetime(p["ok_since"]) or now
+            if now - ok_since < self.after:
+                continue
+            problems.pop(eid)
+            changed = True
+            if p.get("reported") or ok_since - self._since(p) >= self.after:  # blips never show
+                self.data["recovered"].append({
+                    "entry_id": eid, "domain": p["domain"], "title": p["title"], "since": p["since"],
+                    "until": p["ok_since"], "times": int(p.get("times", 1)),
+                })
         changed |= self._poll_repairs(now)
         if changed:
             self.mgr.store.save()
@@ -303,20 +322,36 @@ class IntegrationHealth:
             if r is None:
                 tracked[key] = {**info, "since": now.isoformat(), "reported": False}
                 changed = True
-            elif any(r.get(k) != v for k, v in info.items()):
-                r.update(info)
-                changed = True
+            else:
+                if "ok_since" in r:  # raised again before the fix stuck: same repair
+                    r.pop("ok_since")
+                    r["times"] = int(r.get("times", 1)) + 1
+                    changed = True
+                if any(r.get(k) != v for k, v in info.items()):
+                    r.update(info)
+                    changed = True
         reg = ir.async_get(self.hass)
         for key in [k for k in tracked if k not in current]:
-            r = tracked.pop(key)
-            changed = True
+            r = tracked[key]
             issue = reg.async_get_issue(r["domain"], r["issue_id"])
             if issue is not None:  # ignored (or inactive): drop it quietly
+                tracked.pop(key)
+                changed = True
                 continue
-            if self.qualified(r, now):
-                self.data["repairs_resolved"].append(
-                    {"domain": r["domain"], "title": r["title"], "since": r["since"], "until": now.isoformat()}
-                )
+            if "ok_since" not in r:  # gone: resolved once it stays gone for Alert after
+                r["ok_since"] = now.isoformat()
+                changed = True
+                continue
+            ok_since = dt_util.parse_datetime(r["ok_since"]) or now
+            if now - ok_since < self.after:
+                continue
+            tracked.pop(key)
+            changed = True
+            if r.get("reported") or ok_since - self._since(r) >= self.after:
+                self.data["repairs_resolved"].append({
+                    "key": key, "domain": r["domain"], "title": r["title"], "since": r["since"],
+                    "until": r["ok_since"], "times": int(r.get("times", 1)),
+                })
         return changed
 
     async def async_load_repair_titles(self) -> None:
@@ -346,13 +381,28 @@ class IntegrationHealth:
             out.append((domain, sorted(by_domain[domain], key=lambda i: str(i.get("title", "")).lower())))
         return out
 
+    @staticmethod
+    def _merge(items: list[dict], key: str) -> list[dict]:
+        """One record per entry / repair: earliest start, latest end, times added up."""
+        out: dict = {}
+        for item in items:
+            k = item.get(key) or (item["domain"], item.get("title"))
+            m = out.get(k)
+            if m is None:
+                out[k] = {**item, "times": int(item.get("times", 1))}
+            else:
+                m["since"] = min(m["since"], item["since"])
+                m["until"] = max(m["until"], item["until"])
+                m["times"] = int(m["times"]) + int(item.get("times", 1))
+        return list(out.values())
+
     def _section(self, heading: str, items: list[dict], line, now: datetime) -> list[str]:
         groups = self._group(items)
         if not groups:
             return []
         lines = [f"{heading} ({len(groups)})", ""]
         for domain, entries in groups:
-            total = self._entry_count(domain)
+            total = max(self._entry_count(domain), len(entries))
             plural = "entry" if total == 1 else "entries"
             lines.append(f"{self.mgr.integration_name(domain)} – {len(entries)} of {total} {plural}")
             for item in entries:
@@ -374,6 +424,12 @@ class IntegrationHealth:
     def _back_lines(self, r: dict, now: datetime) -> list[str]:
         since = dt_util.parse_datetime(r["since"]) or now
         until = dt_util.parse_datetime(r["until"]) or now
+        if int(r.get("times", 1)) > 1:
+            return [
+                f"  - {r['title']}",
+                f"    Working again since {self._when(r['until'], now)} – kept failing: down "
+                f"{int(r['times'])} times since {self._when(r['since'], now)}",
+            ]
         return [
             f"  - {r['title']}",
             f"    Working again at {self._when(r['until'], now)} – was down {duration_text(until - since)} "
@@ -394,9 +450,15 @@ class IntegrationHealth:
                 if resolved:
                     since = dt_util.parse_datetime(r["since"]) or now
                     until = dt_util.parse_datetime(r["until"]) or now
-                    lines.append(
-                        f"    Resolved at {self._when(r['until'], now)} – open {duration_text(until - since)}"
-                    )
+                    if int(r.get("times", 1)) > 1:
+                        lines.append(
+                            f"    Resolved since {self._when(r['until'], now)} – raised "
+                            f"{int(r['times'])} times since {self._when(r['since'], now)}"
+                        )
+                    else:
+                        lines.append(
+                            f"    Resolved at {self._when(r['until'], now)} – open {duration_text(until - since)}"
+                        )
                 else:
                     lines.append(
                         f"    {str(r.get('severity', 'warning')).capitalize()} – since "
@@ -451,7 +513,9 @@ class IntegrationHealth:
         still = [p for p in current if p.get("reported")]
         if not (manual or reminder_slot or (report_slot and self.reminders == REMIND_EVERY)):
             still = []
-        back = [r for r in self.data["recovered"] if self.back_on(r["domain"])] if include_main else []
+        back = self._merge(
+            [r for r in self.data["recovered"] if self.back_on(r["domain"])], "entry_id"
+        ) if include_main else []
         # Repairs (all integrations, separate from the pick list)
         open_repairs = self.repairs(now) if self.repairs_on else []
         if manual and self.repairs_on:
@@ -461,7 +525,8 @@ class IntegrationHealth:
         if not (manual or reminder_slot or (report_slot and self.reminders == REMIND_EVERY)):
             still_rep = []
         back_on = bool(self.options.get(CONF_IHN_BACK, True))
-        resolved = list(self.data["repairs_resolved"]) if include_main and back_on and self.repairs_on else []
+        resolved = self._merge(list(self.data["repairs_resolved"]), "key") \
+            if include_main and back_on and self.repairs_on else []
         if not (new or still or back or new_rep or still_rep or resolved) and not manual:
             return None
 

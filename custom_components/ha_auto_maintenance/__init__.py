@@ -184,6 +184,8 @@ def _keep_pre_032_defaults(hass: HomeAssistant, entry: ConfigEntry) -> None:
         return
     modes = dict(opts.get(CONF_OTHER_INT_MODE) or {})
     orders = dict(opts.get(CONF_OTHER_INT_ORDER) or {})
+    if version < 6:  # set up before 0.3.5: keep its Alert after (the default was 30 min)
+        opts.setdefault("ihn_after", 30)
     if version < 5:  # set up before 0.3.4b2: keep alerts flowing, keep the health report as it was
         from .notifier import recipients
 

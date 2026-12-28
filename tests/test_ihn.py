@@ -17,7 +17,7 @@ from custom_components.ha_auto_maintenance.const import DOMAIN
 
 from .conftest import _opts, _setup
 
-EMAIL = {"email_to": "t@example.com", "smtp_host": "smtp.example.com", "email_enabled": True}
+EMAIL = {"email_to": "t@example.com", "smtp_host": "smtp.example.com", "email_enabled": True, "ihn_after": 30}
 NAMES = {"fakebot": "SwitchBot Bluetooth", "fakenvr": "UniFi Protect"}
 
 
@@ -115,6 +115,10 @@ async def test_report_new_still_back_to_normal(hass: HomeAssistant, freezer) -> 
     nvr.mock_state(hass, ConfigEntryState.LOADED)
     freezer.tick(timedelta(minutes=5))
     ihn.poll()
+    # working again – back to normal once it has stayed working for Alert after
+    assert ihn.data["recovered"] == [] and ihn.problems(qualified=True)[0]["title"] == "Front Door Lock"
+    freezer.tick(timedelta(minutes=31))
+    ihn.poll()
     subject, body = await _report(mgr)
     assert subject == "Health report: 1 still failing, 1 back to normal"
     assert "BACK TO NORMAL (1)" in body and "  - Protect NVR" in body
@@ -134,6 +138,8 @@ async def test_short_blip_never_reported(hass: HomeAssistant, freezer) -> None:
     ihn.poll()
     freezer.tick(timedelta(minutes=10))
     e.mock_state(hass, ConfigEntryState.LOADED)
+    ihn.poll()
+    freezer.tick(timedelta(minutes=31))
     ihn.poll()
     assert ihn.data["recovered"] == [] and ihn.data["problems"] == {}
     assert await _report(entry.runtime_data) is None
@@ -375,6 +381,9 @@ async def test_repairs_reported_new_still_resolved(hass: HomeAssistant, freezer)
 
     reg.async_delete("fakebot", "low_battery_front_door")
     freezer.tick(timedelta(minutes=5))
+    ihn.poll()
+    assert await _report(mgr) is None  # gone – resolved once it stays gone for Alert after
+    freezer.tick(timedelta(minutes=31))
     subject, body = await _report(mgr)
     assert subject == "Health report: 1 repair resolved"
     assert "REPAIRS RESOLVED (1)" in body and "Resolved at" in body
