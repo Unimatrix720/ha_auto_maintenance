@@ -28,6 +28,19 @@ TO_REDACT = {
 async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: HamConfigEntry) -> dict[str, Any]:
     mgr = entry.runtime_data
     data = mgr.store.data
+    # 0.3.6 rename check: entities whose ID isn't the one a fresh install gives (renamed by
+    # you, or something to look at before 0.4.0)
+    from homeassistant.helpers import entity_registry as er
+
+    reg = er.async_get(hass)
+    not_default = {
+        ent.entity_id: mgr.preferred_ids[(ent.domain, ent.unique_id)]
+        for ent in er.async_entries_for_config_entry(reg, entry.entry_id)
+        if (ent.domain, ent.unique_id) in mgr.preferred_ids
+        and ent.entity_id != mgr.preferred_ids[(ent.domain, ent.unique_id)]
+    }
+    unknown = [ent.entity_id for ent in er.async_entries_for_config_entry(reg, entry.entry_id)
+               if (ent.domain, ent.unique_id) not in mgr.preferred_ids]
     updaters: dict[str, Any] = {}
     for kind, upd in mgr.updaters.items():
         updaters[kind] = {
@@ -70,6 +83,8 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: HamConf
     }
     issues = [issue_id for (domain, issue_id) in ir.async_get(hass).issues if domain == DOMAIN]
     return {
+        "rename_check": {"entry_version": f"{entry.version}.{entry.minor_version}",
+                         "ids_not_on_default": not_default, "entities_not_made_by_this_version": unknown},
         "version": VERSION,
         "options": async_redact_data(dict(entry.options), TO_REDACT),
         "updaters": updaters,

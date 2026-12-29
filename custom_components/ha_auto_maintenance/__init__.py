@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import (
     config_validation as cv,
     device_registry as dr,
@@ -49,6 +49,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: HamConfigEntry) -> bool:
     _remove_stale(hass, entry, manager)
     follow_names(hass, manager)
     manager.platforms_ready = True
+    manager.prune_watchdog_data()
+    from homeassistant.helpers.start import async_at_started
+
+    @callback
+    def _sweep(_hass) -> None:  # 0.3.6: clear "keeps failing" Repairs the box no longer needs
+        for updater in manager.updaters.values():
+            updater.sweep_failures()
+
+    entry.async_on_unload(async_at_started(hass, _sweep))
     from .dashboard import async_sync_dashboard
 
     async_sync_dashboard(manager)
@@ -98,6 +107,16 @@ def _to_036(hass: HomeAssistant, entry: ConfigEntry) -> None:
             key = "mod_health"
         opts.setdefault(key, value)
     hass.config_entries.async_update_entry(entry, options=opts)
+    # watchdogs: escalate_hours was replaced by the shared host-reboot limit; required_entity
+    # (0.3.3b1) by the global internet check
+    for sub in list(entry.subentries.values()):
+        data = dict(sub.data)
+        required = data.pop("required_entity", None)
+        data.pop("escalate_hours", None)
+        if required and not entry.options.get("internet_entity"):
+            hass.config_entries.async_update_entry(entry, options={**entry.options, "internet_entity": required})
+        if data != dict(sub.data):
+            hass.config_entries.async_update_subentry(entry, sub, data=data)
     # unique IDs
     reg = er.async_get(hass)
     for ent in er.async_entries_for_config_entry(reg, eid):

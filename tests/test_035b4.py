@@ -30,7 +30,7 @@ def _problem(health, eid="x1", reported=False, since="2026-12-20T10:00:00+00:00"
 async def test_next_emails_daily_then_weekly(hass: HomeAssistant) -> None:
     entry = await _box(hass)
     mgr = entry.runtime_data
-    hass.config_entries.async_update_entry(entry, options={**entry.options, "health_reminders": "weekly",
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "email_enabled": True, "health_reminders": "weekly",
                                                            "health_reminder_day": "mon", "health_schedule": "daily"})
     await hass.async_block_till_done()
     _problem(mgr.health, "x1", reported=False, title="New one")

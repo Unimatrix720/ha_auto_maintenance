@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "HA Auto Maintenance",
-        "description": "Sets up OS Updates (26th, 1–3am), Other Updates (26th, 2–6am), a monthly maintenance reboot (13th, 2am) and watchdogs. Change settings on each device page under Configuration; add watchdogs with the Add watchdog button."
+        "description": "Sets up OS Updates (26th, 01:00–03:00), Other Updates (03:00–07:00, after OS Updates), a monthly maintenance reboot (13th, 02:00) and watchdogs. Change settings on each device page under Configuration, or on the Auto Maintenance dashboard in the sidebar; add watchdogs with the Add watchdog button."
       }
     },
     "abort": {
@@ -14,7 +14,7 @@
     "step": {
       "init": {
         "title": "HA Auto Maintenance",
-        "description": "Most settings are on the device pages under Configuration: HA Auto Maintenance (runs, notifications, email), OS Updates, Other Updates (including one dropdown per integration) and Utilities.",
+        "description": "Most settings are on the device pages under Configuration (or the Auto Maintenance dashboard in the sidebar): Auto Maintenance (runs, notifications), OS Updates, Other Updates (including one dropdown per integration), Email & Health and Utilities.",
         "menu_options": {
           "exclude_list": "Exclude list",
           "health_entities": "Health check entities",
@@ -75,7 +75,7 @@
       },
       "email": {
         "title": "Email",
-        "description": "Alerts are emailed from this box straight to your mail server (e.g. Gmail / Microsoft 365 with an app password, or your own server). What gets sent is chosen on the HA Auto Maintenance device (Email – …). Use Email – Send test there to check.\n\nEmails are only sent while **Send emails** is on (Email & Health → Controls). The Email – … settings on that device choose what's sent – by email and as app notifications.",
+        "description": "Alerts are emailed from this box straight to your mail server (e.g. Gmail / Microsoft 365 with an app password, or your own server). What gets sent is chosen on the Auto Maintenance Email & Health device (Email – …). Use Email – Send test there to check.\n\nEmails are only sent while **Send emails** is on (Email & Health → Controls). The Email – … settings on that device choose what's sent – by email and as app notifications.",
         "data": {
           "email_to": "Send to",
           "smtp_host": "SMTP server",
@@ -150,23 +150,13 @@
             "name": "Name",
             "entity_id": "Watch this entity",
             "bad_states": "Counts as down when the state is",
-            "addon": "Add-on to restart",
-            "down_for": "Down for (minutes) before restarting",
-            "cooldown": "Cooldown after a restart (minutes)",
-            "max_per_hour": "Maximum restarts per hour",
-            "escalate": "Reboot the host if restarts keep failing",
-            "escalate_hours": "Reboot the host at most once every (hours)"
+            "addon": "Add-on to restart"
           },
           "data_description": {
             "name": "Shown on the device and in the logbook, e.g. Main House, Shop, Barn.",
             "entity_id": "For Zigbee2MQTT pick that instance's bridge connection state sensor.",
             "bad_states": "Pick from the list or type your own state.",
-            "addon": "Only this add-on is restarted.",
-            "down_for": "Short blips are ignored.",
-            "cooldown": "Time the add-on gets to come back before it is tried again.",
-            "max_per_hour": "After this many restarts in an hour the watchdog stops and raises a Repair.",
-            "escalate": "Only after the restart limit is hit.",
-            "escalate_hours": "Prevents a reboot loop."
+            "addon": "Only this add-on is restarted."
           },
           "description": "Change what this watchdog watches and restarts. Timings are on the watchdog's device page under Configuration."
         },
@@ -189,8 +179,7 @@
             "down_for": "Down for (minutes) before restarting",
             "cooldown": "Cooldown after a restart (minutes)",
             "max_per_hour": "Maximum restarts per hour",
-            "escalate": "Reboot the host if restarts keep failing",
-            "escalate_hours": "Reboot the host at most once every (hours)"
+            "escalate": "Reboot the host if restarts keep failing"
           },
           "data_description": {
             "name": "Shown on the device and in the logbook, e.g. Main House, Shop, Barn.",
@@ -200,8 +189,7 @@
             "down_for": "Short blips are ignored.",
             "cooldown": "Time the add-on gets to come back before it is tried again.",
             "max_per_hour": "After this many restarts in an hour the watchdog stops and raises a Repair.",
-            "escalate": "Only after the restart limit is hit.",
-            "escalate_hours": "Prevents a reboot loop."
+            "escalate": "Only after the restart limit is hit."
           }
         },
         "integration": {
@@ -321,7 +309,7 @@
     },
     "not_haos": {
       "title": "Host reboot not available",
-      "description": "This box is not running Home Assistant OS or Supervised, so Home Assistant was restarted instead of rebooting the host. Set the maintenance reboot type to Restart Home Assistant only to clear this."
+      "description": "This box is not running Home Assistant OS or Supervised, so Home Assistant was restarted instead of rebooting the host. Set the maintenance reboot type to Restart Home Assistant only (Auto Maintenance Utilities device) so it does that on purpose."
     },
     "reboot_near_updates": {
       "title": "Maintenance reboot is close to update night",
@@ -333,7 +321,7 @@
     },
     "email_failed": {
       "title": "HA Auto Maintenance alerts are not being sent",
-      "description": "The last alert could not be sent: {error}. Check Configure → Email / Notify service, then use Email – Send test on the HA Auto Maintenance device. This clears after the next alert is sent."
+      "description": "The last alert could not be sent: {error}. Check Configure → Email / Notify service, then use Email – Send test on the Auto Maintenance Email & Health device. This clears after the next alert is sent."
     },
     "backups_not_set_up": {
       "title": "Automatic backups aren't set up",
@@ -456,6 +444,10 @@
           "not_loaded": "HA Auto Maintenance isn't loaded."
         }
       }
+    },
+    "dashboard_failed": {
+      "title": "The Auto Maintenance dashboard couldn't be added",
+      "description": "Home Assistant didn't accept the built-in **Auto Maintenance** dashboard – usually after a Home Assistant update changed how dashboards work. Everything else keeps running.\n\nMeanwhile use **Download as YAML** (gear → Configure → Dashboard YAML) and paste it into a dashboard of your own. This clears by itself once the dashboard is added again."
     }
   },
   "exceptions": {

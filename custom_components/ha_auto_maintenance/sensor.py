@@ -183,6 +183,9 @@ class NextUpdateSensor(_UpdSensor):
 
 
 class PendingSensor(_UpdSensor):
+    # 0.3.6: the dashboard reads these live; kept out of history (size)
+    _unrecorded_attributes = frozenset({"preview"})
+
     _attr_icon = "mdi:package-up"
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_native_unit_of_measurement = "updates"
@@ -337,6 +340,10 @@ class WatchdogCountSensor(_WdSensor):
 
 
 class HealthProblemsSensor(_Sensor):
+    # 0.3.6: big lists for the dashboard – kept out of history (HA drops anything over 16 KB)
+    _unrecorded_attributes = frozenset({"problems", "repairs", "waiting", "back_to_normal_next_report", "table",
+                                        "next_report", "next_reminder"})
+
     """Integration problems: entries failing for at least Alert after."""
 
     _attr_icon = "mdi:alert-circle-outline"

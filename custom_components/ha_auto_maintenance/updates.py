@@ -131,7 +131,6 @@ REFRESH_WAIT = 300
 REFRESH_POLL = 30
 
 # Marketplace (HACS) update entities: "marketplace", or "hacs" on older installs
-HACS_PLATFORMS = MARKETPLACE_PLATFORMS
 
 
 # ---------------------------------------------------------------- helpers
@@ -252,7 +251,6 @@ class Updater:
         self._task: asyncio.Task | None = None
         self._stop_requested = False
         self._unsubs: list = []
-        self._last_unhealthy: list[str] = []
         self._exclusive = asyncio.Event()  # set = lanes may start items
         self._exclusive.set()
         self._busy_lanes: set[str] = set()
@@ -450,10 +448,13 @@ class Updater:
         now = dt_util.utcnow().isoformat()
         changed = False
         pending_now = set()
+        live_keys = set()
         for state in self.hass.states.async_all("update"):
             cls = self.classify(state.entity_id)
             if cls is None:
                 continue
+            if state.state == STATE_ON and state.attributes.get("latest_version"):
+                live_keys.add(self._age_key(state.entity_id, cls[0], cls[1], str(state.attributes["latest_version"])))
             if state.state != STATE_ON:
                 if state.state == STATE_OFF and waiting.pop(state.entity_id, None):
                     changed = True
@@ -468,6 +469,11 @@ class Updater:
             if state.entity_id not in waiting:
                 waiting[state.entity_id] = now
                 changed = True
+        # 0.3.6: forget versions that stopped waiting long ago (kept 60 days for the catch-up maths)
+        cutoff = (dt_util.utcnow() - timedelta(days=60)).isoformat()
+        for key in [k for k, t in seen.items() if k not in live_keys and str(t) < cutoff]:
+            seen.pop(key)
+            changed = True
         if changed:
             self.mgr.store.save()
 
@@ -1264,7 +1270,6 @@ class Updater:
             limit = dt_util.utcnow() + timedelta(minutes=int(self.options[CONF_HEALTH_WAIT]))
             while True:
                 bad = self.mgr.unhealthy_entities()
-                self._last_unhealthy = bad
                 if not bad:
                     ir.async_delete_issue(self.hass, DOMAIN, ISSUE_HEALTH_FAILED)
                     return True
@@ -1384,6 +1389,7 @@ class Updater:
         run.pop("halt", None)
         self.settle_timed_out(run)
         self._track_failures(run)
+        self.sweep_failures()
         self._add_history(run, reason)
         await self.mgr.store.flush()
         self._finish_summary(run, reason)
@@ -1442,6 +1448,28 @@ class Updater:
             return
         lines = [f"**{lane}**: {what}" for lane, what in sorted(self.lanes.items())]
         self.mgr.tracker.progress(self.kind, self.title, "\n".join(lines))
+
+    def sweep_failures(self) -> None:
+        """0.3.6: a "keeps failing" Repair also clears when the item no longer
+        needs it – updated by hand, removed, excluded or set to Off – not only
+        when a later run installs it."""
+        streaks = self.mgr.store.data.setdefault("fail_streak", {})
+        try:
+            plans = {p["name"]: p.get("plan", "") for p in self.preview()}
+        except Exception:  # noqa: BLE001 – never block startup on this
+            plans = {}
+        changed = False
+        for eid in list(streaks):
+            st = self.hass.states.get(eid)
+            if st is None or st.state != "on" or str(plans.get(eid, "")).startswith("skipped"):
+                streaks.pop(eid, None)
+                ir.async_delete_issue(self.hass, DOMAIN, f"{ISSUE_ITEM_FAILING}_{eid.replace('.', '_')}")
+                changed = True
+        core = self.hass.states.get("update.home_assistant_core_update")
+        if self.kind == UPD_OS and (core is None or core.state != "on"):
+            ir.async_delete_issue(self.hass, DOMAIN, ISSUE_CORE_FAILED)
+        if changed:
+            self.mgr.store.save()
 
     def _track_failures(self, run: dict) -> None:
         streaks = self.mgr.store.data.setdefault("fail_streak", {})

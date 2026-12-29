@@ -165,7 +165,12 @@ class IntegrationHealth:
     def slots(self, now: datetime) -> tuple[bool, bool]:
         """(report slot, weekly reminder slot) for this minute."""
         local = dt_util.as_local(now)
-        at_time = (local.hour, local.minute) == self._email_time()
+        hh, mm = self._email_time()
+        at_time = (local.hour, local.minute) == (hh, mm)
+        if not at_time and local.minute == mm and local.hour == hh + 1:
+            # 0.3.6: the report time didn't exist today (clocks went forward) – send an hour later
+            missed = local.replace(hour=hh, minute=mm, fold=0)
+            at_time = dt_util.as_local(dt_util.as_utc(missed)).hour != hh
         day = WEEKDAYS[local.weekday()]
         if self.schedule == HEALTH_HOURLY:
             report = local.minute == 0
@@ -229,6 +234,10 @@ class IntegrationHealth:
             return  # both Health watch switches off: no scheduled report
         report, reminder = self.slots(now)
         if report or reminder:
+            slot = f"{dt_util.as_local(now):%Y-%m-%d %H:%M}"
+            if self.data.get("last_slot") == slot:
+                return  # 0.3.6: the same local minute twice (clocks went back)
+            self.data["last_slot"] = slot
             kind = {HEALTH_HOURLY: "Hourly", HEALTH_WEEKLY: "Weekly"}.get(self.schedule, "Daily")
             if not report:
                 kind = "Weekly reminder"
@@ -578,13 +587,13 @@ class IntegrationHealth:
             report_at = self._next_at(now, None)
         reminder_at = self._next_at(now, o.get(CONF_HEALTH_REMINDER_DAY) or "mon") \
             if self.reminders == REMIND_WEEKLY else None
-        on = self.mgr.health_module or self.repairs_on
+        on = (self.mgr.health_module or self.repairs_on) and self.mgr.notifier.configured
 
         def rows(c: dict) -> dict:
             prob = lambda p: {"name": p["title"], "integration": self.mgr.integration_name(p["domain"]),  # noqa: E731
                               "state": STATE_LABELS.get(p["state"], p["state"]), "since": p["since"]}
             rep = lambda r: {"title": r["title"], "integration": self.mgr.integration_name(r["domain"]),  # noqa: E731
-                             "severity": r.get("severity"), "since": r["since"]}
+                             "severity": r.get("severity") or "warning", "since": r["since"]}
             out = {
                 "new": [prob(p) for p in c["new"]], "still": [prob(p) for p in c["still"]],
                 "back": [{"name": r["title"], "integration": self.mgr.integration_name(r["domain"]),
@@ -604,8 +613,9 @@ class IntegrationHealth:
         if reminder_at is not None:
             # by then everything open has been reported: the reminder repeats it all
             reminder = rows(self.contents(now, report_slot=False, reminder_slot=True))
-            reminder["still"] = report["new"] + reminder["still"]
-            reminder["still_repairs"] = report["new_repairs"] + reminder["still_repairs"]
+            if report_at <= reminder_at:  # the report goes first: its new items are "still failing" by then
+                reminder["still"] = report["new"] + reminder["still"]
+                reminder["still_repairs"] = report["new_repairs"] + reminder["still_repairs"]
             reminder["sends"] = on and bool(reminder["still"] or reminder["still_repairs"])
             reminder["at"] = reminder_at.isoformat()
             reminder["with_report"] = self.slots(reminder_at)[0]  # same minute as a report: one email
@@ -613,7 +623,7 @@ class IntegrationHealth:
 
     def build_report(
         self, kind: str, now: datetime | None = None, *, manual: bool = False,
-        report_slot: bool = True, reminder_slot: bool = False,
+        report_slot: bool = True, reminder_slot: bool = False, commit: bool = True,
     ) -> tuple[str, str] | None:
         """Subject and body, or None when there's nothing to say.
 
@@ -671,17 +681,28 @@ class IntegrationHealth:
             self.settings_line(),
             f"Change these on the {TITLE} device.",
         ]
-        # reported now: next time they're "still failing"; recoveries are done
+        # reported once it's sent (0.3.6: not before – a failed send keeps everything for next time)
+        self._sent = (now, new, new_rep, still, still_rep, include_main)
+        if commit:
+            self.mark_sent()
+        self.last_short = self._short(new, still, back, new_rep, still_rep, resolved, parts)
+        return subject, "\n".join(lines).rstrip()
+
+    def mark_sent(self) -> None:
+        """The last built report went out: next time its problems are "still
+        failing", its recoveries are done, and each item records when."""
+        if not getattr(self, "_sent", None):
+            return
+        now, new, new_rep, still, still_rep, include_main = self._sent
+        self._sent = None
         stamp = now.isoformat()
         for p in new:
-            if not p.get("fresh"):  # not yet past Alert after: the scheduled email still reports it
-                self.data["problems"][p["entry_id"]]["reported"] = True
-                self.data["problems"][p["entry_id"]]["emailed"] = stamp
+            if not p.get("fresh") and p["entry_id"] in self.data["problems"]:  # fresh: not past Alert after yet
+                self.data["problems"][p["entry_id"]].update(reported=True, emailed=stamp)
         for r in new_rep:
-            if not r.get("fresh"):
-                self.data["repairs"][r["key"]]["reported"] = True
-                self.data["repairs"][r["key"]]["emailed"] = stamp
-        for p in still:  # 0.3.5b5: when each item was last in an email
+            if not r.get("fresh") and r["key"] in self.data["repairs"]:
+                self.data["repairs"][r["key"]].update(reported=True, emailed=stamp)
+        for p in still:
             if p["entry_id"] in self.data["problems"]:
                 self.data["problems"][p["entry_id"]]["emailed"] = stamp
         for r in still_rep:
@@ -690,10 +711,8 @@ class IntegrationHealth:
         if include_main:
             self.data["recovered"] = []
             self.data["repairs_resolved"] = []
-        self.data["last_report"] = now.isoformat()
+        self.data["last_report"] = stamp
         self.mgr.store.save()
-        self.last_short = self._short(new, still, back, new_rep, still_rep, resolved, parts)
-        return subject, "\n".join(lines).rstrip()
 
     def _short(self, new, still, back, new_rep, still_rep, resolved, parts) -> str:
         """App version: what, and where (integration names)."""
@@ -720,12 +739,19 @@ class IntegrationHealth:
             return False
         await self.async_load_repair_titles()
         self.poll()
-        report = self.build_report(kind, manual=manual, report_slot=report_slot, reminder_slot=reminder_slot)
-        self.mgr.async_notify_entities()
+        report = self.build_report(kind, manual=manual, report_slot=report_slot, reminder_slot=reminder_slot,
+                                   commit=False)
         if report is None:
+            self.mgr.async_notify_entities()
             return False
         subject, body = report
-        self.mgr.tracker.log(f"Health report sent – {subject.removeprefix('Health report: ')}")
-        return await self.mgr.notifier.async_send(
+        sent = await self.mgr.notifier.async_send(
             subject, body, footer=False, short=self.last_short, kind="health_report", url="/config/repairs"
         )
+        if sent:
+            self.mark_sent()
+            self.mgr.tracker.log(f"Health report sent – {subject.removeprefix('Health report: ')}")
+        else:
+            self.mgr.tracker.log("Health report couldn't be sent – everything in it stays for the next one")
+        self.mgr.async_notify_entities()
+        return sent

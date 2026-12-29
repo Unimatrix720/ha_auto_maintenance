@@ -29,7 +29,6 @@ class UpdatingSensor(HamEntity, BinarySensorEntity):
 
     def __init__(self, mgr: Manager) -> None:
         super().__init__(mgr, DEV_CORE, "updating", "Updating", "updating")
-        self._unsub_states = None
 
     @property
     def is_on(self) -> bool:

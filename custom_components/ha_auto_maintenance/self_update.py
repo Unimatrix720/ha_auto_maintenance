@@ -154,5 +154,3 @@ def async_set_category(hass: HomeAssistant) -> bool:
     return True
 
 
-def loaded(hass: HomeAssistant) -> bool:
-    return any(st.attributes.get("id") == AUTOMATION_ID for st in hass.states.async_all("automation"))

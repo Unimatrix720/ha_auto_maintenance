@@ -136,7 +136,6 @@ REBOOT_HA = "ha"
 MODE_OFF = "off"
 MODE_NIGHT = "night"
 MODE_ANYTIME = "anytime"
-INT_MODES = [MODE_OFF, MODE_NIGHT, MODE_ANYTIME]
 MODE_LABELS = {MODE_OFF: "Off", MODE_NIGHT: "Night window", MODE_ANYTIME: "Any time"}
 
 SUMMARY_OFF = "off"
@@ -268,7 +267,6 @@ WD_DOWN_FOR = "down_for"
 WD_COOLDOWN = "cooldown"
 WD_MAX_PER_HOUR = "max_per_hour"
 WD_ESCALATE = "escalate"
-WD_ESCALATE_HOURS = "escalate_hours"
 WD_KIND = "kind"
 WD_KIND_ADDON = "addon"
 WD_KIND_INTEGRATION = "integration"
@@ -287,7 +285,6 @@ WD_DEFAULTS: dict = {
     WD_COOLDOWN: 10,
     WD_MAX_PER_HOUR: 3,
     WD_ESCALATE: False,
-    WD_ESCALATE_HOURS: 12,
     WD_WINDOW_HOURS: 1,
 }
 

@@ -79,7 +79,6 @@ def _num(lo: int, hi: int, unit: str | None = None) -> selector.NumberSelector:
     return selector.NumberSelector(cfg)
 
 
-DAY = _num(1, 28)
 TIME = selector.TimeSelector()
 BOOL = selector.BooleanSelector()
 

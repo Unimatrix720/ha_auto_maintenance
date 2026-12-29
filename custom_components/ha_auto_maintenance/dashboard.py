@@ -58,21 +58,29 @@ def _async_add(mgr: Manager) -> None:
     dashboards = _lovelace_dashboards(hass)
     if dashboards is None:
         _LOGGER.warning("Auto Maintenance dashboard: Home Assistant's dashboards aren't loaded – not added")
+        _issue(hass, "lovelace" in hass.config.components)  # loaded but moved: tell the user
         return
     existing = dashboards.get(URL)
-    if existing is not None and not isinstance(existing, HamDashboard):
+    if existing is not None and not _is_ours(existing):
         _LOGGER.warning("Auto Maintenance dashboard: a dashboard already uses /%s – not added", URL)
         return
     try:
         from homeassistant.components import frontend
         from homeassistant.components.frontend import DATA_PANELS
 
+        sig = _signature(mgr)
+        if existing is not None and URL in hass.data.get(DATA_PANELS, {}) and getattr(existing, "sig", None) == sig:
+            existing.mgr = mgr
+            mgr.dashboard = existing
+            _issue(hass, False)
+            return  # 0.3.6: nothing in the layout changed – the cards are live already
         if existing is None:
-            mgr.dashboard = HamDashboard(hass, mgr)
+            mgr.dashboard = _dashboard_class()(hass, mgr)
             dashboards[URL] = mgr.dashboard
         else:
             existing.mgr = mgr
             mgr.dashboard = existing
+        mgr.dashboard.sig = sig
         frontend.async_register_built_in_panel(
             hass,
             "lovelace",
@@ -84,15 +92,28 @@ def _async_add(mgr: Manager) -> None:
             update=URL in hass.data.get(DATA_PANELS, {}),
         )
         mgr.dashboard.refresh()
+        _issue(hass, False)
     except Exception:  # noqa: BLE001 – never let the dashboard stop the integration
         _LOGGER.exception("Auto Maintenance dashboard: couldn't be added")
+        _issue(hass, True)
+
+
+def _issue(hass, failed: bool) -> None:
+    """0.3.6: a Repair when Home Assistant wouldn't take the dashboard."""
+    from homeassistant.helpers import issue_registry as ir
+
+    if failed:
+        ir.async_create_issue(hass, DOMAIN, "dashboard_failed", is_fixable=False,
+                              severity=ir.IssueSeverity.WARNING, translation_key="dashboard_failed")
+    else:
+        ir.async_delete_issue(hass, DOMAIN, "dashboard_failed")
 
 
 @callback
 def async_remove_dashboard(mgr: Manager) -> None:
     hass = mgr.hass
     dashboards = _lovelace_dashboards(hass)
-    if dashboards is not None and isinstance(dashboards.get(URL), HamDashboard):
+    if dashboards is not None and _is_ours(dashboards.get(URL)):
         dashboards.pop(URL, None)
         try:
             from homeassistant.components import frontend
@@ -103,39 +124,66 @@ def async_remove_dashboard(mgr: Manager) -> None:
     mgr.dashboard = None
 
 
-def _base():
+_DASH_CLASS = None
+
+
+def _dashboard_class():
+    """Built on first use, so a change to Home Assistant's dashboard internals
+    can only cost the dashboard – never the integration (0.3.6)."""
+    global _DASH_CLASS  # noqa: PLW0603
+    if _DASH_CLASS is not None:
+        return _DASH_CLASS
     from homeassistant.components.lovelace.dashboard import LovelaceConfig
 
-    return LovelaceConfig
+    class HamDashboard(LovelaceConfig):
+        """A read-only (YAML-mode) dashboard built from the box's entities."""
+
+        def __init__(self, hass, mgr: Manager) -> None:
+            super().__init__(hass, URL, {"mode": "yaml", "title": TITLE, "icon": ICON,
+                                         "show_in_sidebar": True, "require_admin": True})
+            self.mgr = mgr
+            self.views = 7
+
+        @property
+        def mode(self) -> str:
+            return "yaml"
+
+        async def async_get_info(self) -> dict[str, Any]:
+            return {"mode": "yaml", "views": self.views}
+
+        def _build(self) -> dict[str, Any]:
+            cfg = build(self.mgr)
+            self.views = len(cfg["views"])
+            return cfg
+
+        async def async_load(self, force: bool) -> dict[str, Any]:
+            return self._build()
+
+        async def async_json(self, force: bool):
+            from homeassistant.helpers.json import json_bytes, json_fragment
+
+            return json_fragment(json_bytes(self._build()))
+
+        @callback
+        def refresh(self) -> None:
+            """Tell open browsers to reload the dashboard."""
+            self._config_updated()
+
+    _DASH_CLASS = HamDashboard
+    return HamDashboard
 
 
-class HamDashboard(_base()):  # type: ignore[misc]
-    """A read-only (YAML-mode) dashboard built from the box's entities."""
+def _is_ours(obj) -> bool:
+    return _DASH_CLASS is not None and isinstance(obj, _DASH_CLASS)
 
-    def __init__(self, hass, mgr: Manager) -> None:
-        super().__init__(hass, URL, {"mode": "yaml", "title": TITLE, "icon": ICON,
-                                     "show_in_sidebar": True, "require_admin": True})
-        self.mgr = mgr
 
-    @property
-    def mode(self) -> str:
-        return "yaml"
-
-    async def async_get_info(self) -> dict[str, Any]:
-        return {"mode": "yaml", "views": len(build(self.mgr)["views"])}
-
-    async def async_load(self, force: bool) -> dict[str, Any]:
-        return build(self.mgr)
-
-    async def async_json(self, force: bool):
-        from homeassistant.helpers.json import json_bytes, json_fragment
-
-        return json_fragment(json_bytes(build(self.mgr)))
-
-    @callback
-    def refresh(self) -> None:
-        """Tell open browsers to reload the dashboard."""
-        self._config_updated()
+def _signature(mgr: Manager) -> tuple:
+    """What the dashboard's layout depends on (values are live in the cards)."""
+    return (
+        tuple(sorted(mgr.entity_keys.items())),
+        tuple(sorted((w.subentry_id, w.name) for w in mgr.watchdogs.values())),
+        tuple(sorted(mgr.preferred_ids.items())),
+    )
 
 
 # ---------------------------------------------------------------- build
@@ -252,8 +300,18 @@ def _view(title: str, path: str, sections: list[dict], cols: int, **kw) -> dict:
 
 
 def _js(value) -> str:
-    """A Python value as a Jinja literal (JSON is valid Jinja)."""
-    return json.dumps(value, ensure_ascii=False)
+    """A Python value as a Jinja literal (JSON is valid Jinja; missing entities
+    become "" – JSON null isn't a Jinja word)."""
+    def clean(v):
+        if v is None:
+            return ""
+        if isinstance(v, dict):
+            return {k: clean(x) for k, x in v.items()}
+        if isinstance(v, list):
+            return [clean(x) for x in v]
+        return v
+
+    return json.dumps(clean(value), ensure_ascii=False)
 
 
 def build(mgr: Manager, url: str = URL, *, live: bool = True) -> dict[str, Any]:
@@ -386,7 +444,7 @@ def _coming(b: _B) -> str:
         "{% if ns.items %}",
         "| Update | Type | Version | Order | Plan |",
         "|:--|:--|:--|:-:|:--|",
-        "{% for i in ns.items %}| {{ i.name }} | {{ i.type }} | {{ i.version }} | {{ i.order if i.order is defined else '–' }}"
+        "{% for i in ns.items %}| {{ i.name | replace('|', '\\\\|') }} | {{ i.type }} | {{ i.version }} | {{ i.order if i.order is defined else '–' }}"
         " | {{ i.plan }} |",
         "{% endfor %}",
         "{% else %}Nothing pending – everything is up to date.{% endif %}",
@@ -427,12 +485,12 @@ def _problems(b: _B) -> str:
         _TITLE.format(icon="mdi:alert-octagon-outline", text="Problems & Repairs"),
         f"{{% set rows = state_attr('{problems}', 'table') or [] %}}",
         "{% set wd = " + _js(_watchdog_map(b)) + " %}",
-        "{% macro when(x) %}{{ as_timestamp(x, 0) | timestamp_custom('%b %-d %H:%M', true, '–') if x else '–' }}{% endmacro %}",
+        "{% macro when(x) %}{% set t = as_timestamp(x, none) if x else none %}{{ t | timestamp_custom('%b %-d %H:%M', true, '–') if t else '–' }}{% endmacro %}",
         "{% if rows %}",
         "| Item | Integration | Kind | State | Since | Down | Emailed | Status | Watchdog |",
         "|:--|:--|:--|:--|:--|:-:|:--|:--|:--|",
         "{% for x in rows %}{% set w = wd.get('entry:' ~ x.entry_id) or wd.get('domain:' ~ x.domain) %}"
-        "| {{ x.item }} | {{ x.integration }} | {{ x.kind }} | {{ x.state }} | {{ when(x.since) }} | {{ x.times }}× | "
+        "| {{ x.item | replace('|', '\\\\|') }} | {{ x.integration | replace('|', '\\\\|') }} | {{ x.kind }} | {{ x.state }} | {{ when(x.since) }} | {{ x.times }}× | "
         "{{ when(x.emailed) }} | {{ x.status }} | "
         "{% if w %}{% set l = states(w.last) if w.last else 'unknown' %}{{ w.name }} – last {{ w.noun }} "
         "{{ as_timestamp(l, none) | timestamp_custom('%b %-d %H:%M', true, l) if l not in ['unknown', 'unavailable'] else 'never' }}"
@@ -510,7 +568,7 @@ def _other(b: _B) -> dict:
         "| Integration | Order | Mode | Release age |",
         "|:--|:-:|:--|:-:|",
         "{% for x in ns.r | sort(attribute='n') | sort(attribute='o') %}"
-        "| {{ x.n }} | {{ x.o }} | {{ x.m }} | {{ x.a }} d |\n{% endfor %}",
+        "| {{ x.n | replace('|', '\\\\|') }} | {{ x.o }} | {{ x.m }} | {{ x.a }} d |\n{% endfor %}",
     ])
     return _view("Other Updates", "other", [
         _grid(
@@ -601,7 +659,7 @@ def _watchdogs(b: _B) -> dict:
         "{% set rows = " + _js(rows) + " %}",
         "| Watchdog | Type | Watching | Status | Last | Today |",
         "|:--|:--|:--|:--|:--|:-:|",
-        "{% for x in rows %}| {{ x.n }} | {{ x.t }} | {{ 'On' if is_state(x.on, 'on') else 'Off' }} | "
+        "{% for x in rows %}| {{ x.n | replace('|', '\\\\|') }} | {{ x.t }} | {{ 'On' if is_state(x.on, 'on') else 'Off' }} | "
         "{{ states(x.s) if x.s else '–' }} | "
         "{% set l = states(x.l) if x.l else 'unknown' %}"
         "{{ as_timestamp(l, none) | timestamp_custom('%b %-d %H:%M', true, l) if l not in ['unknown', 'unavailable'] else '–' }} | "
@@ -635,7 +693,7 @@ def _next_emails(problems: str, reminders: str | None) -> str:
         f"{{% set s = '{problems}' %}}",
         "{% set r = state_attr(s, 'next_report') or {} %}{% set w = state_attr(s, 'next_reminder') %}",
         "{% set wait = state_attr(s, 'waiting') or [] %}",
-        "{% macro when(x) %}{{ as_timestamp(x, 0) | timestamp_custom('%b %-d %H:%M', true, '?') }}{% endmacro %}",
+        "{% macro when(x) %}{% set t = as_timestamp(x, none) if x else none %}{{ t | timestamp_custom('%b %-d %H:%M', true, '–') if t else '–' }}{% endmacro %}",
         "{% macro at(x) %}{{ as_timestamp(x, 0) | timestamp_custom('%a %b %-d at %H:%M', true, '?') }}{% endmacro %}",
         "{% macro prob(x) %}- **{{ x.name }}** ({{ x.integration }}) – {{ x.state }} since {{ when(x.since) }}{% endmacro %}",
         "{% macro rep(x) %}- 🛠 **{{ x.title }}** ({{ x.integration }}) – since {{ when(x.since) }}{% endmacro %}",
@@ -690,7 +748,7 @@ def _email_health(b: _B) -> dict:
         "{% for x in p %}",
         "- **{{ x.name }}** ({{ x.integration }}) – {{ x.state }}{% endfor %}",
         "{% for x in r %}",
-        "- 🛠 **{{ x.title }}** ({{ x.integration }}) – {{ x.severity }}{% endfor %}",
+        "- 🛠 **{{ x.title }}** ({{ x.integration }}) – {{ x.severity or 'warning' }}{% endfor %}",
     ])
     weekly = ("select", "health_report_schedule", "Weekly")
     rem_weekly = ("select", "health_reminders", "Weekly")
@@ -818,6 +876,9 @@ def export_link(mgr: Manager, url: str = EXPORT_URL) -> str:
     links = mgr.hass.data.setdefault(f"{DOMAIN}_yaml_links", {})
     for tok in [t for t, (_u, exp) in links.items() if exp < now]:
         links.pop(tok)
+    for tok, (u, exp) in links.items():  # 0.3.6: reuse a link with most of its hour left
+        if u == url and exp - now > EXPORT_TTL - 300:
+            return f"{EXPORT_PATH}?token={tok}"
     token = secrets.token_urlsafe(16)
     links[token] = (url, now + EXPORT_TTL)
     return f"{EXPORT_PATH}?token={token}"

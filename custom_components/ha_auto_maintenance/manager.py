@@ -330,6 +330,26 @@ class Manager:
         return self.watchdog_module
 
     # -------------------------------------------------------------- setup
+    def prune_watchdog_data(self) -> None:
+        """0.3.6: remembered state and Repairs of watchdogs that were deleted."""
+        from homeassistant.helpers import issue_registry as ir
+
+        valid = {sub.subentry_id for sub in self.entry.subentries.values() if sub.subentry_type == SUBENTRY_WATCHDOG}
+        data = self.store.data
+        changed = False
+        for key in [k for k in data.get("watchdogs", {}) if k not in valid]:
+            data["watchdogs"].pop(key)
+            changed = True
+        for key in [k for k in data.get("switches", {}) if k.startswith("watchdog_") and k[9:] not in valid]:
+            data["switches"].pop(key)
+            changed = True
+        for dom, issue_id in list(ir.async_get(self.hass).issues):
+            if dom == DOMAIN and issue_id.startswith(("watchdog_limit_", "watchdog_integration_limit_")) \
+                    and issue_id.rsplit("_", 1)[-1] not in valid:
+                ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+        if changed:
+            self.store.save()
+
     async def async_setup(self) -> None:
         await self.store.async_load()
         from .migrate import migrate_store
