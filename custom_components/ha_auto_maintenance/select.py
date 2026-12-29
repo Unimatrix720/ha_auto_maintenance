@@ -6,6 +6,7 @@ from homeassistant.components.select import SelectEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.util import slugify
 
 from . import HamConfigEntry
@@ -53,6 +54,9 @@ async def async_setup_entry(
     if mgr.module_on(UPD_OTHER):
         for domain in mgr.integration_domains():
             entities.append(IntegrationModeSelect(mgr, domain))
+        entities.append(OtherPicker(mgr))
+    if mgr.watchdog_module and mgr.watchdogs:
+        entities.append(WatchdogPicker(mgr))
     entities += [  # Email & Health device (always there)
         LabelSelect(mgr, SwitchSetting(CONF_IHN_WATCH, DEV_IHN, "Health – Watch mode", "health_watch_mode",
                                        "mdi:format-list-checks"), IHN_WATCH_LABELS),
@@ -115,3 +119,76 @@ class IntegrationModeSelect(HamEntity, SelectEntity):
             if label == option:
                 self.mgr.async_set_integration_option(CONF_OTHER_INT_MODE, self.int_domain, key)
                 return
+
+
+class _Picker(HamEntity, SelectEntity, RestoreEntity):
+    """Dashboard picker: which item's settings the dashboard shows. Only
+    remembered for the dashboard – it changes nothing on its own."""
+
+    _domain = "select"
+    _attr_entity_category = EntityCategory.CONFIG
+    _picked: str | None = None
+
+    def _labels(self) -> list[str]:
+        raise NotImplementedError
+
+    @property
+    def options(self) -> list[str]:
+        return self._labels() or ["–"]
+
+    @property
+    def current_option(self) -> str | None:
+        opts = self.options
+        return self._picked if self._picked in opts else opts[0]
+
+    async def async_select_option(self, option: str) -> None:
+        self._picked = option
+        self.async_write_ha_state()
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        if (last := await self.async_get_last_state()) is not None:
+            self._picked = last.state
+
+
+class OtherPicker(_Picker):
+    """Other Updates – Dashboard – Edit: Add-ons, Marketplace or an integration."""
+
+    _attr_icon = "mdi:form-select"
+
+    def __init__(self, mgr) -> None:
+        super().__init__(mgr, DEV_OTHER, "dash_other_pick", "Dashboard – Edit", "other_dashboard_edit")
+
+    def _labels(self) -> list[str]:
+        return [label for label, _ in other_items(self.mgr)]
+
+
+class WatchdogPicker(_Picker):
+    """Utilities – Watchdogs – Dashboard – Edit: one watchdog."""
+
+    _attr_icon = "mdi:dog-service"
+
+    def __init__(self, mgr) -> None:
+        super().__init__(mgr, DEV_UTILITIES, "dash_wd_pick", "Watchdogs – Dashboard – Edit", "watchdog_dashboard_edit")
+
+    def _labels(self) -> list[str]:
+        return sorted((wd.name for wd in self.mgr.watchdogs.values()), key=str.lower)
+
+
+def other_items(mgr) -> list[tuple[str, str | None]]:
+    """(label, integration domain or None) in run order, then by name.
+    Add-ons and Marketplace are listed by their own order."""
+    from .const import CONF_OTHER_ADDON_ORDER, CONF_OTHER_INT_ORDER, CONF_OTHER_MARKETPLACE_ORDER, default_int_order
+
+    o = mgr.options
+    orders = o.get(CONF_OTHER_INT_ORDER) or {}
+    items = [
+        (int(o.get(CONF_OTHER_ADDON_ORDER) or 1), "Add-ons", None),
+        (int(o.get(CONF_OTHER_MARKETPLACE_ORDER) or 1), "Marketplace", None),
+    ]
+    items += [
+        (int(orders.get(d, default_int_order(d))), mgr.integration_name(d), d)
+        for d in mgr.integration_domains()
+    ]
+    items.sort(key=lambda i: (i[0], i[1].lower()))
+    return [(label, d) for _, label, d in items]

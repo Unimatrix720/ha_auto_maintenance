@@ -34,7 +34,9 @@ BACKUP = 8
 
 def _opts(**kw):
     o = dict(DEFAULT_OPTIONS)
-    o.update({"other_pause": 0, "os_age": 0})
+    # older tests were written with release age 0 and Any time 5 days (0.3.5b2 new-install defaults: 1 and 7)
+    o.update({"other_pause": 0, "os_age": 0, "other_addon_age": 0, "other_marketplace_age": 0,
+              "other_int_age_default": 0, "other_anytime_days": 5})
     o.update(kw)
     return o
 

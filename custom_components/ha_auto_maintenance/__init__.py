@@ -49,6 +49,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: HamConfigEntry) -> bool:
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     _remove_stale(hass, entry, manager)
     manager.platforms_ready = True
+    from .dashboard import async_sync_dashboard
+
+    async_sync_dashboard(manager)
     entry.async_on_unload(entry.add_update_listener(_async_entry_updated))
     return True
 
@@ -82,6 +85,9 @@ ENTITY_ID_RENAMES = {
     ("switch", "notify_watchdogs"): "notifications_watchdogs",
     ("switch", "health_check"): "runs_health_check",
     ("number", "health_wait"): "runs_health_wait",
+    # 0.1.x names, never moved until 0.3.5b2
+    ("switch", "update_health_check"): "runs_health_check",
+    ("number", "update_health_wait"): "runs_health_wait",
     ("number", "max_resumes"): "runs_max_resumes",
     ("switch", "os_core"): "os_core_update",
     ("switch", "os_os"): "os_os_update",
@@ -184,6 +190,15 @@ def _keep_pre_032_defaults(hass: HomeAssistant, entry: ConfigEntry) -> None:
         return
     modes = dict(opts.get(CONF_OTHER_INT_MODE) or {})
     orders = dict(opts.get(CONF_OTHER_INT_ORDER) or {})
+    if version < 7:  # set up before 0.3.5b2: keep release ages 0 and Any time 5 days (new: 1 and 7)
+        from .const import CONF_OTHER_ADDON_AGE, CONF_OTHER_ANYTIME_DAYS, CONF_OTHER_INT_AGE_DEFAULT, CONF_OTHER_MARKETPLACE_AGE
+
+        opts.setdefault(CONF_OTHER_ADDON_AGE, 0)
+        opts.setdefault(CONF_OTHER_MARKETPLACE_AGE, 0)
+        opts.setdefault(CONF_OTHER_ANYTIME_DAYS, 5)
+        opts.setdefault(CONF_OTHER_INT_AGE_DEFAULT, 0)
+        if version >= 2:  # 0.3.2+ boxes ran OS release age 0 (older ones are pinned to 3 below)
+            opts.setdefault(CONF_OS_AGE, 0)
     if version < 6:  # set up before 0.3.5: keep its Alert after (the default was 30 min)
         opts.setdefault("ihn_after", 30)
     if version < 5:  # set up before 0.3.4b2: keep alerts flowing, keep the health report as it was

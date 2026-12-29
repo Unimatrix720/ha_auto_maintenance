@@ -51,6 +51,7 @@ from .const import (
     CONF_OTHER_MARKETPLACE_AGE,
     CONF_OTHER_MARKETPLACE_ORDER,
     CONF_OTHER_INT_AGE,
+    CONF_OTHER_INT_AGE_DEFAULT,
     CONF_OTHER_INT_MODE,
     CONF_OTHER_INT_ORDER,
     default_int_mode,
@@ -173,7 +174,7 @@ def reboot_near_updates(options: dict) -> bool:
             stop += timedelta(days=1)
         stop += timedelta(days=int(options.get(f"{kind}_{K_RETRY}", 0)))
         if kind == UPD_OTHER and options.get(CONF_OTHER_INT_MODE) and MODE_ANYTIME in options[CONF_OTHER_INT_MODE].values():
-            stop = max(stop, start + timedelta(days=int(options.get(CONF_OTHER_ANYTIME_DAYS, 5))))
+            stop = max(stop, start + timedelta(days=int(options.get(CONF_OTHER_ANYTIME_DAYS, 7))))
         if start - timedelta(hours=24) <= rb <= stop + timedelta(hours=24):
             return True
     return False
@@ -403,7 +404,7 @@ class Updater:
             return int(o[CONF_OTHER_ADDON_AGE])
         if group == GROUP_MARKETPLACE:
             return int(o[CONF_OTHER_MARKETPLACE_AGE])
-        return int((o.get(CONF_OTHER_INT_AGE) or {}).get(domain, 0))
+        return int((o.get(CONF_OTHER_INT_AGE) or {}).get(domain, o.get(CONF_OTHER_INT_AGE_DEFAULT, 0)))
 
     @property
     def installing_groups(self) -> set[str]:

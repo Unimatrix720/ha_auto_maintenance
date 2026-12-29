@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.5b2
+
+Adds to 0.3.5b1:
+
+- **Auto Maintenance dashboard** in the sidebar (wrench-clock icon), admins only. Built by the integration from what the box has, so new integrations, watchdogs and renamed entity IDs show up by themselves. Pages: overview (status, areas, actions, *Settings at a glance* and *What's next* tables), OS Updates, Other Updates, Reboot, Watchdogs, Email & Health and System, each with short help text. Turn it off with **Dashboard – Show in sidebar** (main device, on by default).
+- **Other Updates page:** one table of add-ons, Marketplace and every integration, sorted by order then name (Order, Mode, Release age), with a picker above it – pick one to change its settings.
+- **Watchdogs page:** a table of every watchdog (type, watching, status, last reload / restart, today) with the same picker.
+- **New pickers:** *Other Updates – Dashboard – Edit* and *Utilities – Watchdogs – Dashboard – Edit*. They only choose what the dashboard shows.
+- **New-install defaults:** minimum release age **1 day** for OS, add-ons, Marketplace and integrations, so the heads-up email the day before matches what installs; **Any time keeps going for 7 days**. Existing installs keep theirs (0 days and 5 days).
+- **Fix – boxes first set up on 0.1.x** kept `…_update_health_check` and `…_update_health_wait`; they move to `…_runs_health_check` and `…_runs_health_wait` like everyone else's (only if you never renamed them).
+
 ## 0.3.5b1
 
 - **Fix – an integration that keeps retrying sent a health email every day.** It was "back to normal" for a minute between retries, so each new failure was reported as a new problem. Now something is only back to normal once it has stayed working for *Health – Alert after*; failing again before then is the same problem (first start time kept, reported as new once, then only with reminders). Repairs that are cleared and raised again work the same way.

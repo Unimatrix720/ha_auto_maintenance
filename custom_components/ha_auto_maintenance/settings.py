@@ -14,6 +14,7 @@ from .const import (
     CONF_EMAIL_HEADSUP,
     CONF_EMAIL_HEADSUP_TIME,
     CONF_EMAIL_WD_REBOOT,
+    CONF_DASHBOARD,
     CONF_HEALTH_CHECK,
     CONF_IHN_AFTER,
     CONF_OTHER_FOLLOW_HOURS,
@@ -144,6 +145,7 @@ NUMBERS = [
 SWITCHES = [
     # main
     SwitchSetting(CONF_HEALTH_CHECK, DEV_CORE, "Runs – Health check after each update", "runs_health_check", "mdi:heart-pulse", module="updates"),
+    SwitchSetting(CONF_DASHBOARD, DEV_CORE, "Dashboard – Show in sidebar", "dashboard", "mdi:wrench-clock"),
     SwitchSetting(CONF_NOTIFY, DEV_CORE, "Notifications – Progress", "notifications_progress", "mdi:bell-ring-outline"),
     SwitchSetting(CONF_KEEP_SUMMARY, DEV_CORE, "Notifications – Keep summary", "notifications_keep_summary", "mdi:text-box-check-outline"),
     SwitchSetting(CONF_NOTIFY_WATCHDOGS, DEV_CORE, "Notifications – Watchdogs", "notifications_watchdogs", "mdi:dog-service", module="watchdogs"),

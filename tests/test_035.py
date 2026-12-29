@@ -119,4 +119,4 @@ async def test_alert_after_default_60_new_installs_only(hass: HomeAssistant) -> 
     box.add_to_hass(hass)
     assert await hass.config_entries.async_setup(box.entry_id)
     await hass.async_block_till_done()
-    assert box.options["ihn_after"] == 30 and box.options["defaults_version"] == 6
+    assert box.options["ihn_after"] == 30 and box.options["defaults_version"] == 7

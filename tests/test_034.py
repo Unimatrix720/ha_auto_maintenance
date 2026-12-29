@@ -58,7 +58,7 @@ async def test_upgrade_keeps_what_the_box_had(hass: HomeAssistant) -> None:
     assert o["ihn_repairs"] is True  # repairs were reported with the module on
     assert o["email_heads_up_time"] == "07:00:00"  # its old default, not 07:30
     assert o["other_int_order"] == {}  # 0.3.3 box: nothing pinned to 0.3.2 values (esphome stays on 2)
-    assert o["defaults_version"] == 6
+    assert o["defaults_version"] == 7
 
 
 async def test_upgrade_module_off_means_repairs_off(hass: HomeAssistant) -> None:

@@ -140,6 +140,8 @@ class Manager:
         self._network_busy_since: dict[str, object] = {}
         self.platforms_ready = False
         self.created_unique_ids: set[tuple[str, str]] = set()  # (domain, unique id)
+        self.entity_keys: dict[tuple[str, str], str] = {}  # (domain, preferred object id) -> unique id
+        self.dashboard = None  # dashboard.HamDashboard while it's in the sidebar
         self.platforms_ok: set[str] = set()
         self.self_update_status: str | None = None
         self.watchdogs: dict[str, Watchdog] = {}
@@ -194,6 +196,9 @@ class Manager:
             wd.refresh_notice()
         self._check_schedule_clash()
         self.async_notify_entities()
+        from .dashboard import async_sync_dashboard
+
+        async_sync_dashboard(self)
         return True
 
     @callback
@@ -424,6 +429,9 @@ class Manager:
             upd.catch_up_missed()
 
     async def async_unload(self) -> None:
+        from .dashboard import async_remove_dashboard
+
+        async_remove_dashboard(self)
         for unsub in self._unsubs:
             unsub()
         self._unsubs.clear()

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "ha_auto_maintenance"
 NAME = "HA Auto Maintenance"
-VERSION = "0.3.5b1"
+VERSION = "0.3.5b2"
 
 SIGNAL_UPDATE = f"{DOMAIN}_update"
 STORAGE_VERSION = 1
@@ -115,6 +115,8 @@ CONF_OTHER_MARKETPLACE_AGE = "other_marketplace_age"
 CONF_OTHER_MARKETPLACE_ORDER = "other_marketplace_order"
 CONF_OTHER_INT_MODE = "other_int_mode"  # {integration domain: off/night/anytime}
 CONF_OTHER_INT_AGE = "other_int_age"  # {integration domain: days}
+CONF_OTHER_INT_AGE_DEFAULT = "other_int_age_default"
+CONF_DASHBOARD = "dashboard"  # 0.3.5b2: built-in admin dashboard in the sidebar  # age for an integration not set yet
 CONF_OTHER_INT_ORDER = "other_int_order"  # {integration domain: 1..10}
 CONF_OTHER_ANYTIME_DAYS = "other_anytime_days"
 CONF_OTHER_TIMEOUT = "other_timeout"
@@ -151,7 +153,7 @@ CONF_OTHER_FOLLOW_OS = "other_follow_os"
 CONF_OTHER_FOLLOW_HOURS = "other_follow_hours"
 # 0.3.2 changed defaults; boxes set up before keep what they had (see __init__)
 CONF_DEFAULTS_VERSION = "defaults_version"
-DEFAULTS_VERSION = 6
+DEFAULTS_VERSION = 7
 # Zigbee / Z-Wave / Matter networks: slow OTAs – any time, after everything else
 SLOW_NETWORK_DOMAINS = ("mqtt", "zha", "zwave_js", "matter")
 
@@ -224,7 +226,7 @@ DEFAULT_OPTIONS: dict = {
     CONF_OS_CORE: True,
     CONF_OS_CORE_BACKUP: True,
     CONF_OS_OS: True,
-    CONF_OS_AGE: 0,
+    CONF_OS_AGE: 1,
     "other_day": 26,
     "other_start": "03:00:00",
     "other_stop": "07:00:00",
@@ -232,18 +234,20 @@ DEFAULT_OPTIONS: dict = {
     "other_catchup": 2,
     CONF_OTHER_ADDONS: True,
     CONF_OTHER_ADDON_BACKUP: True,
-    CONF_OTHER_ADDON_AGE: 0,
+    CONF_OTHER_ADDON_AGE: 1,
     CONF_OTHER_ADDON_ORDER: 1,
     CONF_OTHER_MARKETPLACE: True,
-    CONF_OTHER_MARKETPLACE_AGE: 0,
+    CONF_OTHER_MARKETPLACE_AGE: 1,
     CONF_OTHER_MARKETPLACE_ORDER: 3,
     CONF_OTHER_FOLLOW_OS: True,
     CONF_OTHER_FOLLOW_HOURS: 2,
     CONF_DEFAULTS_VERSION: DEFAULTS_VERSION,
     CONF_OTHER_INT_MODE: {},
     CONF_OTHER_INT_AGE: {},
+    CONF_OTHER_INT_AGE_DEFAULT: 1,
+    CONF_DASHBOARD: True,
     CONF_OTHER_INT_ORDER: {},
-    CONF_OTHER_ANYTIME_DAYS: 5,
+    CONF_OTHER_ANYTIME_DAYS: 7,
     CONF_OTHER_TIMEOUT: 30,
     CONF_OTHER_PAUSE: 30,
     CONF_OTHER_REBOOT: True,

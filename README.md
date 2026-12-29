@@ -22,6 +22,7 @@ Everything is set up in the UI. Nothing goes in `configuration.yaml`. The integr
 2. [Installation](#installation)
 3. [First setup](#first-setup)
 4. [Devices](#devices)
+   - [Dashboard](#dashboard)
 5. [Settings](#settings)
 6. [How updates run](#how-updates-run)
 7. [Release age and catch-up](#release-age-and-catch-up)
@@ -81,6 +82,17 @@ Setup is one click. Defaults (change any time on the device pages):
 
 Entity IDs all start with `ha_auto_maintenance_`, so they're easy to filter.
 
+### Dashboard
+
+**Auto Maintenance** (wrench-clock icon) is in the sidebar for admins. It's built from what this box has, so new integrations and watchdogs show up by themselves – nothing to paste or regenerate.
+
+- **Overview:** status, area pages, action buttons, *Settings at a glance* and *What's next* (every pending update and what the next run will do with it).
+- **Other Updates:** schedule and *Now* on the left; on the right a table of add-ons, Marketplace and every integration (sorted by order, then name) and a picker – pick one to change its mode, order and release age.
+- **Watchdogs:** a table of every watchdog and the same kind of picker.
+- **OS Updates, Reboot, Email & Health, System:** every setting, with short help text.
+
+New releases default to a 1-day release age (new installs; existing installs keep theirs) so the heads-up email the day before lists what actually installs. Turn the dashboard off with *Dashboard – Show in sidebar*. The two pickers (*Dashboard – Edit*) only choose what the dashboard shows.
+
 ---
 
 ## Settings
@@ -91,6 +103,7 @@ Settings live on the device they belong to, under **Configuration**. They save t
 
 | Setting | Default | What it does |
 |---|---|---|
+| Dashboard – Show in sidebar | On | The [Auto Maintenance dashboard](#dashboard) (admins only) |
 | Runs – Health check after each update | On | See [Health checks](#health-checks) |
 | Runs – Health wait time | 5 min | How long health entities get to come back |
 | Runs – Maximum resume attempts | 3 | How often a run may continue after an *unplanned* restart (planned Core / OS / add-on and Marketplace reboots don't count) |
@@ -106,7 +119,7 @@ Settings live on the device they belong to, under **Configuration**. They save t
 | Schedule – Start time / Stop-by time | 01:00 / 03:00 | Nothing new starts after stop-by |
 | Schedule – Retry nights | 1 | Following nights that continue an unfinished run |
 | Core – Update / Core – Back up first / OS – Update | On / On / On | |
-| Release age – Minimum | 0 days | See [Release age](#release-age-and-catch-up) |
+| Release age – Minimum | 1 day | See [Release age](#release-age-and-catch-up) |
 | Release age – Catch-up (× age) | 2 | 0 = never |
 | **Schedule – Reset this month's run** (button) | | Forgets this month's run so the schedule fires again at the Day / Start time set now – e.g. after changing the time for a test. A start time that has already passed today isn't caught up; it waits for the next start. Does nothing while a run is going (press Stop first). History is kept. |
 
@@ -119,14 +132,14 @@ The Supervisor is never touched – it updates itself.
 | Schedule – Day / Start / Stop-by / Retry nights | 26 / 03:00 / 07:00 / 1 | Night window |
 | **Schedule – Follow OS Updates** | On | Changing OS Updates' day or start time moves Other Updates to OS start + *Hours after OS Updates*; stop-by moves too, keeping the same window length. Past midnight it moves to the next day – but never past the 28th (on the 28th it stays put and the logbook says so). Changing Other Updates' own day or start time turns this off. Every move is in the logbook |
 | **Schedule – Hours after OS Updates** | 2 h | 0–12 |
-| Add-ons – Update / Back up first / Minimum release age | On / On / 0 | |
+| Add-ons – Update / Back up first / Minimum release age | On / On / 1 day | |
 | **Add-ons – Order** | 1 | Stage 1–10 for all add-ons (see *How updates run*) |
-| Marketplace – Update / Minimum release age | On / 0 | Marketplace (HACS) items; they show as `marketplace` or `hacs` – both work. This integration itself is always skipped |
+| Marketplace – Update / Minimum release age | On / 1 day | Marketplace (HACS) items; they show as `marketplace` or `hacs` – both work. This integration itself is always skipped |
 | **Marketplace – Order** | 3 | Stage 1–10 for all Marketplace items |
 | **Integrations – *name* mode** (one per integration) | *Any time* for Zigbee2MQTT (MQTT), ZHA, Z-Wave JS and Matter; *Night window* for the rest | **Off** never updated · **Night window** only between start and stop-by (and retry nights) · **Any time** keeps going around the clock after stop-by |
-| **Integrations – *name* age** (one per integration) | 0 days | Minimum release age for that integration |
+| **Integrations – *name* age** (one per integration) | 1 day | Minimum release age for that integration |
 | **Integrations – *name* order** (one per integration) | 4 for MQTT, ZHA, Z-Wave JS and Matter; 2 for ESPHome; 1 for the rest | Stage 1–10. **Every integration in a lower order is finished before a higher order starts** (see below) |
-| Run – Any time keeps going for | 5 days | How long *Any time* items keep going after the start; the rest waits for next month |
+| Run – Any time keeps going for | 7 days | How long *Any time* items keep going after the start; the rest waits for next month |
 | Release age – Catch-up (× age) | 2 | 0 = never |
 | **Schedule – Reset this month's run** (button) | | Same as on OS Updates |
 | Run – Timeout per item / Run – Pause between items | 30 min / 30 s | |
