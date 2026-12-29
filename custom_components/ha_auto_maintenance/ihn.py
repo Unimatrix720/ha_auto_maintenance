@@ -521,6 +521,39 @@ class IntegrationHealth:
         return {"new": new, "still": still, "back": back, "new_repairs": new_rep,
                 "still_repairs": still_rep, "resolved": resolved}
 
+    def table(self, now: datetime | None = None) -> list[dict]:
+        """Every tracked problem and repair for the dashboard's Problems &
+        Repairs table – including ones still under Alert after (Waiting)
+        and ones working again but not for long enough yet (Recovering)."""
+        now = now or dt_util.utcnow()
+
+        def status(item: dict) -> str:
+            if "ok_since" in item:
+                return "Recovering"
+            if not self.qualified(item, now):
+                return "Waiting"
+            return "Emailed" if item.get("reported") else "New"
+
+        rows = []
+        if self.mgr.ihn_module:
+            for eid, p in self.data["problems"].items():
+                rows.append({
+                    "item": p["title"], "integration": self.mgr.integration_name(p["domain"]), "domain": p["domain"],
+                    "entry_id": eid, "kind": "Problem", "state": STATE_LABELS.get(p["state"], p["state"]),
+                    "since": p["since"], "times": int(p.get("times", 1)), "emailed": p.get("emailed"),
+                    "status": status(p),
+                })
+        if self.repairs_on:
+            for r in self.data["repairs"].values():
+                rows.append({
+                    "item": r["title"], "integration": self.mgr.integration_name(r["domain"]), "domain": r["domain"],
+                    "entry_id": None, "kind": "Repair", "state": r.get("severity") or "",
+                    "since": r["since"], "times": int(r.get("times", 1)), "emailed": r.get("emailed"),
+                    "status": status(r),
+                })
+        rows.sort(key=lambda r: r["since"])
+        return rows
+
     def _next_at(self, now: datetime, day: str | None) -> datetime:
         """Next report time (local), on a weekday when day is given."""
         local = dt_util.as_local(now)
@@ -639,12 +672,21 @@ class IntegrationHealth:
             f"Change these on the {TITLE} device.",
         ]
         # reported now: next time they're "still failing"; recoveries are done
+        stamp = now.isoformat()
         for p in new:
             if not p.get("fresh"):  # not yet past Alert after: the scheduled email still reports it
                 self.data["problems"][p["entry_id"]]["reported"] = True
+                self.data["problems"][p["entry_id"]]["emailed"] = stamp
         for r in new_rep:
             if not r.get("fresh"):
                 self.data["repairs"][r["key"]]["reported"] = True
+                self.data["repairs"][r["key"]]["emailed"] = stamp
+        for p in still:  # 0.3.5b5: when each item was last in an email
+            if p["entry_id"] in self.data["problems"]:
+                self.data["problems"][p["entry_id"]]["emailed"] = stamp
+        for r in still_rep:
+            if r["key"] in self.data["repairs"]:
+                self.data["repairs"][r["key"]]["emailed"] = stamp
         if include_main:
             self.data["recovered"] = []
             self.data["repairs_resolved"] = []

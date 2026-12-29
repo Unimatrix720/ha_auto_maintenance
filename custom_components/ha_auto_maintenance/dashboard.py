@@ -308,7 +308,8 @@ def _overview(b: _B, os_on: bool, other_on: bool) -> dict:
         b.act("reboot_now", "Reboot", "mdi:restart-alert", "Reboot now?", 12),
     )
     tables = _grid(_md(_glance(b), grid_options={"columns": 24}),
-                   _md(_coming(b), grid_options={"columns": 24}), span=4)
+                   _md(_coming(b), grid_options={"columns": 24}),
+                   _md(_problems(b), grid_options={"columns": 24}), span=4)
     return _view(TITLE, "overview", [status, _grid(areas), actions, tables], 4, icon=ICON)
 
 
@@ -389,6 +390,55 @@ def _coming(b: _B) -> str:
         " | {{ i.plan }} |",
         "{% endfor %}",
         "{% else %}Nothing pending – everything is up to date.{% endif %}",
+    ])
+
+
+def _watchdog_map(b: _B) -> dict[str, dict]:
+    """Which watchdog looks after an integration: by config entry (integration
+    watchdogs) and by integration domain (both kinds)."""
+    out: dict[str, dict] = {}
+    if not b.mgr.watchdog_module:
+        return out
+    for wd in b.mgr.watchdogs.values():
+        slug = slugify(wd.name)
+        noun = "reload" if wd.kind != "addon" else "restart"
+        info = {"name": wd.name, "noun": noun, "last": b.eid("sensor", f"watchdog_{slug}_last_{noun}")}
+        domain = None
+        if wd.kind != "addon":
+            entry = b.mgr.hass.config_entries.async_get_entry(getattr(wd, "config_entry_id", ""))
+            if entry is not None:
+                out[f"entry:{entry.entry_id}"] = info
+                domain = entry.domain
+        else:
+            ent = b.reg.async_get(getattr(wd, "entity_id", "") or "")
+            domain = ent.platform if ent else None
+        if domain:
+            out.setdefault(f"domain:{domain}", info)
+    return out
+
+
+def _problems(b: _B) -> str:
+    """Problems & Repairs: everything the health report is tracking."""
+    problems = b.eid("sensor", "health_problems")
+    if not problems:
+        return _TITLE.format(icon="mdi:alert-octagon-outline", text="Problems & Repairs") + \
+            "\nTurn on Email & Health → Watch integrations or Watch repairs to track them here."
+    return "\n".join([
+        _TITLE.format(icon="mdi:alert-octagon-outline", text="Problems & Repairs"),
+        f"{{% set rows = state_attr('{problems}', 'table') or [] %}}",
+        "{% set wd = " + _js(_watchdog_map(b)) + " %}",
+        "{% macro when(x) %}{{ as_timestamp(x, 0) | timestamp_custom('%b %-d %H:%M', true, '–') if x else '–' }}{% endmacro %}",
+        "{% if rows %}",
+        "| Item | Integration | Kind | State | Since | Down | Emailed | Status | Watchdog |",
+        "|:--|:--|:--|:--|:--|:-:|:--|:--|:--|",
+        "{% for x in rows %}{% set w = wd.get('entry:' ~ x.entry_id) or wd.get('domain:' ~ x.domain) %}"
+        "| {{ x.item }} | {{ x.integration }} | {{ x.kind }} | {{ x.state }} | {{ when(x.since) }} | {{ x.times }}× | "
+        "{{ when(x.emailed) }} | {{ x.status }} | "
+        "{% if w %}{% set l = states(w.last) if w.last else 'unknown' %}{{ w.name }} – last {{ w.noun }} "
+        "{{ as_timestamp(l, none) | timestamp_custom('%b %-d %H:%M', true, l) if l not in ['unknown', 'unavailable'] else 'never' }}"
+        "{% else %}–{% endif %} |",
+        "{% endfor %}",
+        "{% else %}No problems or repairs right now.{% endif %}",
     ])
 
 

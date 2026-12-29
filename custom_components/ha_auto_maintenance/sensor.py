@@ -382,4 +382,5 @@ class IhnProblemsSensor(_Sensor):
             "last_report": ihn.data.get("last_report"),
             # 0.3.5b4: what the next report / weekly reminder would carry right now
             **{f"next_{k}": v for k, v in ihn.next_emails().items()},
+            "table": ihn.table(),  # 0.3.5b5: dashboard Problems & Repairs
         }

@@ -113,3 +113,38 @@ async def test_system_page_download_link(hass: HomeAssistant, hass_client_no_aut
     from custom_components.ha_auto_maintenance.dashboard import to_yaml
 
     assert "Download this dashboard" not in to_yaml(entry.runtime_data)
+
+
+# ------------------------------------------------------------- 0.3.5b5
+async def test_problems_table_with_emailed_and_watchdog(hass: HomeAssistant) -> None:
+    entry = await _box(hass)  # LG integration watchdog on a "fakecloud" entry
+    mgr = entry.runtime_data
+    ihn = mgr.ihn
+    lg = next(e for e in hass.config_entries.async_entries("fakecloud"))
+    ihn.data["problems"][lg.entry_id] = {"domain": "fakecloud", "title": "LG", "state": "setup_retry", "reason": "",
+                                         "since": "2026-12-20T10:00:00+00:00", "reported": False, "times": 2}
+    ihn.data["repairs"]["r1"] = {"domain": "fakebee", "title": "Bee needs a look", "severity": "warning",
+                                 "since": "2026-12-21T10:00:00+00:00", "reported": False}
+    report = ihn.build_report("Daily", report_slot=True)
+    assert report is not None
+    rows = {r["item"]: r for r in ihn.table()}
+    assert rows["LG"]["status"] == "Emailed" and rows["LG"]["emailed"] and rows["LG"]["times"] == 2
+    assert rows["Bee needs a look"]["kind"] == "Repair" and rows["Bee needs a look"]["emailed"]
+    mgr.async_notify_entities()
+    await hass.async_block_till_done()
+    card = next(c for c in _cards(build(mgr)) if c.get("type") == "markdown" and "Problems & Repairs" in c.get("content", ""))
+    out = Template(card["content"], hass).async_render(parse_result=False)
+    lg_line = next(ln for ln in out.splitlines() if ln.startswith("| LG"))
+    assert "Problem" in lg_line and "2×" in lg_line and "Emailed" in lg_line and "LG – last reload never" in lg_line
+    bee_line = next(ln for ln in out.splitlines() if ln.startswith("| Bee needs a look"))
+    assert bee_line.rstrip().endswith("| – |")  # no watchdog for that integration
+
+
+async def test_problems_table_empty_and_waiting(hass: HomeAssistant) -> None:
+    entry = await _box(hass)
+    mgr = entry.runtime_data
+    card = next(c for c in _cards(build(mgr)) if c.get("type") == "markdown" and "Problems & Repairs" in c.get("content", ""))
+    assert "No problems or repairs right now." in Template(card["content"], hass).async_render(parse_result=False)
+    mgr.ihn.data["problems"]["x9"] = {"domain": "fakebee", "title": "Just now", "state": "setup_retry", "reason": "",
+                                      "since": dt_util.utcnow().isoformat(), "reported": False}
+    assert mgr.ihn.table()[0]["status"] == "Waiting"

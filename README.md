@@ -86,7 +86,7 @@ Entity IDs all start with `ha_auto_maintenance_`, so they're easy to filter.
 
 **Auto Maintenance** (wrench-clock icon) is in the sidebar for admins. It's built from what this box has, so new integrations and watchdogs show up by themselves – nothing to paste or regenerate.
 
-- **Overview:** status, area pages, actions, *Settings at a glance* and *Updates Coming* (every pending update in run order and what the next run will do with it).
+- **Overview:** status, area pages, actions, *Settings at a glance* and *Updates Coming* (every pending update in run order and what the next run will do with it) and *Problems & Repairs* (everything the health report is tracking, when it was last emailed and the watchdog looking after it).
 - **Other Updates:** schedule and *Now* on the left; on the right a table of add-ons, Marketplace and every integration (sorted by order, then name) and a picker – pick one to change its mode, order and release age.
 - **Watchdogs:** a table of every watchdog and the same kind of picker.
 - **Email & Health:** every setting, *Right Now* and *Next Emails* – the next report and weekly reminder and exactly what each would carry.

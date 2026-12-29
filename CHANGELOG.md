@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.5b5
+
+Adds to 0.3.5b4:
+
+- **Problems & Repairs** table on the dashboard's overview (full width, under Updates Coming): every integration problem and repair the health report is tracking – item, integration, problem or repair, state, since, how many times it went down, when it was last emailed, status (New / Emailed / Waiting / Recovering) and the watchdog looking after that integration with its last reload or restart.
+- Each problem and repair now records when it was last in an email (the *Health problems* sensor's `table` attribute has the rows).
+
 ## 0.3.5b4
 
 Adds to 0.3.5b3:
