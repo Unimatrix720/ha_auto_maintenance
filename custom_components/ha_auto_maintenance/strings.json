@@ -24,7 +24,8 @@
           "find_watchdogs": "Find watchdogs",
           "modules": "Modules",
           "internet": "Internet check",
-          "self_update": "Self Update automation"
+          "self_update": "Self Update automation",
+          "dashboard_yaml": "Dashboard YAML"
         }
       },
       "modules": {
@@ -113,15 +114,27 @@
       "self_update": {
         "title": "Self Update automation",
         "description": "Creates the **HA Auto Maintenance – Self Update** automation in Settings → Automations (nightly at 12:15am it installs a new release of this integration and restarts). You can view, edit or turn it off there like any automation.\n\n{status}\n\nSubmit to create it, or to replace it with this release's version (your own edits to it are replaced)."
+      },
+      "dashboard_yaml": {
+        "title": "Dashboard YAML",
+        "description": "Download this box's Auto Maintenance dashboard as YAML, to paste into another dashboard's Raw configuration editor (for testing changes). It uses this box's own entity IDs.",
+        "data": {
+          "url": "Dashboard URL"
+        },
+        "data_description": {
+          "url": "The URL of the dashboard you'll paste it into – the page links point there. Lowercase letters, numbers and a hyphen, e.g. auto-maintenance-test."
+        }
       }
     },
     "abort": {
       "no_watchdogs_found": "No Zigbee2MQTT bridges or add-on running sensors were found. Use Add watchdog on the integration page to add one by hand.",
       "self_update_written": "The Self Update automation is set up – find it in Settings → Automations.",
-      "self_update_failed": "Couldn't create the Self Update automation: {error}"
+      "self_update_failed": "Couldn't create the Self Update automation: {error}",
+      "dashboard_yaml_ready": "[Download the dashboard YAML]({link}) – the link works for one hour. Paste it into the Raw configuration editor of the dashboard with the URL **{url}**."
     },
     "error": {
-      "no_addon": "These couldn't be matched to an add-on, so they weren't created: {names}. Untick them and add them with Add watchdog on the integration page, where you pick the add-on."
+      "no_addon": "These couldn't be matched to an add-on, so they weren't created: {names}. Untick them and add them with Add watchdog on the integration page, where you pick the add-on.",
+      "invalid_url": "Use lowercase letters, numbers and at least one hyphen, e.g. auto-maintenance-test."
     }
   },
   "config_subentries": {

@@ -328,6 +328,8 @@ class WatchdogCountSensor(_WdSensor):
     def __init__(self, mgr: Manager, wd: Watchdog) -> None:
         super().__init__(*((mgr, wd, "reloads_today", "Reloads today") if wd.kind == "integration"
                            else (mgr, wd, "restarts_today", "Restarts today")))
+        # 0.3.5b3: integration watchdogs count reloads, not restarts
+        self._attr_native_unit_of_measurement = "reloads" if wd.kind == "integration" else "restarts"
 
     @property
     def native_value(self) -> int:

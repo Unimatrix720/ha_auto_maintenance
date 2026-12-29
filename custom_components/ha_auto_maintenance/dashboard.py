@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.core import callback
@@ -24,6 +25,9 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 URL = "auto-maintenance"
+EXPORT_URL = "auto-maintenance-test"  # default for the YAML export (testing copies)
+EXPORT_PATH = f"/api/{DOMAIN}/dashboard_yaml"
+EXPORT_TTL = 3600  # seconds a download link works
 TITLE = "Auto Maintenance"
 ICON = "mdi:wrench-clock"
 P = f"{DOMAIN}_"
@@ -138,8 +142,9 @@ class HamDashboard(_base()):  # type: ignore[misc]
 class _B:
     """Card helpers that skip anything this box doesn't have."""
 
-    def __init__(self, mgr: Manager) -> None:
+    def __init__(self, mgr: Manager, url: str = URL) -> None:
         self.mgr = mgr
+        self.url = url
         self.reg = er.async_get(mgr.hass)
 
     def eid(self, domain: str, obj: str) -> str | None:
@@ -166,6 +171,7 @@ class _B:
         c: dict[str, Any] = {"type": "entities", "entities": rows}
         if title:
             c["title"] = title
+            c["show_header_toggle"] = False  # it would flip every switch in the card
         return [c]
 
     def stat(self, domain: str, obj: str, name: str) -> list[dict]:
@@ -176,7 +182,7 @@ class _B:
         e = self.eid(domain, obj)
         card: dict[str, Any] = {
             "type": "tile", "name": name, "icon": icon, "vertical": True,
-            "tap_action": {"action": "navigate", "navigation_path": f"/{URL}/{path}"},
+            "tap_action": {"action": "navigate", "navigation_path": f"/{self.url}/{path}"},
             "grid_options": {"columns": 3, "rows": 2},
         }
         if e:
@@ -230,8 +236,8 @@ def _js(value) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
-def build(mgr: Manager) -> dict[str, Any]:
-    b = _B(mgr)
+def build(mgr: Manager, url: str = URL) -> dict[str, Any]:
+    b = _B(mgr, url)
     os_on, other_on = mgr.module_on(UPD_OS), mgr.module_on(UPD_OTHER)
     views = [_overview(b, os_on, other_on)]
     if os_on:
@@ -500,7 +506,7 @@ def _watchdogs(b: _B) -> dict:
             e for e in er.async_entries_for_device(b.reg, dev.id) if not e.disabled
         ]
         ents.sort(key=_wd_sort)
-        card = {"type": "entities", "title": wd.name,
+        card = {"type": "entities", "title": wd.name, "show_header_toggle": False,
                 "entities": [{"entity": e.entity_id, "name": e.name or e.original_name or "Watchdog"} for e in ents]}
         if pick and ents:
             edit.append({"type": "conditional",
@@ -620,6 +626,9 @@ def _system(b: _B) -> dict:
             _head("Dashboard", "mdi:wrench-clock"),
             _help("Admins only. Turning this off removes the dashboard from the sidebar."),
             b.card(("switch", "dashboard", "Show in sidebar")),
+            b.btn("dashboard_get_yaml", "Get dashboard YAML", "mdi:file-download-outline"),
+            _help("**Get dashboard YAML** puts a download link (one hour) in your notifications – a copy of this "
+                  "dashboard for a test dashboard with the URL *auto-maintenance-test*."),
             _head("Settings only in the gear", "mdi:cog"),
             _help("Email server and login, notify service, exclude list, health-check entities, UPS, internet check, "
                   "modules and adding watchdogs: Settings → Devices & services → HA Auto Maintenance → Configure."),
@@ -627,3 +636,89 @@ def _system(b: _B) -> dict:
              "tap_action": {"action": "navigate", "navigation_path": "/config/integrations/integration/ha_auto_maintenance"}},
         ),
     ], 2, subview=True)
+
+
+# --------------------------------------------------------------- export
+def valid_url(url: str) -> bool:
+    """Dashboard URLs: lowercase letters, digits and hyphens, with a hyphen."""
+    return bool(re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)+", url or ""))
+
+
+def to_yaml(mgr: Manager, url: str = EXPORT_URL) -> str:
+    """The dashboard for a Raw configuration editor, links pointing at /url/."""
+    import yaml
+
+    from .const import VERSION
+
+    class _Dumper(yaml.SafeDumper):
+        pass
+
+    def _str(dumper, value: str):
+        return dumper.represent_scalar("tag:yaml.org,2002:str", value, style="|" if "\n" in value else None)
+
+    _Dumper.add_representer(str, _str)
+    body = yaml.dump(build(mgr, url), Dumper=_Dumper, sort_keys=False, allow_unicode=True, width=1000)
+    head = (
+        f"# Auto Maintenance dashboard – exported from HA Auto Maintenance {VERSION}\n"
+        f"# For this box only (its own entity IDs). Paste into the Raw configuration editor of the\n"
+        f"# dashboard with the URL {url}. Export again after adding watchdogs or integrations.\n"
+    )
+    return head + body
+
+
+@callback
+def export_link(mgr: Manager, url: str = EXPORT_URL) -> str:
+    """A download link for the YAML, good for one hour."""
+    import secrets
+    import time
+
+    _register_view(mgr.hass)
+    now = time.monotonic()
+    links = mgr.hass.data.setdefault(f"{DOMAIN}_yaml_links", {})
+    for tok in [t for t, (_u, exp) in links.items() if exp < now]:
+        links.pop(tok)
+    token = secrets.token_urlsafe(16)
+    links[token] = (url, now + EXPORT_TTL)
+    return f"{EXPORT_PATH}?token={token}"
+
+
+def _register_view(hass) -> None:
+    if hass.data.get(f"{DOMAIN}_yaml_view"):
+        return
+    hass.http.register_view(DashboardYamlView())
+    hass.data[f"{DOMAIN}_yaml_view"] = True
+
+
+try:
+    from homeassistant.components.http import HomeAssistantView
+except ImportError:  # pragma: no cover
+    HomeAssistantView = object  # type: ignore[assignment,misc]
+
+
+class DashboardYamlView(HomeAssistantView):
+    """GET /api/ha_auto_maintenance/dashboard_yaml?token=… – the file. The
+    token (from the gear or the Get YAML button, admins only) is the key."""
+
+    url = EXPORT_PATH
+    name = f"api:{DOMAIN}:dashboard_yaml"
+    requires_auth = False
+
+    async def get(self, request):
+        import time
+
+        from aiohttp import web
+
+        hass = request.app["hass"]
+        links = hass.data.get(f"{DOMAIN}_yaml_links", {})
+        found = links.get(request.query.get("token", ""))
+        if not found or found[1] < time.monotonic():
+            return web.Response(status=404, text="This link has expired – make a new one.")
+        entries = hass.config_entries.async_entries(DOMAIN)
+        mgr = getattr(entries[0], "runtime_data", None) if entries else None
+        if mgr is None:
+            return web.Response(status=503, text="HA Auto Maintenance isn't running.")
+        return web.Response(
+            text=to_yaml(mgr, found[0]),
+            content_type="text/yaml",
+            headers={"Content-Disposition": f'attachment; filename="{found[0]}.yaml"', "Cache-Control": "no-store"},
+        )

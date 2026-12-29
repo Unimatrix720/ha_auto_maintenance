@@ -91,7 +91,7 @@ Entity IDs all start with `ha_auto_maintenance_`, so they're easy to filter.
 - **Watchdogs:** a table of every watchdog and the same kind of picker.
 - **OS Updates, Reboot, Email & Health, System:** every setting, with short help text.
 
-New releases default to a 1-day release age (new installs; existing installs keep theirs) so the heads-up email the day before lists what actually installs. Turn the dashboard off with *Dashboard – Show in sidebar*. The two pickers (*Dashboard – Edit*) only choose what the dashboard shows.
+New releases default to a 1-day release age (new installs; existing installs keep theirs) so the heads-up email the day before lists what actually installs. Turn the dashboard off with *Dashboard – Show in sidebar*. To try changes, **Dashboard YAML** in the gear (or the *Dashboard – Get YAML* button) gives a one-hour download link to a copy built from this box's entities – paste it into the Raw configuration editor of a dashboard with the URL *auto-maintenance-test* (or the URL you enter). The two pickers (*Dashboard – Edit*) only choose what the dashboard shows.
 
 ---
 

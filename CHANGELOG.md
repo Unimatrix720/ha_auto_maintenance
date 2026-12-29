@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.5b3
+
+Adds to 0.3.5b2:
+
+- **Dashboard YAML export** – a copy of the dashboard to paste into another dashboard's Raw configuration editor, built from this box's own entity IDs. Gear → Configure → **Dashboard YAML** (asks for the dashboard URL, default *auto-maintenance-test*), or the **Dashboard – Get YAML** button (main device and the dashboard's System page), which puts the link in a notification. The download link works for one hour.
+- **Fix – the toggle at the top of the dashboard's Edit cards** (next to the watchdog or integration name) turned every switch in that card on or off together. It's gone.
+- **Fix – integration watchdogs' *Reloads today*** showed "restarts"; it now says "reloads".
+
 ## 0.3.5b2
 
 Adds to 0.3.5b1:

@@ -188,8 +188,26 @@ class HamOptionsFlow(OptionsFlow):
                 "find_watchdogs": "Find watchdogs",
                 "internet": "Internet check",
                 "self_update": "Self Update automation",
+                "dashboard_yaml": "Dashboard YAML",
                 "modules": "Modules",
             },
+        )
+
+    async def async_step_dashboard_yaml(self, user_input: dict | None = None) -> ConfigFlowResult:
+        """A one-hour download link for the dashboard as YAML (for testing copies)."""
+        from .dashboard import EXPORT_URL, export_link, valid_url
+
+        errors = {}
+        if user_input is not None:
+            url = (user_input.get("url") or "").strip().strip("/").lower()
+            if valid_url(url) and getattr(self.config_entry, "runtime_data", None) is not None:
+                link = export_link(self.config_entry.runtime_data, url)
+                return self.async_abort(reason="dashboard_yaml_ready", description_placeholders={"link": link, "url": url})
+            errors["url"] = "invalid_url"
+        return self.async_show_form(
+            step_id="dashboard_yaml",
+            errors=errors,
+            data_schema=vol.Schema({vol.Required("url", default=EXPORT_URL): str}),
         )
 
     async def async_step_ups(self, user_input: dict | None = None) -> ConfigFlowResult:

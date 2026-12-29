@@ -6,6 +6,7 @@
     "backup",
     "frontend",
     "hassio",
+    "http",
     "lovelace",
     "marketplace",
     "repairs",
@@ -22,5 +23,5 @@
   "issue_tracker": "https://github.com/Unimatrix720/ha_auto_maintenance/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "0.3.5b2"
+  "version": "0.3.5b3"
 }
