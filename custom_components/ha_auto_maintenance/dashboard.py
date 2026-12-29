@@ -357,13 +357,14 @@ def _overview(b: _B, os_on: bool, other_on: bool) -> dict:
     areas += b.nav("sensor", "status", "System", "mdi:cog", "system", 6)
     actions = _grid(
         _title("Actions", "mdi:gesture-tap-button"),
+        b.act("run_all_now", "Run all", "mdi:play-box-multiple", "Run OS Updates now, then Other Updates?"),
+        b.act("reboot_now", "Reboot", "mdi:restart-alert", "Reboot now?"),
         b.act("os_run_now", "Run OS Updates", "mdi:play", "Run OS Updates now?"),
         b.act("other_run_now", "Run Other Updates", "mdi:play-circle", "Run Other Updates now?"),
         b.act("os_stop", "Stop OS Updates", "mdi:stop", "Stop OS Updates?"),
         b.act("other_stop", "Stop Other Updates", "mdi:stop-circle", "Stop Other Updates?"),
         b.act("health_send_report_now", "Send report", "mdi:email-arrow-right", "Send report now?"),
         b.act("email_send_test", "Send test email", "mdi:email-check", "Send test email?"),
-        b.act("reboot_now", "Reboot", "mdi:restart-alert", "Reboot now?", 12),
     )
     tables = _grid(_md(_glance(b), grid_options={"columns": 24}),
                    _md(_coming(b), grid_options={"columns": 24}),

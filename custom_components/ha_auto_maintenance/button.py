@@ -11,7 +11,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity import EntityCategory
 
 from .const import UPD_OS
-from .entity import DEV_HEALTH, DEV_OS, DEV_OTHER, DEV_UTILITIES, HamEntity
+from .entity import DEV_CORE, DEV_HEALTH, DEV_OS, DEV_OTHER, DEV_UTILITIES, HamEntity
 from .manager import Manager
 from .updates import Updater
 
@@ -23,6 +23,8 @@ async def async_setup_entry(
     entities: list[ButtonEntity] = [TestEmailButton(mgr)]
     for upd in mgr.active_updaters:
         entities += [RunButton(mgr, upd), StopButton(mgr, upd), ResetRunButton(mgr, upd)]
+    if len(mgr.active_updaters) == 2:
+        entities.append(RunAllButton(mgr))
     if mgr.reboot_module:
         entities.append(RebootNowButton(mgr))
     entities.append(HealthReportButton(mgr))
@@ -45,6 +47,19 @@ class RunButton(_Button):
     async def async_press(self) -> None:
         if not self.upd.start(kind="manual"):
             self.mgr.tracker.log(f"{self.upd.title}: Run now pressed, but a run is already going")
+
+
+class RunAllButton(_Button):
+    """Run all now (0.3.6b2): OS Updates now, then Other Updates straight after –
+    a real run-through, without waiting for the schedule or the window."""
+
+    _attr_icon = "mdi:play-box-multiple"
+
+    def __init__(self, mgr: Manager) -> None:
+        super().__init__(mgr, DEV_CORE, "run_all_now", "Run all now", "run_all_now")
+
+    async def async_press(self) -> None:
+        self.mgr.run_all()
 
 
 class StopButton(_Button):

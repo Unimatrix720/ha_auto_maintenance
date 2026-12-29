@@ -225,3 +225,27 @@ async def test_running_now_card(hass: HomeAssistant) -> None:
     out = Template(card["content"], hass).async_render(parse_result=False)
     assert "**Other Updates** – Updating" in out and "2 done (1 failed)" in out and "- Add-ons: Demo add-on" in out
     assert "- LG: Restarting" in out and "Nothing running" not in out
+
+
+async def test_run_all_runs_os_then_other(hass: HomeAssistant) -> None:
+    entry = await _setup(hass)
+    mgr = entry.runtime_data
+    os_upd, other = mgr.updaters["os"], mgr.updaters["other"]
+    order = []
+
+    async def fake_run(self, resumed=False):
+        if self.kind == "other":
+            await self._wait_for_partner(self.run)
+        order.append(self.kind)
+
+    with patch("custom_components.ha_auto_maintenance.updates.Updater._run", fake_run):
+        await hass.services.async_call("button", "press", {"entity_id": "button.auto_maintenance_run_all_now"},
+                                       blocking=True)
+        assert os_upd.run["kind"] == "manual" and other.run["kind"] == "manual"
+        await hass.async_block_till_done()
+    assert order[0] == "os"
+    cards = list(_cards(build(mgr, live=False)["views"][0]))
+    tile = next(c for c in cards if c.get("name") == "Run all")
+    assert tile["tap_action"]["confirmation"]["text"] == "Run OS Updates now, then Other Updates?"
+    acts = [c["name"] for c in cards if c.get("type") == "tile" and c.get("tap_action", {}).get("action") == "perform-action"]
+    assert acts[:2] == ["Run all", "Reboot"] and len(acts) == 8  # 4 rows of 2

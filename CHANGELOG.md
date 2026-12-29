@@ -5,6 +5,7 @@
 Adds to 0.3.6b1:
 
 - **Running Now** on the dashboard's overview, next to Actions and always the same height as Status / Areas / Actions: a run in progress (status, when it started, done / failed / to go, what each lane is doing), a maintenance reboot under way and watchdogs that are acting (down, restarting, reloading, cooling down, gave up). Nothing running: each update's status and last run.
+- **Run all now** (Auto Maintenance device, and *Run all* on the dashboard's Actions): OS Updates now, then Other Updates straight after – a real run-through without waiting for the schedule. Other Updates waits for OS Updates, including any reboot it needs. Release ages, Off and excluded items still apply.
 
 ## 0.3.6b1
 

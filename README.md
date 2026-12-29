@@ -73,7 +73,7 @@ Setup is one click. Defaults (change any time on the device pages):
 
 | Device | What's on it |
 |---|---|
-| **Auto Maintenance** | Overall status, *Updating*, *On UPS battery*, *Watchdogs* summary; shared settings for runs and notifications |
+| **Auto Maintenance** | Overall status, *Updating*, *On UPS battery*, *Watchdogs* summary, *Run all now* (OS Updates, then Other Updates); shared settings for runs and notifications |
 | **Auto Maintenance OS Updates** | Auto update switch, Run now / Stop, status (+ history), next run, pending (+ preview), schedule and Core / OS settings |
 | **Auto Maintenance Other Updates** | The same controls and sensors, schedule, add-on / Marketplace settings and **one dropdown + one age + one order per integration** |
 | **Auto Maintenance Utilities** | Monthly reboot, watchdog host-reboot cooldown |
