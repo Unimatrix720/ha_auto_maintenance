@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.5
+
+Full release of 0.3.5b1–b5 (below), no further changes.
+
 ## 0.3.5b5
 
 Adds to 0.3.5b4:
