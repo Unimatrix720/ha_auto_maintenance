@@ -246,6 +246,29 @@ async def test_run_all_runs_os_then_other(hass: HomeAssistant) -> None:
     assert order[0] == "os"
     cards = list(_cards(build(mgr, live=False)["views"][0]))
     tile = next(c for c in cards if c.get("name") == "Run all")
-    assert tile["tap_action"]["confirmation"]["text"] == "Run OS Updates now, then Other Updates?"
+    assert tile["tap_action"]["confirmation"]["text"].startswith("Run OS Updates now, then Other Updates?")
     acts = [c["name"] for c in cards if c.get("type") == "tile" and c.get("tap_action", {}).get("action") == "perform-action"]
-    assert acts[:2] == ["Run all", "Reboot"] and len(acts) == 8  # 4 rows of 2
+    assert acts[:2] == ["Run all", "Run all – ignore ages"] and len(acts) == 8  # 4 rows of 2
+    assert "ignore_age" not in os_upd.run
+
+
+async def test_run_all_ignoring_release_ages(hass: HomeAssistant) -> None:
+    await _add_device_update(hass, "update.bee", "fakebee", "b1", device_ident="b1", name="Bee")
+    entry = await _setup(hass, _opts(other_int_age={"fakebee": 30}))
+    other = entry.runtime_data.updaters["other"]
+    assert other.preview()[0]["plan"].startswith("waiting")  # 30-day release age: not yet
+    with patch("custom_components.ha_auto_maintenance.updates.Updater._run", AsyncMock()):
+        await hass.services.async_call("button", "press",
+                                       {"entity_id": "button.auto_maintenance_run_all_now_ignore_release_ages"},
+                                       blocking=True)
+    assert other.run["ignore_age"] is True and entry.runtime_data.updaters["os"].run["ignore_age"] is True
+    # the run's own list: the young release is in, not "too new"
+    todo = [i["entity_id"] for lane in {i["lane"] for i in other._items()} for i in other._todo(other.run, lane)]
+    assert todo == ["update.bee"] and other.run["results"] == {}
+
+
+async def test_run_updates_action_release_ages(hass: HomeAssistant) -> None:
+    entry = await _setup(hass)
+    with patch("custom_components.ha_auto_maintenance.updates.Updater._run", AsyncMock()):
+        await hass.services.async_call(DOMAIN, "run_updates", {"include": "apps", "release_ages": "ignore"}, blocking=True)
+    assert entry.runtime_data.updaters["other"].run["ignore_age"] is True

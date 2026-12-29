@@ -331,18 +331,19 @@ class Manager:
 
     # -------------------------------------------------------------- setup
     @callback
-    def run_all(self) -> bool:
+    def run_all(self, ignore_age: bool = False) -> bool:
         """OS Updates now; Other Updates starts with it and waits until OS
         Updates (and any reboot it needs) is done, then runs."""
         os_upd, other = self.updaters.get(UPD_OS), self.updaters.get(UPD_OTHER)
         if (os_upd and os_upd.active) or (other and other.active):
             self.tracker.log("Run all now pressed, but updates are already running")
             return False
-        self.tracker.log("Run all now: OS Updates, then Other Updates")
+        self.tracker.log("Run all now: OS Updates, then Other Updates"
+                         + (" – ignoring release ages" if ignore_age else ""))
         started = False
         for upd in (os_upd, other):  # OS first, so Other sees it busy and waits for it
             if upd is not None and self.module_on(upd.kind):
-                started = upd.start(kind="manual") or started
+                started = upd.start(kind="manual", ignore_age=ignore_age) or started
         return started
 
     def prune_watchdog_data(self) -> None:

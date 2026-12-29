@@ -688,7 +688,7 @@ class Updater:
         return False
 
     # ------------------------------------------------------------ start
-    def start(self, kind: str = "manual", first_day: date | None = None) -> bool:
+    def start(self, kind: str = "manual", first_day: date | None = None, ignore_age: bool = False) -> bool:
         """Start a run. Returns False if one is already running."""
         if self.active:
             return False
@@ -727,11 +727,13 @@ class Updater:
                 "current": {},
                 "resumes": 0,
                 "installed_since_restart": False,
+                **({"ignore_age": True} if ignore_age else {}),
             }
         self.run = run
         self.mgr.store.save()
         self._stop_requested = False
-        self.mgr.tracker.log(f"{self.title}: run started" + (" (retry night)" if reuse else f" ({kind})"))
+        self.mgr.tracker.log(f"{self.title}: run started" + (" (retry night)" if reuse else f" ({kind})")
+                             + (" – ignoring release ages" if run.get("ignore_age") else ""))
         self._task = self.hass.async_create_background_task(self._run(), f"{DOMAIN}_{self.kind}_run")
         return True
 
@@ -942,6 +944,8 @@ class Updater:
                 run["results"][eid] = {**base, "result": R_NOT_INSTALLABLE}
                 continue
             ok, catchup, _ = self.age_check(eid, it["group"], it["domain"], it["to"])
+            if run.get("ignore_age"):  # 0.3.6b2: Run all – ignore release ages
+                ok, catchup = True, False
             if not ok:
                 if not res or res.get("result") != R_TOO_NEW:
                     self.mgr.tracker.log(f"Skipped {it['name']} {it['to']}: too new", eid)

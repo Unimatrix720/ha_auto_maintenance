@@ -284,6 +284,12 @@
         "all": "All watched entities are unavailable",
         "any": "Any watched entity is unavailable"
       }
+    },
+    "release_ages": {
+      "options": {
+        "follow": "Follow release ages",
+        "ignore": "Ignore release ages"
+      }
     }
   },
   "issues": {
@@ -469,6 +475,10 @@
         "include": {
           "name": "Include",
           "description": "What to update."
+        },
+        "release_ages": {
+          "name": "Release ages",
+          "description": "Follow: skip releases younger than their minimum release age (like a scheduled run). Ignore: install everything waiting – integrations set to Off and excluded items are still left alone."
         }
       }
     },

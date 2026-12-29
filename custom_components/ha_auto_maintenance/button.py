@@ -24,7 +24,7 @@ async def async_setup_entry(
     for upd in mgr.active_updaters:
         entities += [RunButton(mgr, upd), StopButton(mgr, upd), ResetRunButton(mgr, upd)]
     if len(mgr.active_updaters) == 2:
-        entities.append(RunAllButton(mgr))
+        entities += [RunAllButton(mgr), RunAllButton(mgr, ignore_age=True)]
     if mgr.reboot_module:
         entities.append(RebootNowButton(mgr))
     entities.append(HealthReportButton(mgr))
@@ -55,11 +55,16 @@ class RunAllButton(_Button):
 
     _attr_icon = "mdi:play-box-multiple"
 
-    def __init__(self, mgr: Manager) -> None:
-        super().__init__(mgr, DEV_CORE, "run_all_now", "Run all now", "run_all_now")
+    def __init__(self, mgr: Manager, ignore_age: bool = False) -> None:
+        key = "run_all_now_ignore_age" if ignore_age else "run_all_now"
+        name = "Run all now – ignore release ages" if ignore_age else "Run all now"
+        super().__init__(mgr, DEV_CORE, key, name, key)
+        self.ignore_age = ignore_age
+        if ignore_age:
+            self._attr_icon = "mdi:fast-forward"
 
     async def async_press(self) -> None:
-        self.mgr.run_all()
+        self.mgr.run_all(ignore_age=self.ignore_age)
 
 
 class StopButton(_Button):

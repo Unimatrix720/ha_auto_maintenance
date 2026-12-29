@@ -6,6 +6,8 @@ Adds to 0.3.6b1:
 
 - **Running Now** on the dashboard's overview, next to Actions and always the same height as Status / Areas / Actions: a run in progress (status, when it started, done / failed / to go, what each lane is doing), a maintenance reboot under way and watchdogs that are acting (down, restarting, reloading, cooling down, gave up). Nothing running: each update's status and last run.
 - **Run all now** (Auto Maintenance device, and *Run all* on the dashboard's Actions): OS Updates now, then Other Updates straight after – a real run-through without waiting for the schedule. Other Updates waits for OS Updates, including any reboot it needs. Release ages, Off and excluded items still apply.
+- **Run all now – ignore release ages**: the same run-through, but installs everything waiting, even releases younger than their minimum release age. Integrations set to Off and excluded items are still left alone. On the dashboard it's *Run all – ignore ages*, next to *Run all*; each has its own confirmation. *Send test email* moved off the overview to make room (still on the Email page).
+- The `run_updates` action has a new **Release ages** option: *follow* (default) or *ignore*.
 
 ## 0.3.6b1
 

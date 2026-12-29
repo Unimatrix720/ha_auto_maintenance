@@ -16,7 +16,10 @@ SERVICE_STOP = "stop_updates"
 SERVICE_REBOOT = "reboot"
 SERVICE_PROGRESS = "progress"
 
-RUN_SCHEMA = vol.Schema({vol.Optional("include", default="all"): vol.In(["all", "system", "apps"])})
+RUN_SCHEMA = vol.Schema({
+    vol.Optional("include", default="all"): vol.In(["all", "system", "apps"]),
+    vol.Optional("release_ages", default="follow"): vol.In(["follow", "ignore"]),
+})
 REBOOT_SCHEMA = vol.Schema(
     {
         vol.Optional("type", default=REBOOT_HOST): vol.In([REBOOT_HOST, REBOOT_HA]),
@@ -58,7 +61,8 @@ def async_register_services(hass: HomeAssistant) -> None:
         if not targets:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="module_off")
         # "all": OS starts first; Other waits for it automatically
-        started = [upd.start(kind="manual") for upd in targets]
+        ignore = call.data.get("release_ages") == "ignore"
+        started = [upd.start(kind="manual", ignore_age=ignore) for upd in targets]
         if not any(started):
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="already_running")
 

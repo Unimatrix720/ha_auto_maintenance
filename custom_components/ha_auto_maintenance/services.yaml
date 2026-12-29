@@ -9,6 +9,14 @@ run_updates:
             - system
             - apps
           translation_key: include
+    release_ages:
+      default: follow
+      selector:
+        select:
+          options:
+            - follow
+            - ignore
+          translation_key: release_ages
 stop_updates:
 reboot:
   fields:
