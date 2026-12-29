@@ -371,7 +371,7 @@ class IhnProblemsSensor(_Sensor):
             "repairs_count": len(ihn.repairs()),
             "repairs": [
                 {"integration": self.mgr.integration_name(r["domain"]), "title": r["title"],
-                 "severity": r.get("severity"), "since": r["since"]}
+                 "severity": r.get("severity"), "since": r["since"], "reported": bool(r.get("reported"))}
                 for r in ihn.repairs()
             ],
             "waiting": [self._row(self.mgr, p) for p in ihn.problems(qualified=False)],
@@ -380,4 +380,6 @@ class IhnProblemsSensor(_Sensor):
                 for r in ihn.data["recovered"]
             ],
             "last_report": ihn.data.get("last_report"),
+            # 0.3.5b4: what the next report / weekly reminder would carry right now
+            **{f"next_{k}": v for k, v in ihn.next_emails().items()},
         }

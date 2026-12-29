@@ -30,22 +30,10 @@ async def test_gear_link_downloads_yaml(hass: HomeAssistant, hass_client_no_auth
     assert (await client.get(link.split("=")[0] + "=nope")).status == 404
 
 
-async def test_get_yaml_button_notifies(hass: HomeAssistant) -> None:
-    assert await async_setup_component(hass, "http", {})
-    await _box(hass)
-    await hass.services.async_call("button", "press", {"entity_id": "button.ha_auto_maintenance_dashboard_get_yaml"},
-                                   blocking=True)
-    from homeassistant.components.persistent_notification import _async_get_or_create_notifications
-
-    notes = _async_get_or_create_notifications(hass)
-    msg = notes["ha_auto_maintenance_dashboard_yaml"]["message"]
-    assert "/api/ha_auto_maintenance/dashboard_yaml?token=" in msg and "auto-maintenance-test" in msg
-
-
 async def test_yaml_default_url_and_round_trip(hass: HomeAssistant) -> None:
     entry = await _box(hass)
     doc = yaml.safe_load(to_yaml(entry.runtime_data))
-    assert doc == build(entry.runtime_data, "auto-maintenance-test")
+    assert doc == build(entry.runtime_data, "auto-maintenance-test", live=False)
     assert valid_url("auto-maintenance-test") and not valid_url("Auto") and not valid_url("a--b")
 
 

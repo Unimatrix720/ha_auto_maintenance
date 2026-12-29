@@ -130,7 +130,7 @@
       "no_watchdogs_found": "No Zigbee2MQTT bridges or add-on running sensors were found. Use Add watchdog on the integration page to add one by hand.",
       "self_update_written": "The Self Update automation is set up – find it in Settings → Automations.",
       "self_update_failed": "Couldn't create the Self Update automation: {error}",
-      "dashboard_yaml_ready": "[Download the dashboard YAML]({link}) – the link works for one hour. Paste it into the Raw configuration editor of the dashboard with the URL **{url}**."
+      "dashboard_yaml_ready": "<a href=\"{link}\" target=\"_blank\" download=\"{url}.yaml\">Download the dashboard YAML</a> – the link works for one hour (if it opens as text, right-click it → Save link as). Paste it into the Raw configuration editor of the dashboard with the URL **{url}**."
     },
     "error": {
       "no_addon": "These couldn't be matched to an add-on, so they weren't created: {names}. Untick them and add them with Add watchdog on the integration page, where you pick the add-on.",

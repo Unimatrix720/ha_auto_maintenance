@@ -10,8 +10,8 @@ from . import HamConfigEntry
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity import EntityCategory
 
-from .const import DOMAIN, UPD_OS
-from .entity import DEV_CORE, DEV_IHN, DEV_OS, DEV_OTHER, DEV_UTILITIES, HamEntity
+from .const import UPD_OS
+from .entity import DEV_IHN, DEV_OS, DEV_OTHER, DEV_UTILITIES, HamEntity
 from .manager import Manager
 from .updates import Updater
 
@@ -26,7 +26,6 @@ async def async_setup_entry(
     if mgr.reboot_module:
         entities.append(RebootNowButton(mgr))
     entities.append(IhnReportButton(mgr))
-    entities.append(DashboardYamlButton(mgr))
     async_add_entities(entities)
     mgr_ = entry.runtime_data
     mgr_.platforms_ok.add("button")
@@ -122,27 +121,3 @@ class RebootNowButton(_Button):
     async def async_press(self) -> None:
         await self.mgr.reboot.async_attempt(scheduled=False)
 
-
-class DashboardYamlButton(_Button):
-    """Dashboard – Get YAML: a notification with a one-hour download link."""
-
-    _attr_icon = "mdi:file-download-outline"
-    _attr_entity_category = EntityCategory.CONFIG
-
-    def __init__(self, mgr: Manager) -> None:
-        super().__init__(mgr, DEV_CORE, "dashboard_yaml", "Dashboard – Get YAML", "dashboard_get_yaml")
-
-    async def async_press(self) -> None:
-        from homeassistant.components import persistent_notification
-
-        from .dashboard import EXPORT_URL, export_link
-
-        link = export_link(self.mgr, EXPORT_URL)
-        persistent_notification.async_create(
-            self.hass,
-            f"[Download the dashboard YAML]({link}) – works for one hour.\n\n"
-            f"Paste it into the Raw configuration editor of a dashboard with the URL **{EXPORT_URL}**. "
-            "For another URL use the gear: Configure → Dashboard YAML.",
-            title="Auto Maintenance dashboard YAML",
-            notification_id=f"{DOMAIN}_dashboard_yaml",
-        )

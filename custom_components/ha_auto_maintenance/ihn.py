@@ -50,6 +50,7 @@ from .const import (
     VERSION,
     WEEKDAY_LABELS,
     WEEKDAYS,
+    IHN_SCHEDULE_LABELS,
 )
 
 if TYPE_CHECKING:
@@ -494,6 +495,89 @@ class IntegrationHealth:
             watching += " + Repairs"
         return f"Watching: {watching} · Alert after {int(o.get(CONF_IHN_AFTER) or 0)} min · {schedule} · {reminders}"
 
+    def contents(self, now: datetime, *, manual: bool = False, report_slot: bool = True,
+                 reminder_slot: bool = False) -> dict[str, list[dict]]:
+        """What an email at this slot would carry (the email and the dashboard's
+        Next Emails both use this)."""
+        current = self.problems(now)
+        if manual:  # Send report now: everything open right now
+            current += [{**p, "fresh": True} for p in self.problems(now, qualified=False)]
+        include_main = manual or report_slot
+        repeat = manual or reminder_slot or (report_slot and self.reminders == REMIND_EVERY)
+        new = [p for p in current if not p.get("reported")] if include_main else []
+        still = [p for p in current if p.get("reported")] if repeat else []
+        back = self._merge(
+            [r for r in self.data["recovered"] if self.back_on(r["domain"])], "entry_id"
+        ) if include_main else []
+        # Repairs (all integrations, separate from the pick list)
+        open_repairs = self.repairs(now) if self.repairs_on else []
+        if manual and self.repairs_on:
+            open_repairs += [{**r, "fresh": True} for r in self.repairs(now, qualified=False)]
+        new_rep = [r for r in open_repairs if not r.get("reported")] if include_main else []
+        still_rep = [r for r in open_repairs if r.get("reported")] if repeat else []
+        back_on = bool(self.options.get(CONF_IHN_BACK, True))
+        resolved = self._merge(list(self.data["repairs_resolved"]), "key") \
+            if include_main and back_on and self.repairs_on else []
+        return {"new": new, "still": still, "back": back, "new_repairs": new_rep,
+                "still_repairs": still_rep, "resolved": resolved}
+
+    def _next_at(self, now: datetime, day: str | None) -> datetime:
+        """Next report time (local), on a weekday when day is given."""
+        local = dt_util.as_local(now)
+        hh, mm = self._email_time()
+        at = local.replace(hour=hh, minute=mm, second=0, microsecond=0)
+        if day is not None:
+            at += timedelta(days=(WEEKDAYS.index(day) - local.weekday()) % 7)
+            return at if at > local else at + timedelta(days=7)
+        return at if at > local else at + timedelta(days=1)
+
+    def next_emails(self, now: datetime | None = None) -> dict:
+        """The next scheduled report and the next weekly reminder: when, and
+        what each would carry if it went out with things as they are now."""
+        now = now or dt_util.utcnow()
+        o = self.options
+        if self.schedule == IHN_HOURLY:
+            local = dt_util.as_local(now)
+            report_at = local.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+        elif self.schedule == IHN_WEEKLY:
+            report_at = self._next_at(now, o.get(CONF_IHN_WEEKLY_DAY) or "mon")
+        else:
+            report_at = self._next_at(now, None)
+        reminder_at = self._next_at(now, o.get(CONF_IHN_REMINDER_DAY) or "mon") \
+            if self.reminders == REMIND_WEEKLY else None
+        on = self.mgr.ihn_module or self.repairs_on
+
+        def rows(c: dict) -> dict:
+            prob = lambda p: {"name": p["title"], "integration": self.mgr.integration_name(p["domain"]),  # noqa: E731
+                              "state": STATE_LABELS.get(p["state"], p["state"]), "since": p["since"]}
+            rep = lambda r: {"title": r["title"], "integration": self.mgr.integration_name(r["domain"]),  # noqa: E731
+                             "severity": r.get("severity"), "since": r["since"]}
+            out = {
+                "new": [prob(p) for p in c["new"]], "still": [prob(p) for p in c["still"]],
+                "back": [{"name": r["title"], "integration": self.mgr.integration_name(r["domain"]),
+                          "until": r["until"], "times": r.get("times", 1)} for r in c["back"]],
+                "new_repairs": [rep(r) for r in c["new_repairs"]], "still_repairs": [rep(r) for r in c["still_repairs"]],
+                "resolved_repairs": [{"title": r["title"], "integration": self.mgr.integration_name(r["domain"]),
+                                      "until": r["until"]} for r in c["resolved"]],
+            }
+            out["sends"] = on and any(out.values())
+            return out
+
+        report = rows(self.contents(now, report_slot=True,
+                                    reminder_slot=bool(reminder_at and reminder_at == report_at)))
+        report["at"] = report_at.isoformat()
+        report["schedule"] = IHN_SCHEDULE_LABELS.get(self.schedule, "Daily")
+        reminder = None
+        if reminder_at is not None:
+            # by then everything open has been reported: the reminder repeats it all
+            reminder = rows(self.contents(now, report_slot=False, reminder_slot=True))
+            reminder["still"] = report["new"] + reminder["still"]
+            reminder["still_repairs"] = report["new_repairs"] + reminder["still_repairs"]
+            reminder["sends"] = on and bool(reminder["still"] or reminder["still_repairs"])
+            reminder["at"] = reminder_at.isoformat()
+            reminder["with_report"] = self.slots(reminder_at)[0]  # same minute as a report: one email
+        return {"report": report, "reminder": reminder}
+
     def build_report(
         self, kind: str, now: datetime | None = None, *, manual: bool = False,
         report_slot: bool = True, reminder_slot: bool = False,
@@ -505,28 +589,10 @@ class IntegrationHealth:
         slot adds the still-failing list; on its own it carries only that,
         so a weekly schedule never sends new problems early."""
         now = now or dt_util.utcnow()
-        current = self.problems(now)
-        if manual:  # Send report now: everything open right now
-            current += [{**p, "fresh": True} for p in self.problems(now, qualified=False)]
+        c = self.contents(now, manual=manual, report_slot=report_slot, reminder_slot=reminder_slot)
+        new, still, back = c["new"], c["still"], c["back"]
+        new_rep, still_rep, resolved = c["new_repairs"], c["still_repairs"], c["resolved"]
         include_main = manual or report_slot
-        new = [p for p in current if not p.get("reported")] if include_main else []
-        still = [p for p in current if p.get("reported")]
-        if not (manual or reminder_slot or (report_slot and self.reminders == REMIND_EVERY)):
-            still = []
-        back = self._merge(
-            [r for r in self.data["recovered"] if self.back_on(r["domain"])], "entry_id"
-        ) if include_main else []
-        # Repairs (all integrations, separate from the pick list)
-        open_repairs = self.repairs(now) if self.repairs_on else []
-        if manual and self.repairs_on:
-            open_repairs += [{**r, "fresh": True} for r in self.repairs(now, qualified=False)]
-        new_rep = [r for r in open_repairs if not r.get("reported")] if include_main else []
-        still_rep = [r for r in open_repairs if r.get("reported")]
-        if not (manual or reminder_slot or (report_slot and self.reminders == REMIND_EVERY)):
-            still_rep = []
-        back_on = bool(self.options.get(CONF_IHN_BACK, True))
-        resolved = self._merge(list(self.data["repairs_resolved"]), "key") \
-            if include_main and back_on and self.repairs_on else []
         if not (new or still or back or new_rep or still_rep or resolved) and not manual:
             return None
 

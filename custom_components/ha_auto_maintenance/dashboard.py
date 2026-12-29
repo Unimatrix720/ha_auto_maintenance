@@ -139,6 +139,19 @@ class HamDashboard(_base()):  # type: ignore[misc]
 
 
 # ---------------------------------------------------------------- build
+# Layout: Kaleb's test dashboard (Dec 29): every title is a markdown card
+# ("## icon  Title" + a line, help text under it), every action is a tile
+# with a confirmation.
+_TITLE = '## <ha-icon icon="{icon}"></ha-icon>  {text}\n\n---\n'
+
+
+def _title(text: str, icon: str, help_text: str = "", **extra) -> dict:
+    content = _TITLE.format(icon=icon, text=text)
+    if help_text:
+        content += "\n" + help_text.strip() + "\n"
+    return {"type": "markdown", "content": content, **extra}
+
+
 class _B:
     """Card helpers that skip anything this box doesn't have."""
 
@@ -157,11 +170,19 @@ class _B:
         ent = self.reg.async_get(entity_id)
         return None if ent is None or ent.disabled else entity_id
 
-    def rows(self, *specs: tuple[str, str, str]) -> list[dict]:
+    def rows(self, *specs) -> list[dict]:
+        """(domain, obj, name) or (domain, obj, name, (domain, obj, state)) –
+        the last one shows the row only while that entity has that state."""
         out = []
-        for domain, obj, name in specs:
-            if e := self.eid(domain, obj):
-                out.append({"entity": e, "name": name})
+        for spec in specs:
+            domain, obj, name = spec[:3]
+            e = self.eid(domain, obj)
+            if not e:
+                continue
+            row = {"entity": e, "name": name}
+            if len(spec) > 3 and (cond := self.eid(spec[3][0], spec[3][1])):
+                row = {"type": "conditional", "conditions": [{"entity": cond, "state": spec[3][2]}], "row": row}
+            out.append(row)
         return out
 
     def card(self, *specs, title: str | None = None) -> list[dict]:
@@ -178,40 +199,34 @@ class _B:
         e = self.eid(domain, obj)
         return [{"type": "tile", "entity": e, "name": name, "grid_options": {"columns": 6}}] if e else []
 
-    def nav(self, domain: str, obj: str, name: str, icon: str, path: str) -> list[dict]:
+    def nav(self, domain: str, obj: str, name: str, icon: str, path: str, columns: int = 6) -> list[dict]:
         e = self.eid(domain, obj)
-        card: dict[str, Any] = {
-            "type": "tile", "name": name, "icon": icon, "vertical": True,
-            "tap_action": {"action": "navigate", "navigation_path": f"/{self.url}/{path}"},
-            "grid_options": {"columns": 3, "rows": 2},
-        }
-        if e:
-            card["entity"] = e
-            return [card]
-        return [{**card, "type": "button", "show_state": False}]
-
-    def btn(self, obj: str, name: str, icon: str) -> list[dict]:
-        e = self.eid("button", obj)
         if not e:
             return []
         return [{
-            "type": "button", "entity": e, "name": name, "icon": icon, "show_state": False,
-            "tap_action": {"action": "perform-action", "perform_action": "button.press",
-                           "target": {"entity_id": e}, "confirmation": {"text": f"{name}?"}},
-            "grid_options": {"columns": 3, "rows": 2},
+            "type": "tile", "grid_options": {"columns": columns, "rows": 1}, "entity": e, "name": name,
+            "icon": icon, "vertical": False,
+            "tap_action": {"action": "navigate", "navigation_path": f"/{self.url}/{path}"},
+        }]
+
+    def act(self, obj: str, name: str, icon: str, confirm: str, columns: int = 6) -> list[dict]:
+        """An action as a tile: tap (or tap the icon), confirm, press."""
+        e = self.eid("button", obj)
+        if not e:
+            return []
+
+        def action() -> dict:
+            return {"action": "perform-action", "perform_action": "button.press", "target": {"entity_id": e},
+                    "confirmation": {"text": confirm}}
+
+        return [{
+            "type": "tile", "grid_options": {"columns": columns, "rows": 1}, "entity": e, "name": name,
+            "icon": icon, "hide_state": True, "vertical": False, "tap_action": action(), "icon_tap_action": action(),
         }]
 
 
-def _head(text: str, icon: str) -> dict:
-    return {"type": "heading", "heading": text, "icon": icon}
-
-
-def _help(text: str) -> dict:
-    return {"type": "markdown", "text_only": True, "content": text}
-
-
-def _md(content: str) -> dict:
-    return {"type": "markdown", "content": content}
+def _md(content: str, **extra) -> dict:
+    return {"type": "markdown", "content": content, **extra}
 
 
 def _grid(*cards, span: int | None = None) -> dict:
@@ -225,8 +240,13 @@ def _grid(*cards, span: int | None = None) -> dict:
 
 
 def _view(title: str, path: str, sections: list[dict], cols: int, **kw) -> dict:
+    def useful(sec: dict) -> bool:  # skip sections left with only their title
+        cards = sec["cards"]
+        return bool(cards) and not (len(cards) == 1 and cards[0].get("content", "").startswith("## ")
+                                    and "{%" not in cards[0]["content"])
+
     v = {"title": title, "path": path, "type": "sections", "max_columns": cols,
-         "sections": [s for s in sections if s["cards"]]}
+         "sections": [s for s in sections if useful(s)]}
     v.update(kw)
     return v
 
@@ -236,7 +256,8 @@ def _js(value) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
-def build(mgr: Manager, url: str = URL) -> dict[str, Any]:
+def build(mgr: Manager, url: str = URL, *, live: bool = True) -> dict[str, Any]:
+    """live: the built-in dashboard (adds the one-hour download link)."""
     b = _B(mgr, url)
     os_on, other_on = mgr.module_on(UPD_OS), mgr.module_on(UPD_OTHER)
     views = [_overview(b, os_on, other_on)]
@@ -248,14 +269,14 @@ def build(mgr: Manager, url: str = URL) -> dict[str, Any]:
         views.append(_reboot(b))
     if mgr.watchdog_module:
         views.append(_watchdogs(b))
-    views += [_email_health(b), _system(b)]
+    views += [_email_health(b), _system(b, live)]
     return {"title": TITLE, "views": views}
 
 
 # ------------------------------------------------------------- overview
 def _overview(b: _B, os_on: bool, other_on: bool) -> dict:
     status = _grid(
-        _head("Status", "mdi:list-status"),
+        _title("Status", "mdi:list-status"),
         b.stat("sensor", "status", "Status"),
         b.stat("binary_sensor", "updating", "Updating"),
         b.stat("sensor", "os_pending", "OS pending"),
@@ -265,32 +286,30 @@ def _overview(b: _B, os_on: bool, other_on: bool) -> dict:
         b.stat("binary_sensor", "on_battery", "On UPS battery"),
         b.stat("sensor", "reboot_next", "Next reboot"),
     )
-    areas = [_head("Areas", "mdi:view-grid")]
+    areas: list[dict] = [_title("Areas", "mdi:view-grid")]
     if os_on:
-        areas += b.nav("sensor", "os_next_run", "OS Updates", "mdi:home-assistant", "os")
+        areas += b.nav("sensor", "os_next_run", "OS Updates", "mdi:home-assistant", "os", 6)
     if other_on:
-        areas += b.nav("sensor", "other_next_run", "Other Updates", "mdi:package-variant", "other")
+        areas += b.nav("sensor", "other_next_run", "Other Updates", "mdi:package-variant", "other", 3)
     if b.mgr.reboot_module:
-        areas += b.nav("sensor", "reboot_next", "Reboot", "mdi:restart", "reboot")
+        areas += b.nav("sensor", "reboot_next", "Reboot", "mdi:restart", "reboot", 3)
     if b.mgr.watchdog_module:
-        areas += b.nav("sensor", "watchdogs", "Watchdogs", "mdi:shield-check", "watchdogs")
-    areas += b.nav("sensor", "health_problems", "Email & Health", "mdi:email-fast", "email-health")
-    areas += b.nav("sensor", "status", "System", "mdi:cog", "system")
+        areas += b.nav("sensor", "watchdogs", "Watchdogs", "mdi:shield-check", "watchdogs", 3)
+    areas += b.nav("sensor", "health_problems", "Email & Health", "mdi:email-fast", "email-health", 6)
+    areas += b.nav("sensor", "status", "System", "mdi:cog", "system", 6)
     actions = _grid(
-        _head("Actions", "mdi:gesture-tap-button"),
-        b.btn("os_run_now", "Run OS Updates now", "mdi:play"),
-        b.btn("other_run_now", "Run Other Updates now", "mdi:play-circle"),
-        b.btn("os_stop", "Stop OS Updates", "mdi:stop"),
-        b.btn("other_stop", "Stop Other Updates", "mdi:stop-circle"),
-        b.btn("reboot_now", "Reboot now", "mdi:restart-alert"),
-        b.btn("health_send_report_now", "Send report now", "mdi:email-arrow-right"),
-        b.btn("email_send_test", "Send test email", "mdi:email-check"),
+        _title("Actions", "mdi:gesture-tap-button"),
+        b.act("os_run_now", "Run OS Updates", "mdi:play", "Run OS Updates now?"),
+        b.act("other_run_now", "Run Other Updates", "mdi:play-circle", "Run Other Updates now?"),
+        b.act("os_stop", "Stop OS Updates", "mdi:stop", "Stop OS Updates?"),
+        b.act("other_stop", "Stop Other Updates", "mdi:stop-circle", "Stop Other Updates?"),
+        b.act("health_send_report_now", "Send report", "mdi:email-arrow-right", "Send report now?"),
+        b.act("email_send_test", "Send test email", "mdi:email-check", "Send test email?"),
+        b.act("reboot_now", "Reboot", "mdi:restart-alert", "Reboot now?", 12),
     )
-    return _view(TITLE, "overview", [
-        status, _grid(areas), actions,
-        _grid(_head("Settings at a glance", "mdi:table-eye"), _md(_glance(b)), span=4),
-        _grid(_head("What's next", "mdi:update"), _md(_next(b)), span=4),
-    ], 4, icon=ICON)
+    tables = _grid(_md(_glance(b), grid_options={"columns": 24}),
+                   _md(_coming(b), grid_options={"columns": 24}), span=4)
+    return _view(TITLE, "overview", [status, _grid(areas), actions, tables], 4, icon=ICON)
 
 
 def _glance(b: _B) -> str:
@@ -308,6 +327,7 @@ def _glance(b: _B) -> str:
     ints = [b.eid("select", f"other_integration_{slugify(d)}_mode") for d in b.mgr.integration_domains()]
     ids = {k.replace(".", "_"): v or "" for k, v in e.items()}
     lines = [
+        _TITLE.format(icon="mdi:table-eye", text="Settings at a glance"),
         "{% set e = " + _js(ids) + " %}",
         "{% macro s(k) %}{{ states(e[k]) if e[k] else '' }}{% endmacro %}",
         "{% macro on(k) %}{{ 'On' if is_state(e[k], 'on') else 'Off' }}{% endmacro %}",
@@ -355,14 +375,16 @@ def _glance(b: _B) -> str:
     return "\n".join(lines)
 
 
-def _next(b: _B) -> str:
+def _coming(b: _B) -> str:
+    """Updates Coming: every pending update, in run order (the sensors sort it)."""
     sensors = [x for x in (b.eid("sensor", "os_pending"), b.eid("sensor", "other_pending")) if x]
     return "\n".join([
+        _TITLE.format(icon="mdi:update", text="Updates Coming"),
         "{% set ns = namespace(items=[]) %}",
         "{% for s in " + _js(sensors) + " %}{% set ns.items = ns.items + (state_attr(s, 'preview') or []) %}{% endfor %}",
         "{% if ns.items %}",
         "| Update | Type | Version | Order | Plan |",
-        "|:--|:--|:--|:--|:--|",
+        "|:--|:--|:--|:-:|:--|",
         "{% for i in ns.items %}| {{ i.name }} | {{ i.type }} | {{ i.version }} | {{ i.order if i.order is defined else '–' }}"
         " | {{ i.plan }} |",
         "{% endfor %}",
@@ -374,27 +396,28 @@ def _next(b: _B) -> str:
 def _os(b: _B) -> dict:
     return _view("OS Updates", "os", [
         _grid(
-            _head("Schedule", "mdi:calendar-clock"),
-            _help("Runs once a month on **Day of month**, between **Start time** and **Stop-by time**. "
-                  "Anything not done by Stop-by carries on the next night, for up to **Retry nights**."),
+            _title("Schedule", "mdi:calendar-clock",
+                   "Runs once a month on **Day of month**, between **Start time** and **Stop-by time**. Anything not "
+                   "done by Stop-by carries on the next night, for up to **Retry nights**."),
             b.card(("switch", "os_auto_update", "Auto update"), ("number", "os_day", "Day of month"),
                    ("time", "os_start", "Start time"), ("time", "os_stop", "Stop-by time"),
                    ("number", "os_retry_nights", "Retry nights"), ("sensor", "os_next_run", "Next run"),
                    ("button", "os_reset_run", "Reset this month's run")),
         ),
         _grid(
-            _head("What to update", "mdi:home-assistant"),
-            _help("**Release age** waits until a release is that many days old, so the heads-up email the day "
-                  "before matches what installs. **Catch-up** lets a release in early if the box has fallen "
-                  "that many times the age behind."),
+            _title("What to update", "mdi:home-assistant",
+                   "**Release age** waits until a release is that many days old, so the heads-up email the day "
+                   "before matches what installs. **Catch-up** lets a release in early if the box has fallen that "
+                   "many times the age behind."),
             b.card(("switch", "os_core_update", "Core – Update"), ("switch", "os_core_backup", "Core – Back up first"),
                    ("switch", "os_os_update", "OS – Update"), ("number", "os_release_age", "Release age – Minimum"),
                    ("number", "os_release_age_catchup", "Release age – Catch-up (× age)")),
         ),
         _grid(
-            _head("Now", "mdi:play"),
+            _title("Now", "mdi:play"),
             b.stat("sensor", "os_status", "Status"), b.stat("sensor", "os_pending", "Pending"),
-            b.btn("os_run_now", "Run now", "mdi:play"), b.btn("os_stop", "Stop", "mdi:stop"),
+            b.act("os_run_now", "Run now", "mdi:play", "Run OS Updates now?"),
+            b.act("os_stop", "Stop", "mdi:stop", "Stop OS Updates?"),
         ),
     ], 3, subview=True)
 
@@ -404,7 +427,9 @@ def _other(b: _B) -> dict:
     from .select import other_items
 
     pick = b.eid("select", "other_dashboard_edit")
-    edit: list[dict] = [_head("Order & settings", "mdi:order-numeric-ascending")]
+    edit: list[dict] = [_title("Order & settings", "mdi:order-numeric-ascending")]
+    if pick:
+        edit.append({"type": "entities", "entities": [{"entity": pick, "name": "Edit"}]})
     table_rows = []
     for label, domain in other_items(b.mgr):
         if domain is None:
@@ -426,11 +451,6 @@ def _other(b: _B) -> dict:
         if pick and card:
             edit.append({"type": "conditional", "conditions": [{"condition": "state", "entity": pick, "state": label}],
                          "card": card[0]})
-    if pick:
-        edit.insert(1, {"type": "entities", "entities": [{"entity": pick, "name": "Edit"}]})
-    edit.append(_help("**Order:** everything in order 1 finishes before order 2 starts, and so on. "
-                      "**Mode:** *Night window* installs between Start and Stop-by; *Any time* starts with the run "
-                      "and keeps going for **Any time keeps going for** days. Pick an item above to change it."))
     table = "\n".join([
         "{% set rows = " + _js([r for r in table_rows if r["o"]]) + " %}",
         "{% set ns = namespace(r=[]) %}",
@@ -444,38 +464,46 @@ def _other(b: _B) -> dict:
     ])
     return _view("Other Updates", "other", [
         _grid(
-            _head("Schedule", "mdi:calendar-clock"),
-            _help("With **Follow OS Updates** on, it starts that many hours after OS Updates finish; "
-                  "otherwise it runs on its own **Day of month** and window."),
+            _title("Schedule", "mdi:calendar-clock",
+                   "With **Follow OS Updates** on, it starts that many hours after OS Updates finish; otherwise it "
+                   "runs on its own **Day of month** and window."),
             b.card(("switch", "other_auto_update", "Auto update"), ("switch", "other_follow_os", "Follow OS Updates"),
                    ("number", "other_follow_hours", "Hours after OS Updates"), ("number", "other_day", "Day of month"),
                    ("time", "other_start", "Start time"), ("time", "other_stop", "Stop-by time"),
                    ("number", "other_retry_nights", "Retry nights"), ("sensor", "other_next_run", "Next run"),
                    ("button", "other_reset_run", "Reset this month's run")),
-            _head("Now", "mdi:play"),
+            _title("Now", "mdi:play"),
             b.stat("sensor", "other_status", "Status"), b.stat("sensor", "other_pending", "Pending"),
-            b.btn("other_run_now", "Run now", "mdi:play"), b.btn("other_stop", "Stop", "mdi:stop"),
-            _head("Run", "mdi:play-speed"),
+            b.act("other_run_now", "Run now", "mdi:play", "Run Other Updates now?"),
+            b.act("other_stop", "Stop", "mdi:stop", "Stop Other Updates?"),
+            _title("Run", "mdi:play-speed"),
             b.card(("number", "other_run_timeout", "Timeout per item"), ("number", "other_run_pause", "Pause between items"),
                    ("number", "other_run_anytime_days", "Any time keeps going for"),
                    ("switch", "other_run_reboot", "Reboot after add-ons / Marketplace"),
                    ("number", "other_release_age_catchup", "Release age – Catch-up (× age)")),
         ),
-        _grid(*edit, _md(table), span=2),
+        _grid(*edit),
+        _grid(
+            _title("All Integrations", "mdi:puzzle",
+                   "**Order:** everything in order 1 finishes before order 2 starts, and so on. **Mode:** *Night "
+                   "window* installs between Start and Stop-by; *Any time* starts with the run and keeps going for "
+                   "**Any time keeps going for** days. Pick an item in **Order & settings** to change it."),
+            _md(table),
+        ),
     ], 3, subview=True)
 
 
 # --------------------------------------------------------------- Reboot
 def _reboot(b: _B) -> dict:
     return _view("Reboot", "reboot", [_grid(
-        _head("Monthly reboot", "mdi:restart"),
-        _help("Reboots once a month on **Day of month** at **Time**. It's skipped if the box already "
-              "rebooted within **Skip if rebooted within** days (an OS update counts)."),
+        _title("Monthly reboot", "mdi:restart",
+               "Reboots once a month on **Day of month** at **Time**. It's skipped if the box already rebooted "
+               "within **Skip if rebooted within** days (an OS update counts)."),
         b.card(("switch", "reboot_monthly", "Monthly reboot"), ("number", "reboot_day", "Day of month"),
                ("time", "reboot_time", "Time"), ("select", "reboot_type", "Type"),
                ("number", "reboot_skip_days", "Skip if rebooted within"), ("sensor", "reboot_next", "Next"),
                ("sensor", "reboot_last", "Last")),
-        b.btn("reboot_now", "Reboot now", "mdi:restart-alert"),
+        b.act("reboot_now", "Reboot now", "mdi:restart-alert", "Reboot now?", 12),
     )], 2, subview=True)
 
 
@@ -496,15 +524,16 @@ def _watchdogs(b: _B) -> dict:
     mgr = b.mgr
     pick = b.eid("select", "watchdog_dashboard_edit")
     dreg = dr.async_get(mgr.hass)
-    edit: list[dict] = [_head("Watchdog settings", "mdi:dog-service")]
+    edit: list[dict] = [_title("Watchdog settings", "mdi:dog-service",
+                               "**Down for:** how long it must be down before acting. **Maximum / within:** stop "
+                               "trying after that many in that time and raise a repair. Pick a watchdog below to "
+                               "change it.")]
     if pick:
         edit.append({"type": "entities", "entities": [{"entity": pick, "name": "Edit"}]})
     rows = []
     for wd in sorted(mgr.watchdogs.values(), key=lambda w: w.name.lower()):
         dev = dreg.async_get_device({(DOMAIN, f"{mgr.entry.entry_id}_watchdog_{wd.subentry_id}")})
-        ents = [] if dev is None else [
-            e for e in er.async_entries_for_device(b.reg, dev.id) if not e.disabled
-        ]
+        ents = [] if dev is None else [e for e in er.async_entries_for_device(b.reg, dev.id) if not e.disabled]
         ents.sort(key=_wd_sort)
         card = {"type": "entities", "title": wd.name, "show_header_toggle": False,
                 "entities": [{"entity": e.entity_id, "name": e.name or e.original_name or "Watchdog"} for e in ents]}
@@ -528,22 +557,74 @@ def _watchdogs(b: _B) -> dict:
         "{{ as_timestamp(l, none) | timestamp_custom('%b %-d %H:%M', true, l) if l not in ['unknown', 'unavailable'] else '–' }} | "
         "{{ states(x.d) if x.d else '–' }} |\n{% endfor %}",
     ]) if rows else "No watchdogs yet – add one in the gear (Configure)."
-    edit.append(_help("**Down for:** how long it must be down before acting. **Maximum / within:** stop trying "
-                      "after that many in that time and raise a repair. Pick a watchdog above to change it."))
-    return _view("Watchdogs", "watchdogs", [
-        _grid(
-            _head("All watchdogs", "mdi:shield-check"),
-            b.stat("sensor", "watchdogs", "Watchdogs"),
-            b.card(("number", "watchdog_host_reboot_hours", "Host reboot at most every"),
-                   ("switch", "notifications_watchdogs", "Notifications")),
-            _help("New watchdogs are added in the gear: Settings → Devices & services → HA Auto Maintenance → "
-                  "Configure, or **Add watchdog** on the integration page."),
-        ),
-        _grid(*edit, _md(table), span=2),
-    ], 3, subview=True)
+    all_wd = [_title("All watchdogs", "mdi:shield-check",
+                     "New watchdogs are added in the gear: Settings → Devices & services → HA Auto Maintenance → "
+                     "Configure, or **Add watchdog** on the integration page.", grid_options={"rows": 3})]
+    if e := b.eid("sensor", "watchdogs"):
+        all_wd.append({"type": "tile", "grid_options": {"columns": 12, "rows": 1}, "entity": e, "name": "Watchdogs",
+                       "vertical": False})
+    if e := b.eid("number", "watchdog_host_reboot_hours"):
+        all_wd.append({"type": "tile", "entity": e, "name": "Host reboot at most every", "hide_state": True,
+                       "vertical": False, "features": [{"type": "numeric-input", "style": "buttons"}],
+                       "features_position": "inline"})
+    if e := b.eid("switch", "notifications_watchdogs"):
+        all_wd.append({"type": "tile", "grid_options": {"columns": 6}, "entity": e, "name": "Notifications",
+                       "hide_state": True, "vertical": False, "features": [{"type": "toggle"}],
+                       "features_position": "inline"})
+    all_wd.append(_md(table, grid_options={"columns": 24}))
+    return _view("Watchdogs", "watchdogs", [_grid(*all_wd, span=2), _grid(*edit)], 3, subview=True)
 
 
 # -------------------------------------------------------- Email & Health
+def _next_emails(problems: str, reminders: str | None) -> str:
+    """Next Emails: worked out by the integration (sensor attributes
+    next_report / next_reminder) with the code that sends them."""
+    rem_state = f"states('{reminders}')" if reminders else "'Off'"
+    return "\n".join([
+        _TITLE.format(icon="mdi:calendar-blank-multiple", text="Next Emails"),
+        f"{{% set s = '{problems}' %}}",
+        "{% set r = state_attr(s, 'next_report') or {} %}{% set w = state_attr(s, 'next_reminder') %}",
+        "{% set wait = state_attr(s, 'waiting') or [] %}",
+        "{% macro when(x) %}{{ as_timestamp(x, 0) | timestamp_custom('%b %-d %H:%M', true, '?') }}{% endmacro %}",
+        "{% macro at(x) %}{{ as_timestamp(x, 0) | timestamp_custom('%a %b %-d at %H:%M', true, '?') }}{% endmacro %}",
+        "{% macro prob(x) %}- **{{ x.name }}** ({{ x.integration }}) – {{ x.state }} since {{ when(x.since) }}{% endmacro %}",
+        "{% macro rep(x) %}- 🛠 **{{ x.title }}** ({{ x.integration }}) – since {{ when(x.since) }}{% endmacro %}",
+        "{% macro list(title, items, kind) %}{% if items %}",
+        "**{{ title }} ({{ items | count }})**",
+        "{% for x in items %}{% if kind == 'p' %}{{ prob(x) }}{% elif kind == 'r' %}{{ rep(x) }}"
+        "{% elif kind == 'b' %}- **{{ x.name }}** ({{ x.integration }}) – working since {{ when(x.until) }}"
+        "{% else %}- 🛠 **{{ x.title }}** ({{ x.integration }}) – resolved {{ when(x.until) }}{% endif %}",
+        "{% endfor %}",
+        "{% endif %}{% endmacro %}",
+        "## <ha-icon icon=\"mdi:email-fast-outline\"></ha-icon> Next {{ (r.schedule or 'Daily') | lower }} report",
+        "",
+        "**{{ at(r.at) }}**{{ '' if r.sends else ' – nothing new, no email' }}",
+        "",
+        "{{ list('New problems', r.new, 'p') }}",
+        "{{ list('Back to normal', r.back, 'b') }}",
+        "{{ list('Still failing', r.still, 'p') }}",
+        "{{ list('New repairs', r.new_repairs, 'r') }}",
+        "{{ list('Repairs still open', r.still_repairs, 'r') }}",
+        "{{ list('Repairs resolved', r.resolved_repairs, 'x') }}",
+        "{% if wait %}",
+        "**Waiting ({{ wait | count }})** – not down for Alert after yet; in this email if still down by then",
+        "{% for x in wait %}{{ prob(x) }}",
+        "{% endfor %}{% endif %}",
+        "",
+        "---",
+        "",
+        "## <ha-icon icon=\"mdi:email-sync-outline\"></ha-icon> Next weekly reminder",
+        "",
+        "{% if w %}**{{ at(w.at) }}**{{ \" – sent with that day's report\" if w.with_report else '' }}"
+        "{{ '' if w.sends else ' – nothing failing, no reminder' }}",
+        "",
+        "{{ list('Still failing', w.still, 'p') }}",
+        "{{ list('Repairs still open', w.still_repairs, 'r') }}",
+        "{% else %}Off – Reminders is set to *{{ " + rem_state + " }}*. Set **Reminders** to *Weekly* and pick "
+        "**Reminders day** to get one.{% endif %}",
+    ])
+
+
 def _email_health(b: _B) -> dict:
     picks = sorted(
         (e for e in er.async_entries_for_config_entry(b.reg, b.mgr.entry.entry_id)
@@ -552,6 +633,7 @@ def _email_health(b: _B) -> dict:
     )
     problems = b.eid("sensor", "health_problems") or f"sensor.{P}health_problems"
     right_now = "\n".join([
+        _TITLE.format(icon="mdi:alert-circle-outline", text="Right Now"),
         f"{{% set s = '{problems}' %}}",
         "{% set p = state_attr(s, 'problems') or [] %}{% set r = state_attr(s, 'repairs') or [] %}",
         "{% if not p and not r %}No problems or repairs right now.{% endif %}",
@@ -560,45 +642,46 @@ def _email_health(b: _B) -> dict:
         "{% for x in r %}",
         "- 🛠 **{{ x.title }}** ({{ x.integration }}) – {{ x.severity }}{% endfor %}",
     ])
+    weekly = ("select", "health_report_schedule", "Weekly")
+    rem_weekly = ("select", "health_reminders", "Weekly")
     sections = [
         _grid(
-            _head("Sending", "mdi:send"),
-            _help("The two main switches. Off stops everything going out that way – the settings below are kept."),
+            _title("Sending", "mdi:send",
+                   "The two main switches. Off stops everything going out that way – the settings below are kept."),
             b.card(("switch", "email_enabled", "Send emails"),
                    ("switch", "app_notifications_enabled", "Send app notifications")),
-            b.btn("email_send_test", "Send test email", "mdi:email-check"),
-            b.btn("health_send_report_now", "Send report now", "mdi:email-arrow-right"),
-            _head("Email", "mdi:email"),
-            _help("**Heads-up** goes the day before a scheduled run with what will install. "
-                  "**Run summary**: after each run, or only when something went wrong."),
+            b.act("email_send_test", "Send test email", "mdi:email-check", "Send test email?"),
+            b.act("health_send_report_now", "Send report now", "mdi:email-arrow-right", "Send report now?"),
+            _title("Email", "mdi:email",
+                   "**Heads-up** goes the day before a scheduled run with what will install. **Run summary**: after "
+                   "each run, or only when something went wrong."),
             b.card(("switch", "email_heads_up", "Heads-up day before"), ("time", "email_heads_up_time", "Heads-up time"),
                    ("switch", "email_problems", "Problems"), ("select", "email_run_summary", "Run summary"),
                    ("switch", "email_ups_on_battery", "UPS on battery during a run"),
                    ("switch", "email_watchdog_host_reboot", "Watchdog host reboot")),
         ),
         _grid(
-            _head("Health report", "mdi:heart-pulse"),
-            _help("A problem only counts once it has lasted **Alert after** minutes, so flapping devices don't "
-                  "spam you.\n\n**Report schedule** sends *new* problems (and what's back to normal) at "
-                  "**Report time** – hourly, daily or on the weekly day. Nothing new = no email.\n\n"
-                  "**Reminders** repeat what's *still* broken: *Every report*, *Weekly* on **Reminders day** "
-                  "(at Report time), or *Off*.\n\n"
-                  "**New problems once, then weekly:** Report schedule *Daily*, Reminders *Weekly*, pick the day."),
+            _title("Health Report", "mdi:heart-pulse",
+                   "A problem only counts once it has lasted **Alert after** minutes, so flapping devices don't spam "
+                   "you.\n\n**Report schedule** sends *new* problems (and what's back to normal) at **Report time** – "
+                   "hourly, daily or on the weekly day. Nothing new = no email.\n\n**Reminders** repeat what's *still* "
+                   "broken: *Every report*, *Weekly* on **Reminders day** (at Report time), or *Off*.\n\n**New "
+                   "problems once, then weekly:** Report schedule *Daily*, Reminders *Weekly*, pick the day."),
             b.card(("switch", "health_watch_integrations", "Watch integrations"),
                    ("switch", "health_watch_repairs", "Watch repairs"), ("select", "health_watch_mode", "Watch mode"),
                    ("number", "health_alert_after", "Alert after"),
                    ("select", "health_report_schedule", "Report schedule"),
                    ("time", "health_report_time", "Report time"),
-                   ("select", "health_report_weekly_day", "Report weekly day"),
+                   ("select", "health_report_weekly_day", "Report weekly day", weekly),
                    ("switch", "health_back_to_normal", "Back to normal"), ("select", "health_reminders", "Reminders"),
-                   ("select", "health_reminders_day", "Reminders day")),
+                   ("select", "health_reminders_day", "Reminders day", rem_weekly)),
         ),
-        _grid(_head("Right now", "mdi:alert-circle-outline"), _md(right_now)),
+        _grid(_md(right_now), _md(_next_emails(problems, b.eid("select", "health_reminders")))),
     ]
     if picks:
         sections.append(_grid(
-            _head("Pick list", "mdi:format-list-checks"),
-            _help("Only the integrations switched on here are watched (Watch mode *Pick list*)."),
+            _title("Pick list", "mdi:format-list-checks",
+                   "Only the integrations switched on here are watched (Watch mode *Pick list*)."),
             {"type": "entities", "entities": [
                 {"entity": e.entity_id, "name": (e.name or e.original_name or "").removeprefix("Health – ")}
                 for e in picks]},
@@ -607,33 +690,41 @@ def _email_health(b: _B) -> dict:
 
 
 # --------------------------------------------------------------- System
-def _system(b: _B) -> dict:
+def _system(b: _B, live: bool) -> dict:
+    dash: list[dict] = [
+        _title("Dashboard", "mdi:wrench-clock", "Admins only. Turning this off removes the dashboard from the sidebar."),
+        b.card(("switch", "dashboard", "Show in sidebar")),
+    ]
+    if live:  # a fresh one-hour link each time the page is opened
+        link = export_link(b.mgr, EXPORT_URL)
+        dash.append(_md(
+            f'<a href="{link}" target="_blank" download="{EXPORT_URL}.yaml">'
+            '<ha-icon icon="mdi:file-download-outline"></ha-icon> Download this dashboard as YAML</a>\n\n'
+            f"A copy for a test dashboard with the URL *{EXPORT_URL}* (other URLs: gear → Configure → Dashboard "
+            "YAML). The link works for an hour; if it opens as text, right-click it → **Save link as**."
+        ))
     return _view("System", "system", [
         _grid(
-            _head("Runs", "mdi:play-speed"),
-            _help("After each update it waits **Health wait time** and checks nothing broke before going on. "
-                  "A run interrupted by a restart picks up again, up to **Maximum resume attempts**."),
+            _title("Runs", "mdi:play-speed",
+                   "After each update it waits **Health wait time** and checks nothing broke before going on. A run "
+                   "interrupted by a restart picks up again, up to **Maximum resume attempts**."),
             b.card(("switch", "runs_health_check", "Health check after each update"),
                    ("number", "runs_health_wait", "Health wait time"),
                    ("number", "runs_max_resumes", "Maximum resume attempts"),
                    ("binary_sensor", "on_battery", "On UPS battery")),
-            _head("Notifications on this box", "mdi:bell"),
+            _title("Notifications on this box", "mdi:bell"),
             b.card(("switch", "notifications_progress", "Progress"),
                    ("switch", "notifications_keep_summary", "Keep summary"),
                    ("switch", "notifications_watchdogs", "Watchdogs")),
         ),
         _grid(
-            _head("Dashboard", "mdi:wrench-clock"),
-            _help("Admins only. Turning this off removes the dashboard from the sidebar."),
-            b.card(("switch", "dashboard", "Show in sidebar")),
-            b.btn("dashboard_get_yaml", "Get dashboard YAML", "mdi:file-download-outline"),
-            _help("**Get dashboard YAML** puts a download link (one hour) in your notifications – a copy of this "
-                  "dashboard for a test dashboard with the URL *auto-maintenance-test*."),
-            _head("Settings only in the gear", "mdi:cog"),
-            _help("Email server and login, notify service, exclude list, health-check entities, UPS, internet check, "
-                  "modules and adding watchdogs: Settings → Devices & services → HA Auto Maintenance → Configure."),
+            *dash,
+            _title("Settings only in the gear", "mdi:cog",
+                   "Email server and login, notify service, exclude list, health-check entities, UPS, internet check, "
+                   "modules and adding watchdogs: Settings → Devices & services → HA Auto Maintenance → Configure."),
             {"type": "button", "name": "Open HA Auto Maintenance", "icon": "mdi:open-in-app",
-             "tap_action": {"action": "navigate", "navigation_path": "/config/integrations/integration/ha_auto_maintenance"}},
+             "tap_action": {"action": "navigate",
+                            "navigation_path": "/config/integrations/integration/ha_auto_maintenance"}},
         ),
     ], 2, subview=True)
 
@@ -657,7 +748,7 @@ def to_yaml(mgr: Manager, url: str = EXPORT_URL) -> str:
         return dumper.represent_scalar("tag:yaml.org,2002:str", value, style="|" if "\n" in value else None)
 
     _Dumper.add_representer(str, _str)
-    body = yaml.dump(build(mgr, url), Dumper=_Dumper, sort_keys=False, allow_unicode=True, width=1000)
+    body = yaml.dump(build(mgr, url, live=False), Dumper=_Dumper, sort_keys=False, allow_unicode=True, width=1000)
     head = (
         f"# Auto Maintenance dashboard – exported from HA Auto Maintenance {VERSION}\n"
         f"# For this box only (its own entity IDs). Paste into the Raw configuration editor of the\n"

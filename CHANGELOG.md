@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.5b4
+
+Adds to 0.3.5b3:
+
+- **Dashboard layout** (from the test-box version): every title is inside its card with a line under it and the page's help text, every action is a tile that asks to confirm, side-by-side area tiles, a two-wide Watchdogs table, and *Right Now* / *Next Emails* on Email & Health.
+- **Next Emails** (Email & Health): the next scheduled report and the next weekly reminder – when, and exactly what each would carry right now (new problems, back to normal, still failing, new / open / resolved repairs). Worked out by the same code that sends them; also on the *Health problems* sensor as `next_report` and `next_reminder`. Repairs now show whether they've been emailed (`reported`).
+- **Updates Coming** (was *What's next*): add-ons and Marketplace now show their order, and the list is in run order – Core / OS first, then by order, then by name. The *Pending updates* sensors' preview carries the same order.
+- **Download this dashboard as YAML** is a link on the System page (a new one-hour link each time the page opens). The *Dashboard – Get YAML* button and its notification are gone. The gear's Dashboard YAML link downloads the file too.
+- *Report weekly day* only shows with a Weekly report schedule, *Reminders day* only with Weekly reminders (dashboard).
+- Test: a reported health problem is still the same, already-emailed problem after Home Assistant restarts.
+
 ## 0.3.5b3
 
 Adds to 0.3.5b2:

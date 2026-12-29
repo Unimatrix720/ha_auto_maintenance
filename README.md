@@ -86,12 +86,13 @@ Entity IDs all start with `ha_auto_maintenance_`, so they're easy to filter.
 
 **Auto Maintenance** (wrench-clock icon) is in the sidebar for admins. It's built from what this box has, so new integrations and watchdogs show up by themselves – nothing to paste or regenerate.
 
-- **Overview:** status, area pages, action buttons, *Settings at a glance* and *What's next* (every pending update and what the next run will do with it).
+- **Overview:** status, area pages, actions, *Settings at a glance* and *Updates Coming* (every pending update in run order and what the next run will do with it).
 - **Other Updates:** schedule and *Now* on the left; on the right a table of add-ons, Marketplace and every integration (sorted by order, then name) and a picker – pick one to change its mode, order and release age.
 - **Watchdogs:** a table of every watchdog and the same kind of picker.
-- **OS Updates, Reboot, Email & Health, System:** every setting, with short help text.
+- **Email & Health:** every setting, *Right Now* and *Next Emails* – the next report and weekly reminder and exactly what each would carry.
+- **OS Updates, Reboot, System:** every setting, with short help text.
 
-New releases default to a 1-day release age (new installs; existing installs keep theirs) so the heads-up email the day before lists what actually installs. Turn the dashboard off with *Dashboard – Show in sidebar*. To try changes, **Dashboard YAML** in the gear (or the *Dashboard – Get YAML* button) gives a one-hour download link to a copy built from this box's entities – paste it into the Raw configuration editor of a dashboard with the URL *auto-maintenance-test* (or the URL you enter). The two pickers (*Dashboard – Edit*) only choose what the dashboard shows.
+New releases default to a 1-day release age (new installs; existing installs keep theirs) so the heads-up email the day before lists what actually installs. Turn the dashboard off with *Dashboard – Show in sidebar*. To try changes, **Download this dashboard as YAML** on the System page (or **Dashboard YAML** in the gear, for another URL) gives a one-hour download link to a copy built from this box's entities – paste it into the Raw configuration editor of a dashboard with the URL *auto-maintenance-test* (or the URL you enter). The two pickers (*Dashboard – Edit*) only choose what the dashboard shows.
 
 ---
 

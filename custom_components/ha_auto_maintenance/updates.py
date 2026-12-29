@@ -553,6 +553,10 @@ class Updater:
             if self.kind == UPD_OTHER and it["group"] == GROUP_INTEGRATION:
                 entry["lane"] = it["lane_name"]
                 entry["order"] = it["order"]
+            elif self.kind == UPD_OTHER and it["group"] == GROUP_ADDON:  # 0.3.5b4
+                entry["order"] = int(self.options.get(CONF_OTHER_ADDON_ORDER) or 1)
+            elif self.kind == UPD_OTHER and it["group"] == GROUP_MARKETPLACE:
+                entry["order"] = int(self.options.get(CONF_OTHER_MARKETPLACE_ORDER) or 1)
             ok, catchup, left = self.age_check(it["entity_id"], it["group"], it["domain"], it["to"])
             if it["entity_id"] in exclude:
                 entry["plan"] = "excluded"
@@ -569,6 +573,8 @@ class Updater:
                 mode = self.item_mode(it["group"], it["domain"])
                 entry["plan"] = "will install" + (" (any time)" if mode == MODE_ANYTIME else "")
             out.append(entry)
+        # run order: Core / OS (no order) first, then by order, then by name
+        out.sort(key=lambda e: (e.get("order", 0), e["name"].lower()))
         return out
 
     def in_progress(self, lane: str | None = None) -> list[str]:
