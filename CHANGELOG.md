@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.3.6b1
+
+The last clean-up before 0.4.0 (0.4.0 only loads boxes that ran 0.3.6).
+
+**Breaking – entity IDs and device names**
+- **Every entity ID follows its device and name** now, like Home Assistant's own: `auto_maintenance_<device>_<name>`, e.g. `number.auto_maintenance_email_health_alert_after`, `switch.auto_maintenance_watchdog_lg_watching`. Existing IDs move once on the first start (history and settings stay); IDs you renamed yourself are left alone. Full list: README → *Entity IDs*.
+- **Device names are shorter**: Auto Maintenance, Auto Maintenance OS Updates / Other Updates / Utilities / Email & Health, Auto Maintenance Watchdog <name>.
+- **Renaming a watchdog moves its entity IDs too.** Watchdog names must be unique.
+- Names tidied: *Integrations – ESPHome – Minimum release age / Order / Mode*, *Health – ESPHome – Back to normal*, *Health – Send report now*, *Email – Send test*, *Health – Problems*, the watchdog on/off switch is *Watching*.
+- Update custom dashboards, automations and scripts that use the old IDs. The built-in dashboard and the Self Update automation follow by themselves (Self Update 1.1 is written automatically).
+
+**Fixes**
+- Integration watchdogs' *Reload – Down for* was renamed to `…_reload_restart_down_for` on every start.
+- A health email that failed to send still marked its problems as emailed (lost with Reminders off) and dropped the back-to-normal lines – now kept for the next one.
+- The health sensor's dashboard data could pass Home Assistant's 16 KB history limit; the big dashboard attributes (and the pending lists) are no longer recorded in history.
+- *Keeps failing* Repairs now clear when the item no longer needs updating (updated by hand, removed, excluded or Off), not only when a later run installs it.
+- Next Emails: a weekly reminder before a weekly report no longer shows unreported items; "no email" when email and app notifications are both off.
+- Health report time in the hour skipped when clocks go forward goes out an hour later; the repeated hour when clocks go back sends once.
+- Dashboard: no log warnings when an entity is disabled; `|` in a name no longer breaks tables; repairs without a severity show "warning"; settings changes no longer reload open dashboards; a Repair if Home Assistant won't take the dashboard (the integration keeps running).
+
+**Clean-up**
+- Boxes still using *PlotAV Update Self Update* get a Repair: Fix creates the integration's Self Update and turns the PlotAV one off.
+- Settings, stored state, unique IDs and the Email & Health device no longer use the old internal short name; leftovers of deleted watchdogs, old version memory, unused watchdog settings (escalate_hours; required_entity moves to the internet check) and stale Repairs are removed; deleted entities can't come back under old IDs.
+- Diagnostics has a *rename check*: any entity whose ID isn't the default.
+- Help text updated (setup screen, gear, email, reboot type, watchdog forms).
+
 ## 0.3.5
 
 Full release of 0.3.5b1–b5 (below), no further changes.

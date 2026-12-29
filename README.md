@@ -73,14 +73,14 @@ Setup is one click. Defaults (change any time on the device pages):
 
 | Device | What's on it |
 |---|---|
-| **HA Auto Maintenance** | Overall status, *Updating*, *On UPS battery*, *Watchdogs* summary; shared settings for runs and notifications |
-| **HA Auto Maintenance – OS Updates** | Auto update switch, Run now / Stop, status (+ history), next run, pending (+ preview), schedule and Core / OS settings |
-| **HA Auto Maintenance – Other Updates** | The same controls and sensors, schedule, add-on / Marketplace settings and **one dropdown + one age + one order per integration** |
-| **HA Auto Maintenance – Utilities** | Monthly reboot, watchdog host-reboot cooldown |
-| **HA Auto Maintenance – Watchdog: *name*** | One per watchdog |
-| **HA Auto Maintenance – Email & Health** | Always – email settings, the health report, *Send test email* and *Send report now* |
+| **Auto Maintenance** | Overall status, *Updating*, *On UPS battery*, *Watchdogs* summary; shared settings for runs and notifications |
+| **Auto Maintenance OS Updates** | Auto update switch, Run now / Stop, status (+ history), next run, pending (+ preview), schedule and Core / OS settings |
+| **Auto Maintenance Other Updates** | The same controls and sensors, schedule, add-on / Marketplace settings and **one dropdown + one age + one order per integration** |
+| **Auto Maintenance Utilities** | Monthly reboot, watchdog host-reboot cooldown |
+| **Auto Maintenance Watchdog *name*** | One per watchdog |
+| **Auto Maintenance Email & Health** | Always – email settings, the health report, *Email – Send test* and *Health – Send report now* |
 
-Entity IDs all start with `ha_auto_maintenance_`, so they're easy to filter.
+Entity IDs follow the device and the entity name – `auto_maintenance_<device>_<name>`, e.g. `number.auto_maintenance_email_health_alert_after` – so they're easy to filter. Renaming a watchdog moves its IDs. (Before 0.3.6 they were `ha_auto_maintenance_…` – see [Entity IDs](#entity-ids-from-036).)
 
 ### Dashboard
 
@@ -523,3 +523,113 @@ If you'd rather write your own, use `update.ha_auto_maintenance` (or the entity 
 ## Changelog
 
 See [CHANGELOG.md](CHANGELOG.md).
+
+## Entity IDs from 0.3.6
+
+Every ID moved once in 0.3.6 (IDs you had renamed yourself stayed). `<integration>` is the integration's domain, `<name>` the watchdog's name.
+
+| Before 0.3.6 | From 0.3.6 |
+|:--|:--|
+| `binary_sensor.ha_auto_maintenance_on_battery` | `binary_sensor.auto_maintenance_on_ups_battery` |
+| `binary_sensor.ha_auto_maintenance_updating` | `binary_sensor.auto_maintenance_updating` |
+| `button.ha_auto_maintenance_email_send_test` | `button.auto_maintenance_email_health_send_test` |
+| `button.ha_auto_maintenance_health_send_report_now` | `button.auto_maintenance_email_health_send_report_now` |
+| `button.ha_auto_maintenance_os_reset_run` | `button.auto_maintenance_os_updates_schedule_reset_this_month_s_run` |
+| `button.ha_auto_maintenance_os_run_now` | `button.auto_maintenance_os_updates_run_now` |
+| `button.ha_auto_maintenance_os_stop` | `button.auto_maintenance_os_updates_stop` |
+| `button.ha_auto_maintenance_other_reset_run` | `button.auto_maintenance_other_updates_schedule_reset_this_month_s_run` |
+| `button.ha_auto_maintenance_other_run_now` | `button.auto_maintenance_other_updates_run_now` |
+| `button.ha_auto_maintenance_other_stop` | `button.auto_maintenance_other_updates_stop` |
+| `button.ha_auto_maintenance_reboot_now` | `button.auto_maintenance_utilities_reboot_now` |
+| `number.ha_auto_maintenance_health_alert_after` | `number.auto_maintenance_email_health_alert_after` |
+| `number.ha_auto_maintenance_os_day` | `number.auto_maintenance_os_updates_schedule_day_of_month` |
+| `number.ha_auto_maintenance_os_release_age` | `number.auto_maintenance_os_updates_release_age_minimum` |
+| `number.ha_auto_maintenance_os_release_age_catchup` | `number.auto_maintenance_os_updates_release_age_catch_up_x_age` |
+| `number.ha_auto_maintenance_os_retry_nights` | `number.auto_maintenance_os_updates_schedule_retry_nights` |
+| `number.ha_auto_maintenance_other_addon_age` | `number.auto_maintenance_other_updates_add_ons_minimum_release_age` |
+| `number.ha_auto_maintenance_other_addon_order` | `number.auto_maintenance_other_updates_add_ons_order` |
+| `number.ha_auto_maintenance_other_day` | `number.auto_maintenance_other_updates_schedule_day_of_month` |
+| `number.ha_auto_maintenance_other_follow_hours` | `number.auto_maintenance_other_updates_schedule_hours_after_os_updates` |
+| `number.ha_auto_maintenance_other_integration_<integration>_age` | `number.auto_maintenance_other_updates_integrations_<integration>_minimum_release_age` |
+| `number.ha_auto_maintenance_other_integration_<integration>_order` | `number.auto_maintenance_other_updates_integrations_<integration>_order` |
+| `number.ha_auto_maintenance_other_marketplace_age` | `number.auto_maintenance_other_updates_marketplace_minimum_release_age` |
+| `number.ha_auto_maintenance_other_marketplace_order` | `number.auto_maintenance_other_updates_marketplace_order` |
+| `number.ha_auto_maintenance_other_release_age_catchup` | `number.auto_maintenance_other_updates_release_age_catch_up_x_age` |
+| `number.ha_auto_maintenance_other_retry_nights` | `number.auto_maintenance_other_updates_schedule_retry_nights` |
+| `number.ha_auto_maintenance_other_run_anytime_days` | `number.auto_maintenance_other_updates_run_any_time_keeps_going_for` |
+| `number.ha_auto_maintenance_other_run_pause` | `number.auto_maintenance_other_updates_run_pause_between_items` |
+| `number.ha_auto_maintenance_other_run_timeout` | `number.auto_maintenance_other_updates_run_timeout_per_item` |
+| `number.ha_auto_maintenance_reboot_day` | `number.auto_maintenance_utilities_reboot_day_of_month` |
+| `number.ha_auto_maintenance_reboot_skip_days` | `number.auto_maintenance_utilities_reboot_skip_if_rebooted_within` |
+| `number.ha_auto_maintenance_runs_health_wait` | `number.auto_maintenance_runs_health_wait_time` |
+| `number.ha_auto_maintenance_runs_max_resumes` | `number.auto_maintenance_runs_maximum_resume_attempts` |
+| `number.ha_auto_maintenance_watchdog_host_reboot_hours` | `number.auto_maintenance_utilities_watchdogs_host_reboot_at_most_every` |
+| `number.ha_auto_maintenance_watchdog_<name>_reload_max_within` | `number.auto_maintenance_watchdog_<name>_reload_maximum_within` |
+| `number.ha_auto_maintenance_watchdog_<name>_restart_cooldown` | `number.auto_maintenance_watchdog_<name>_reload_wait_after_a_reload` |
+| `number.ha_auto_maintenance_watchdog_<name>_restart_cooldown` | `number.auto_maintenance_watchdog_<name>_restart_cooldown` |
+| `number.ha_auto_maintenance_watchdog_<name>_restart_down_for` | `number.auto_maintenance_watchdog_<name>_reload_down_for` |
+| `number.ha_auto_maintenance_watchdog_<name>_restart_down_for` | `number.auto_maintenance_watchdog_<name>_restart_down_for` |
+| `number.ha_auto_maintenance_watchdog_<name>_restart_max_per_hour` | `number.auto_maintenance_watchdog_<name>_reload_maximum` |
+| `number.ha_auto_maintenance_watchdog_<name>_restart_max_per_hour` | `number.auto_maintenance_watchdog_<name>_restart_maximum_per_hour` |
+| `select.ha_auto_maintenance_email_run_summary` | `select.auto_maintenance_email_health_run_summary` |
+| `select.ha_auto_maintenance_health_reminders` | `select.auto_maintenance_email_health_reminders` |
+| `select.ha_auto_maintenance_health_reminders_day` | `select.auto_maintenance_email_health_reminders_day` |
+| `select.ha_auto_maintenance_health_report_schedule` | `select.auto_maintenance_email_health_report_schedule` |
+| `select.ha_auto_maintenance_health_report_weekly_day` | `select.auto_maintenance_email_health_report_weekly_day` |
+| `select.ha_auto_maintenance_health_watch_mode` | `select.auto_maintenance_email_health_watch_mode` |
+| `select.ha_auto_maintenance_other_dashboard_edit` | `select.auto_maintenance_other_updates_dashboard_edit` |
+| `select.ha_auto_maintenance_other_integration_<integration>_mode` | `select.auto_maintenance_other_updates_integrations_<integration>_mode` |
+| `select.ha_auto_maintenance_reboot_type` | `select.auto_maintenance_utilities_reboot_type` |
+| `select.ha_auto_maintenance_watchdog_dashboard_edit` | `select.auto_maintenance_utilities_watchdogs_dashboard_edit` |
+| `sensor.ha_auto_maintenance_health_problems` | `sensor.auto_maintenance_email_health_problems` |
+| `sensor.ha_auto_maintenance_os_next_run` | `sensor.auto_maintenance_os_updates_next_run` |
+| `sensor.ha_auto_maintenance_os_pending` | `sensor.auto_maintenance_os_updates_pending_updates` |
+| `sensor.ha_auto_maintenance_os_status` | `sensor.auto_maintenance_os_updates_status` |
+| `sensor.ha_auto_maintenance_other_next_run` | `sensor.auto_maintenance_other_updates_next_run` |
+| `sensor.ha_auto_maintenance_other_pending` | `sensor.auto_maintenance_other_updates_pending_updates` |
+| `sensor.ha_auto_maintenance_other_status` | `sensor.auto_maintenance_other_updates_status` |
+| `sensor.ha_auto_maintenance_reboot_last` | `sensor.auto_maintenance_utilities_reboot_last` |
+| `sensor.ha_auto_maintenance_reboot_next` | `sensor.auto_maintenance_utilities_reboot_next` |
+| `sensor.ha_auto_maintenance_status` | `sensor.auto_maintenance_status` |
+| `sensor.ha_auto_maintenance_watchdog_<name>_last_reload` | `sensor.auto_maintenance_watchdog_<name>_last_reload` |
+| `sensor.ha_auto_maintenance_watchdog_<name>_reloads_today` | `sensor.auto_maintenance_watchdog_<name>_reloads_today` |
+| `sensor.ha_auto_maintenance_watchdog_<name>_last_restart` | `sensor.auto_maintenance_watchdog_<name>_last_restart` |
+| `sensor.ha_auto_maintenance_watchdog_<name>_restarts_today` | `sensor.auto_maintenance_watchdog_<name>_restarts_today` |
+| `sensor.ha_auto_maintenance_watchdog_<name>_status` | `sensor.auto_maintenance_watchdog_<name>_status` |
+| `sensor.ha_auto_maintenance_watchdogs` | `sensor.auto_maintenance_watchdogs` |
+| `switch.ha_auto_maintenance_app_notifications_enabled` | `switch.auto_maintenance_email_health_send_app_notifications` |
+| `switch.ha_auto_maintenance_dashboard` | `switch.auto_maintenance_dashboard_show_in_sidebar` |
+| `switch.ha_auto_maintenance_email_enabled` | `switch.auto_maintenance_email_health_send_emails` |
+| `switch.ha_auto_maintenance_email_heads_up` | `switch.auto_maintenance_email_health_heads_up_day_before` |
+| `switch.ha_auto_maintenance_email_problems` | `switch.auto_maintenance_email_health_problems` |
+| `switch.ha_auto_maintenance_email_ups_on_battery` | `switch.auto_maintenance_email_health_ups_on_battery_during_a_run` |
+| `switch.ha_auto_maintenance_email_watchdog_host_reboot` | `switch.auto_maintenance_email_health_watchdog_host_reboot` |
+| `switch.ha_auto_maintenance_health_<integration>` | `switch.auto_maintenance_email_health_<integration>` |
+| `switch.ha_auto_maintenance_health_<integration>_back_to_normal` | `switch.auto_maintenance_email_health_<integration>_back_to_normal` |
+| `switch.ha_auto_maintenance_health_watch_integrations` | `switch.auto_maintenance_email_health_watch_integrations` |
+| `switch.ha_auto_maintenance_health_watch_repairs` | `switch.auto_maintenance_email_health_watch_repairs` |
+| `switch.ha_auto_maintenance_notifications_keep_summary` | `switch.auto_maintenance_notifications_keep_summary` |
+| `switch.ha_auto_maintenance_notifications_progress` | `switch.auto_maintenance_notifications_progress` |
+| `switch.ha_auto_maintenance_notifications_watchdogs` | `switch.auto_maintenance_notifications_watchdogs` |
+| `switch.ha_auto_maintenance_os_auto_update` | `switch.auto_maintenance_os_updates_auto_update` |
+| `switch.ha_auto_maintenance_os_core_backup` | `switch.auto_maintenance_os_updates_core_back_up_first` |
+| `switch.ha_auto_maintenance_os_core_update` | `switch.auto_maintenance_os_updates_core_update` |
+| `switch.ha_auto_maintenance_os_os_update` | `switch.auto_maintenance_os_updates_os_update` |
+| `switch.ha_auto_maintenance_other_addon_backup` | `switch.auto_maintenance_other_updates_add_ons_back_up_first` |
+| `switch.ha_auto_maintenance_other_addons_update` | `switch.auto_maintenance_other_updates_add_ons_update` |
+| `switch.ha_auto_maintenance_other_auto_update` | `switch.auto_maintenance_other_updates_auto_update` |
+| `switch.ha_auto_maintenance_other_follow_os` | `switch.auto_maintenance_other_updates_schedule_follow_os_updates` |
+| `switch.ha_auto_maintenance_other_marketplace_update` | `switch.auto_maintenance_other_updates_marketplace_update` |
+| `switch.ha_auto_maintenance_other_run_reboot` | `switch.auto_maintenance_other_updates_run_reboot_after_add_ons_marketplace` |
+| `switch.ha_auto_maintenance_reboot_monthly` | `switch.auto_maintenance_utilities_reboot_monthly` |
+| `switch.ha_auto_maintenance_runs_health_check` | `switch.auto_maintenance_runs_health_check_after_each_update` |
+| `switch.ha_auto_maintenance_watchdog_<name>_reload_internet_check` | `switch.auto_maintenance_watchdog_<name>_reload_only_while_the_internet_is_up` |
+| `switch.ha_auto_maintenance_watchdog_<name>` | `switch.auto_maintenance_watchdog_<name>_watching` |
+| `switch.ha_auto_maintenance_watchdog_<name>_restart_reboot_host` | `switch.auto_maintenance_watchdog_<name>_restart_reboot_host_if_they_keep_failing` |
+| `time.ha_auto_maintenance_email_heads_up_time` | `time.auto_maintenance_email_health_heads_up_time` |
+| `time.ha_auto_maintenance_health_report_time` | `time.auto_maintenance_email_health_report_time` |
+| `time.ha_auto_maintenance_os_start` | `time.auto_maintenance_os_updates_schedule_start_time` |
+| `time.ha_auto_maintenance_os_stop` | `time.auto_maintenance_os_updates_schedule_stop_by_time` |
+| `time.ha_auto_maintenance_other_start` | `time.auto_maintenance_other_updates_schedule_start_time` |
+| `time.ha_auto_maintenance_other_stop` | `time.auto_maintenance_other_updates_schedule_stop_by_time` |
+| `time.ha_auto_maintenance_reboot_time` | `time.auto_maintenance_utilities_reboot_time` |
