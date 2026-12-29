@@ -45,5 +45,5 @@ async def test_titled_cards_have_no_header_toggle(hass: HomeAssistant) -> None:
 
 async def test_integration_watchdog_counts_reloads(hass: HomeAssistant) -> None:
     await _box(hass)
-    assert hass.states.get("sensor.ha_auto_maintenance_watchdog_lg_reloads_today").attributes["unit_of_measurement"] == "reloads"
-    assert hass.states.get("sensor.ha_auto_maintenance_watchdog_shop_restarts_today").attributes["unit_of_measurement"] == "restarts"
+    assert hass.states.get("sensor.auto_maintenance_watchdog_lg_reloads_today").attributes["unit_of_measurement"] == "reloads"
+    assert hass.states.get("sensor.auto_maintenance_watchdog_shop_restarts_today").attributes["unit_of_measurement"] == "restarts"

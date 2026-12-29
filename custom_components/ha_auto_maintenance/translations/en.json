@@ -265,7 +265,8 @@
         "reconfigure_successful": "Watchdog updated."
       },
       "error": {
-        "pick_integration": "Pick an integration from the list – start typing to search."
+        "pick_integration": "Pick an integration from the list – start typing to search.",
+        "name_taken": "Another watchdog already has this name – each one needs its own (it names the device and its entity IDs)."
       }
     }
   },
@@ -437,6 +438,21 @@
           }
         },
         "abort": {
+          "not_loaded": "HA Auto Maintenance isn't loaded."
+        }
+      }
+    },
+    "self_update_legacy": {
+      "title": "Move to the HA Auto Maintenance Self Update",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Self Update automation",
+            "description": "This box still uses **PlotAV Update Self Update** from the Plot AV installer. 0.4.0 no longer recognises it.\n\nFix creates **HA Auto Maintenance – Self Update** in Settings → Automations and turns the PlotAV one off (delete it there once you're happy)."
+          }
+        },
+        "abort": {
+          "self_update_failed": "Couldn't create the automation: {error}",
           "not_loaded": "HA Auto Maintenance isn't loaded."
         }
       }

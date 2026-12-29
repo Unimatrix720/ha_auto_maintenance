@@ -18,24 +18,24 @@ async def test_pending_has_order_for_addons_and_marketplace_in_run_order(hass: H
     entry = await _setup(hass, _opts(other_addon_order=1, other_marketplace_order=3, other_int_order={"fakebee": 2}))
     pre = entry.runtime_data.updaters["other"].preview()
     assert [(p["type"], p["order"]) for p in pre] == [("Add-ons", 1), ("fakebee", 2), ("Marketplace", 3)]
-    attrs = hass.states.get("sensor.ha_auto_maintenance_other_pending").attributes["preview"]
+    attrs = hass.states.get("sensor.auto_maintenance_other_updates_pending_updates").attributes["preview"]
     assert [p["order"] for p in attrs] == [1, 2, 3]
 
 
-def _problem(ihn, eid="x1", reported=False, since="2026-12-20T10:00:00+00:00", title="Bee hub"):
-    ihn.data["problems"][eid] = {"domain": "fakebee", "title": title, "state": "setup_retry", "reason": "",
+def _problem(health, eid="x1", reported=False, since="2026-12-20T10:00:00+00:00", title="Bee hub"):
+    health.data["problems"][eid] = {"domain": "fakebee", "title": title, "state": "setup_retry", "reason": "",
                                  "since": since, "reported": reported}
 
 
 async def test_next_emails_daily_then_weekly(hass: HomeAssistant) -> None:
     entry = await _box(hass)
     mgr = entry.runtime_data
-    hass.config_entries.async_update_entry(entry, options={**entry.options, "ihn_reminders": "weekly",
-                                                           "ihn_reminder_day": "mon", "ihn_schedule": "daily"})
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "health_reminders": "weekly",
+                                                           "health_reminder_day": "mon", "health_schedule": "daily"})
     await hass.async_block_till_done()
-    _problem(mgr.ihn, "x1", reported=False, title="New one")
-    _problem(mgr.ihn, "x2", reported=True, title="Old one")
-    nxt = mgr.ihn.next_emails()
+    _problem(mgr.health, "x1", reported=False, title="New one")
+    _problem(mgr.health, "x2", reported=True, title="Old one")
+    nxt = mgr.health.next_emails()
     assert [p["name"] for p in nxt["report"]["new"]] == ["New one"] and nxt["report"]["still"] == []
     assert nxt["report"]["sends"] and nxt["report"]["schedule"] == "Daily"
     rem = nxt["reminder"]
@@ -54,9 +54,9 @@ async def test_next_emails_daily_then_weekly(hass: HomeAssistant) -> None:
 
 async def test_next_emails_reminders_off(hass: HomeAssistant) -> None:
     entry = await _box(hass)
-    hass.config_entries.async_update_entry(entry, options={**entry.options, "ihn_reminders": "off"})
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "health_reminders": "off"})
     await hass.async_block_till_done()
-    assert entry.runtime_data.ihn.next_emails()["reminder"] is None
+    assert entry.runtime_data.health.next_emails()["reminder"] is None
     cfg = build(entry.runtime_data)
     card = next(c for c in _cards(cfg) if c.get("type") == "markdown" and "Next Emails" in c.get("content", ""))
     out = Template(card["content"], hass).async_render(parse_result=False)
@@ -64,19 +64,19 @@ async def test_next_emails_reminders_off(hass: HomeAssistant) -> None:
 
 
 async def test_reported_problem_survives_restart(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
-    entry = await _setup(hass, _opts(**EMAIL, ihn_reminders="off"))
-    ihn = entry.runtime_data.ihn
-    _problem(ihn, "x1", reported=True)
+    entry = await _setup(hass, _opts(**EMAIL, health_reminders="off"))
+    health = entry.runtime_data.health
+    _problem(health, "x1", reported=True)
     entry.runtime_data.store.save()
     await hass.async_block_till_done()
     freezer.tick(timedelta(seconds=5))
     await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
-    ihn = entry.runtime_data.ihn
-    assert ihn.data["problems"]["x1"]["reported"] is True
-    assert ihn.data["problems"]["x1"]["since"] == "2026-12-20T10:00:00+00:00"
+    health = entry.runtime_data.health
+    assert health.data["problems"]["x1"]["reported"] is True
+    assert health.data["problems"]["x1"]["since"] == "2026-12-20T10:00:00+00:00"
     # still reported after the restart: the next daily report has nothing new to say
-    assert ihn.build_report("Daily", report_slot=True) is None
+    assert health.build_report("Daily", report_slot=True) is None
 
 
 async def test_layout_titles_actions_and_day_rows(hass: HomeAssistant) -> None:
@@ -119,15 +119,15 @@ async def test_system_page_download_link(hass: HomeAssistant, hass_client_no_aut
 async def test_problems_table_with_emailed_and_watchdog(hass: HomeAssistant) -> None:
     entry = await _box(hass)  # LG integration watchdog on a "fakecloud" entry
     mgr = entry.runtime_data
-    ihn = mgr.ihn
+    health = mgr.health
     lg = next(e for e in hass.config_entries.async_entries("fakecloud"))
-    ihn.data["problems"][lg.entry_id] = {"domain": "fakecloud", "title": "LG", "state": "setup_retry", "reason": "",
+    health.data["problems"][lg.entry_id] = {"domain": "fakecloud", "title": "LG", "state": "setup_retry", "reason": "",
                                          "since": "2026-12-20T10:00:00+00:00", "reported": False, "times": 2}
-    ihn.data["repairs"]["r1"] = {"domain": "fakebee", "title": "Bee needs a look", "severity": "warning",
+    health.data["repairs"]["r1"] = {"domain": "fakebee", "title": "Bee needs a look", "severity": "warning",
                                  "since": "2026-12-21T10:00:00+00:00", "reported": False}
-    report = ihn.build_report("Daily", report_slot=True)
+    report = health.build_report("Daily", report_slot=True)
     assert report is not None
-    rows = {r["item"]: r for r in ihn.table()}
+    rows = {r["item"]: r for r in health.table()}
     assert rows["LG"]["status"] == "Emailed" and rows["LG"]["emailed"] and rows["LG"]["times"] == 2
     assert rows["Bee needs a look"]["kind"] == "Repair" and rows["Bee needs a look"]["emailed"]
     mgr.async_notify_entities()
@@ -145,6 +145,6 @@ async def test_problems_table_empty_and_waiting(hass: HomeAssistant) -> None:
     mgr = entry.runtime_data
     card = next(c for c in _cards(build(mgr)) if c.get("type") == "markdown" and "Problems & Repairs" in c.get("content", ""))
     assert "No problems or repairs right now." in Template(card["content"], hass).async_render(parse_result=False)
-    mgr.ihn.data["problems"]["x9"] = {"domain": "fakebee", "title": "Just now", "state": "setup_retry", "reason": "",
+    mgr.health.data["problems"]["x9"] = {"domain": "fakebee", "title": "Just now", "state": "setup_retry", "reason": "",
                                       "since": dt_util.utcnow().isoformat(), "reported": False}
-    assert mgr.ihn.table()[0]["status"] == "Waiting"
+    assert mgr.health.table()[0]["status"] == "Waiting"

@@ -145,6 +145,7 @@ class HamConfigFlow(ConfigFlow, domain=DOMAIN):
     """Initial setup: one click, sensible defaults."""
 
     VERSION = 1
+    MINOR_VERSION = 2  # 0.3.6: 0.4.0 only loads entries that went through 0.3.6
 
     async def async_step_user(self, user_input: dict | None = None) -> ConfigFlowResult:
         if self._async_current_entries():
@@ -356,8 +357,17 @@ class HamOptionsFlow(OptionsFlow):
                 placeholders["names"] = ", ".join(no_addon)
                 picked = []
         if user_input is not None and not errors:
+            from homeassistant.util import slugify
+
+            taken = {slugify(sub.data.get(WD_NAME) or sub.title) for sub in self.config_entry.subentries.values()
+                     if sub.subentry_type == SUBENTRY_WATCHDOG}
             for sug in picked:
                 eid = sug["entity_id"]
+                name, n = sug["name"], 2
+                while slugify(name) in taken:  # 0.3.6: names are unique
+                    name, n = f"{sug['name']} {n}", n + 1
+                taken.add(slugify(name))
+                sug = {**sug, "name": name}
                 data = {**WD_DEFAULTS, WD_NAME: sug["name"], WD_ENTITY: eid,
                         WD_ADDON: sug["addon"], WD_BAD_STATES: sug["bad_states"]}
                 self.hass.config_entries.async_add_subentry(
@@ -484,15 +494,33 @@ class WatchdogSubentryFlow(ConfigSubentryFlow):
             })
         return vol.Schema(fields)
 
+    def _name_taken(self, name: str, exclude: str | None = None) -> bool:
+        """0.3.6: watchdog names are unique (they name the device and entity IDs)."""
+        from homeassistant.util import slugify
+
+        want = slugify(name or "")
+        return any(
+            sub.subentry_type == SUBENTRY_WATCHDOG and sub.subentry_id != exclude
+            and slugify(sub.data.get(WD_NAME) or sub.title) == want
+            for sub in self._get_entry().subentries.values()
+        )
+
     async def async_step_user(self, user_input: dict | None = None) -> SubentryFlowResult:
         """Pick the kind of watchdog."""
         return self.async_show_menu(step_id="user", menu_options=["addon", "integration"])
 
     async def async_step_addon(self, user_input: dict | None = None) -> SubentryFlowResult:
+        errors: dict[str, str] = {}
         if user_input is not None:
             data = _clean(user_input)
-            return self.async_create_entry(title=data[WD_NAME], data=data)
-        return self.async_show_form(step_id="addon", data_schema=self._schema({}))
+            if self._name_taken(data[WD_NAME]):
+                errors[WD_NAME] = "name_taken"
+            else:
+                return self.async_create_entry(title=data[WD_NAME], data=data)
+        return self.async_show_form(
+            step_id="addon", data_schema=self.add_suggested_values_to_schema(self._schema({}), user_input or {}),
+            errors=errors,
+        )
 
     async def async_step_integration(self, user_input: dict | None = None) -> SubentryFlowResult:
         options = await self._integration_options()
@@ -500,6 +528,8 @@ class WatchdogSubentryFlow(ConfigSubentryFlow):
         if user_input is not None:
             if user_input.get(WD_CONFIG_ENTRY) not in {o["value"] for o in options}:
                 errors[WD_CONFIG_ENTRY] = "pick_integration"
+            elif self._name_taken(user_input.get(WD_NAME)):
+                errors[WD_NAME] = "name_taken"
             else:
                 self._int_data = {**_clean(user_input), WD_KIND: WD_KIND_INTEGRATION}
                 return await self.async_step_integration_entities()
@@ -559,6 +589,8 @@ class WatchdogSubentryFlow(ConfigSubentryFlow):
             errors: dict[str, str] = {}
             if user_input is not None and user_input.get(WD_CONFIG_ENTRY) not in {o["value"] for o in options}:
                 errors[WD_CONFIG_ENTRY] = "pick_integration"
+            elif user_input is not None and self._name_taken(user_input.get(WD_NAME), subentry.subentry_id):
+                errors[WD_NAME] = "name_taken"
             elif user_input is not None:
                 data = _clean(user_input)
                 new = {**subentry.data, **data}
@@ -571,12 +603,16 @@ class WatchdogSubentryFlow(ConfigSubentryFlow):
                 data_schema=self._int_schema({**dict(subentry.data), **(user_input or {})}, False, options),
                 errors=errors,
             )
+        errors = {}
         if user_input is not None:
             data = _clean(user_input)
-            return self.async_update_and_abort(
-                self._get_entry(), subentry, title=data[WD_NAME], data_updates=data
-            )
-        full = self._schema(dict(subentry.data)).schema
+            if self._name_taken(data[WD_NAME], subentry.subentry_id):
+                errors[WD_NAME] = "name_taken"
+            else:
+                return self.async_update_and_abort(
+                    self._get_entry(), subentry, title=data[WD_NAME], data_updates=data
+                )
+        full = self._schema({**dict(subentry.data), **(user_input or {})}).schema
         keep = {WD_NAME, WD_ENTITY, WD_BAD_STATES, WD_ADDON}
         schema = vol.Schema({k: v for k, v in full.items() if str(k) in keep})
-        return self.async_show_form(step_id="reconfigure", data_schema=schema)
+        return self.async_show_form(step_id="reconfigure", data_schema=schema, errors=errors)

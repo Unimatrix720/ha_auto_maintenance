@@ -70,8 +70,8 @@ async def test_reloads_when_all_entities_unavailable(hass: HomeAssistant, freeze
         await _tick(hass, freezer, 2)
         reload.assert_awaited_once_with(cloud.entry_id)
     assert wd.status == "Cooling down"
-    assert hass.states.get("sensor.ha_auto_maintenance_watchdog_lg_reloads_today").state == "1"
-    assert hass.states.get("number.ha_auto_maintenance_watchdog_lg_reload_max_within").state == "6.0"
+    assert hass.states.get("sensor.auto_maintenance_watchdog_lg_reloads_today").state == "1"
+    assert hass.states.get("number.auto_maintenance_watchdog_lg_reload_maximum_within").state == "6.0"
     _all(hass, "idle")
     await hass.async_block_till_done()
     assert wd.status == "OK"
@@ -189,8 +189,8 @@ async def test_add_integration_watchdog_flow(hass: HomeAssistant) -> None:
     await hass.async_block_till_done()
     sub = next(iter(entry.subentries.values()))
     assert sub.data["kind"] == "integration" and "required_entity" not in sub.data
-    assert hass.states.get("sensor.ha_auto_maintenance_watchdog_lg_status").state == "OK"
-    assert hass.states.get("switch.ha_auto_maintenance_watchdog_lg_restart_reboot_host") is None
+    assert hass.states.get("sensor.auto_maintenance_watchdog_lg_status").state == "OK"
+    assert hass.states.get("switch.auto_maintenance_watchdog_lg_restart_reboot_host_if_they_keep_failing") is None
     # reconfigure shows the integration form
     result = await entry.start_subentry_reconfigure_flow(hass, sub.subentry_id)
     assert result["step_id"] == "reconfigure_integration"
@@ -224,7 +224,7 @@ async def test_internet_check_repair_until_ping_exists(hass: HomeAssistant) -> N
     cloud = _cloud(hass)
     entry = await _setup(hass, subentries=[_int_sub(cloud)])
     mgr = entry.runtime_data
-    assert hass.states.get("switch.ha_auto_maintenance_watchdog_lg_reload_internet_check").state == "on"
+    assert hass.states.get("switch.auto_maintenance_watchdog_lg_reload_only_while_the_internet_is_up").state == "on"
     issue = _issue(hass, "internet_check_missing")
     assert issue is not None and issue.is_fixable and issue.translation_placeholders == {"names": "LG"}
     _ping(hass)
@@ -251,7 +251,7 @@ async def test_found_ping_holds_reloads_and_switch_off_ignores_it(hass: HomeAssi
         reload.assert_not_awaited()
         assert wd.status == "Waiting (internet down)"
         await hass.services.async_call(
-            "switch", "turn_off", {"entity_id": "switch.ha_auto_maintenance_watchdog_lg_reload_internet_check"},
+            "switch", "turn_off", {"entity_id": "switch.auto_maintenance_watchdog_lg_reload_only_while_the_internet_is_up"},
             blocking=True,
         )
         assert wd.status == "Down"  # a settings change starts the count again
@@ -311,30 +311,40 @@ async def test_self_update_repair_create_and_update(hass: HomeAssistant, tmp_pat
     assert res["type"] is FlowResultType.CREATE_ENTRY
     items = _yaml(path)
     assert [a["id"] for a in items] == ["abc", "ha_auto_maintenance_self_update"]
-    assert items[1]["description"].startswith("Version 1.0")
+    assert items[1]["description"].startswith("Version 1.1")
     assert mgr.self_update_status == "current"
     assert _issue(hass, "self_update_missing") is None
-    # an older copy on the box -> "newer available"; Fix replaces it in place
-    text = path.read_text().replace("Version 1.0", "Version 0.9")
+    # 0.3.6: a 1.0 copy uses the old entity IDs -> replaced in place by itself, no Repair
+    text = path.read_text().replace("Version 1.1", "Version 1.0").replace(
+        "sensor.auto_maintenance_status", "sensor.ha_auto_maintenance_status")
     path.write_text(text)
     await mgr.async_check_self_update_automation()
-    issue = _issue(hass, "self_update_outdated")
-    assert issue.translation_placeholders == {"have": "0.9", "new": "1.0"}
-    await flow.async_step_confirm({})
     items = _yaml(path)
     assert [a["id"] for a in items] == ["abc", "ha_auto_maintenance_self_update"]
-    assert items[1]["description"].startswith("Version 1.0")
+    assert items[1]["description"].startswith("Version 1.1") and "sensor.auto_maintenance_status" in path.read_text()
+    assert "binary_sensor.auto_maintenance_on_ups_battery" in path.read_text()
     assert _issue(hass, "self_update_outdated") is None
 
 
-async def test_self_update_legacy_means_no_repair(hass: HomeAssistant, tmp_path, monkeypatch) -> None:
+async def test_self_update_legacy_moves_to_ours(hass: HomeAssistant, tmp_path, monkeypatch) -> None:
+    """0.3.6: the PlotAV installer's Self Update gets a Repair; Fix creates ours and turns the old one off."""
     path = tmp_path / "automations.yaml"
     path.write_text("- id: plotav_update_self_update\n  alias: PlotAV Update Self Update\n  triggers: []\n  actions: []\n")
     monkeypatch.setattr(self_update, "automations_path", lambda h: str(path))
+    hass.states.async_set("automation.plotav_update_self_update", "on", {"id": "plotav_update_self_update"})
+    off = []
+    hass.services.async_register("automation", "turn_off", lambda call: off.append(call.data["entity_id"]))
     entry = await _setup(hass)
     await entry.runtime_data.async_check_self_update_automation()
     assert entry.runtime_data.self_update_status == "legacy"
     assert _issue(hass, "self_update_missing") is None
+    assert _issue(hass, "self_update_legacy").is_fixable
+    flow = rep.SelfUpdateFix()
+    flow.hass = hass
+    assert (await flow.async_step_confirm({}))["type"] is FlowResultType.CREATE_ENTRY
+    assert [a["id"] for a in _yaml(path)] == ["plotav_update_self_update", "ha_auto_maintenance_self_update"]
+    assert off == [["automation.plotav_update_self_update"]]
+    assert _issue(hass, "self_update_legacy") is None
 
 
 async def test_gear_self_update_step(hass: HomeAssistant, tmp_path, monkeypatch) -> None:

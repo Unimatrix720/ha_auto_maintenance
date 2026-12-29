@@ -30,6 +30,7 @@ from .const import (
     CONF_APP_ENABLED,
     ISSUE_INTERNET_MISSING,
     ISSUE_SELF_UPDATE_MISSING,
+    ISSUE_SELF_UPDATE_LEGACY,
     ISSUE_SELF_UPDATE_OUTDATED,
     WD_INTERNET,
     WD_REQUIRED,
@@ -43,8 +44,8 @@ from .const import (
     CONF_MOD_OS,
     CONF_MOD_OTHER,
     CONF_MOD_REBOOT,
-    CONF_IHN_WATCH,
-    CONF_MOD_IHN,
+    CONF_HEALTH_WATCH,
+    CONF_MOD_HEALTH,
     CONF_MOD_WATCHDOGS,
     CONF_OTHER_INT_AGE,
     COORDINATOR_PLATFORMS,
@@ -79,7 +80,7 @@ from .const import (
     STORAGE_VERSION,
     SUBENTRY_WATCHDOG,
 )
-from .ihn import IntegrationHealth
+from .health import IntegrationHealth
 from .maintenance import MaintenanceReboot
 from .tracker import Tracker
 from .notifier import Notifier
@@ -133,14 +134,15 @@ class Manager:
         }
         self.reboot = MaintenanceReboot(hass, self)
         self.notifier = Notifier(hass, self)
-        self.ihn = IntegrationHealth(hass, self)
-        self.ihn_entities: set[str] = set()  # domains with Pick list switches
+        self.health = IntegrationHealth(hass, self)
+        self.health_pick_domains: set[str] = set()  # domains with Pick list switches
         self.integration_names: dict[str, str] = {}
         self.integration_entities: set[str] = set()  # domains with settings entities
         self._network_busy_since: dict[str, object] = {}
         self.platforms_ready = False
         self.created_unique_ids: set[tuple[str, str]] = set()  # (domain, unique id)
-        self.entity_keys: dict[tuple[str, str], str] = {}  # (domain, preferred object id) -> unique id
+        self.entity_keys: dict[tuple[str, str], str] = {}  # (domain, internal key) -> unique id
+        self.preferred_ids: dict[tuple[str, str], str] = {}  # (domain, unique id) -> entity ID it should have
         self.dashboard = None  # dashboard.HamDashboard while it's in the sidebar
         self.platforms_ok: set[str] = set()
         self.self_update_status: str | None = None
@@ -172,7 +174,7 @@ class Manager:
         )
         return (
             opts[CONF_MOD_OS], opts[CONF_MOD_OTHER], opts[CONF_MOD_REBOOT], opts[CONF_MOD_WATCHDOGS], dogs,
-            opts[CONF_MOD_IHN], opts[CONF_IHN_WATCH],  # Pick list adds / removes switches
+            opts[CONF_MOD_HEALTH], opts[CONF_HEALTH_WATCH],  # Pick list adds / removes switches
         )
 
     @callback
@@ -187,7 +189,7 @@ class Manager:
                 upd.reschedule()
         if self.reboot_module:
             self.reboot.reschedule()
-        self.ihn.reschedule()
+        self.health.reschedule()
         self._check_health_email()
         for sub_id, wd in self.watchdogs.items():
             sub = self.entry.subentries.get(sub_id)
@@ -303,8 +305,8 @@ class Manager:
         return bool(self.options[CONF_MOD_WATCHDOGS])
 
     @property
-    def ihn_module(self) -> bool:
-        return bool(self.options.get(CONF_MOD_IHN))
+    def health_module(self) -> bool:
+        return bool(self.options.get(CONF_MOD_HEALTH))
 
     def switch_on(self, key: str) -> bool:
         return bool(self.store.data["switches"].get(key, True))
@@ -341,9 +343,9 @@ class Manager:
             self.integration_entities = set(self.integration_domains())
         if self.reboot_module:
             self.reboot.async_start()
-        if self.ihn_module and self.ihn.pick_mode:
-            self.ihn_entities = set(self.ihn.domains())
-        self.ihn.async_start()  # always: each watch switch is checked every minute
+        if self.health_module and self.health.pick_mode:
+            self.health_pick_domains = set(self.health.domains())
+        self.health.async_start()  # always: each watch switch is checked every minute
         if self.watchdog_module:
             for sub in self.entry.subentries.values():
                 if sub.subentry_type == SUBENTRY_WATCHDOG:
@@ -444,7 +446,7 @@ class Manager:
         for upd in self.updaters.values():
             await upd.async_stop()
         await self.reboot.async_stop()
-        self.ihn.async_stop()
+        self.health.async_stop()
         for wd in self.watchdogs.values():
             wd.async_stop()
         await self.store.flush()
@@ -537,16 +539,16 @@ class Manager:
         return sorted(found, key=lambda d: self.integration_name(d).lower())
 
     @callback
-    def _check_new_ihn_integrations(self) -> None:
+    def _check_new_health_integrations(self) -> None:
         """Pick list: a new integration gets its two switches (on) after
         one reload."""
-        if not (self.ihn_module and self.ihn.pick_mode and self.platforms_ready):
+        if not (self.health_module and self.health.pick_mode and self.platforms_ready):
             return
-        new = set(self.ihn.domains()) - self.ihn_entities
+        new = set(self.health.domains()) - self.health_pick_domains
         if not new:
             return
         self.tracker.log(f"Health – Watch integrations: new integration(s) {', '.join(sorted(new))} – watched")
-        self.ihn_entities |= new
+        self.health_pick_domains |= new
         self.hass.config_entries.async_schedule_reload(self.entry.entry_id)
 
     @callback
@@ -783,7 +785,7 @@ class Manager:
         for upd in self.active_updaters:
             upd.record_seen()
         self._check_new_integrations()
-        self._check_new_ihn_integrations()
+        self._check_new_health_integrations()
         self._check_old_yaml()
         self._check_self_update()
         self._check_backups()
@@ -867,6 +869,21 @@ class Manager:
             )
         else:
             ir.async_delete_issue(self.hass, DOMAIN, ISSUE_SELF_UPDATE_MISSING)
+        if status == self_update.ST_OUTDATED and have < (1, 1):
+            # 1.1 uses the 0.3.6 entity IDs – the old one would think the integration failed to load
+            try:
+                await self_update.async_create_or_update(self.hass)
+                self.tracker.log("Self Update automation updated to the new entity IDs")
+                status, have, bundled = await self_update.async_status(self.hass)
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.warning("Couldn't update the Self Update automation: %s", err)
+        if status == self_update.ST_LEGACY:
+            ir.async_create_issue(
+                self.hass, DOMAIN, ISSUE_SELF_UPDATE_LEGACY, is_fixable=True,
+                severity=ir.IssueSeverity.WARNING, translation_key=ISSUE_SELF_UPDATE_LEGACY,
+            )
+        else:
+            ir.async_delete_issue(self.hass, DOMAIN, ISSUE_SELF_UPDATE_LEGACY)
         if status == self_update.ST_OUTDATED:
             ir.async_create_issue(
                 self.hass, DOMAIN, ISSUE_SELF_UPDATE_OUTDATED, is_fixable=True,
@@ -896,6 +913,7 @@ class Manager:
 
     async def async_write_self_update_automation(self) -> None:
         await self_update.async_create_or_update(self.hass)
+        await self_update.async_turn_off_legacy(self.hass)
         self._tidy_self_update_automation(force=True)
         self.tracker.log("Self Update automation created / updated in Settings → Automations")
         await self.async_check_self_update_automation()

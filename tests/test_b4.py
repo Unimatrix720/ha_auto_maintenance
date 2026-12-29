@@ -156,7 +156,7 @@ async def test_next_run_note_explains_done_month(hass: HomeAssistant) -> None:
                "finished": dt_util.utcnow().isoformat(), "results": {}}
     entry.runtime_data.async_notify_entities()
     await hass.async_block_till_done()
-    note = hass.states.get("sensor.ha_auto_maintenance_other_next_run").attributes["note"]
+    note = hass.states.get("sensor.auto_maintenance_other_updates_next_run").attributes["note"]
     assert "This month's run is done" in note and "Run now" in note
 
 
@@ -374,7 +374,7 @@ async def test_hacs_options_and_results_move_to_marketplace(hass: HomeAssistant)
     o = entry.options
     assert o["other_marketplace"] is False and o["other_marketplace_age"] == 2
     assert "other_hacs" not in o and "other_hacs_age" not in o
-    assert hass.states.get("switch.ha_auto_maintenance_other_marketplace_update").state == "off"
+    assert hass.states.get("switch.auto_maintenance_other_updates_marketplace_update").state == "off"
     assert hass.states.get("switch.ha_auto_maintenance_other_hacs") is None
 
 
@@ -389,9 +389,9 @@ def test_store_hacs_group_renamed() -> None:
 # ------------------------------------------------ 12. pending follows live
 async def test_pending_recounts_when_update_entities_change(hass: HomeAssistant) -> None:
     entry = await _setup(hass)
-    assert hass.states.get("sensor.ha_auto_maintenance_other_pending").state == "0"
+    assert hass.states.get("sensor.auto_maintenance_other_updates_pending_updates").state == "0"
     await _add_device_update(hass, "update.lamp", "shelly", "s1")
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=5))
     await hass.async_block_till_done()
-    assert hass.states.get("sensor.ha_auto_maintenance_other_pending").state == "1"
+    assert hass.states.get("sensor.auto_maintenance_other_updates_pending_updates").state == "1"
     assert entry.runtime_data._refresh_unsub is None

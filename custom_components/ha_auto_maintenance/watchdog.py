@@ -499,7 +499,7 @@ class IntegrationWatchdog(Watchdog):
     def hold_reason(self) -> str | None:
         entry = self.config_entry
         if entry is not None and entry.state is not ConfigEntryState.LOADED:
-            return ST_WAIT_HA  # HA is already retrying / it failed – IHN reports that
+            return ST_WAIT_HA  # HA is already retrying / it failed – HEALTH reports that
         # internet check: the entity picked on this watchdog (0.3.3b1), else the
         # box's internet check (gear, or the first Ping sensor) – if it's on
         req = self.cfg.get(WD_REQUIRED) or (self.mgr.internet_entity() if self.cfg.get(WD_INTERNET) else None)

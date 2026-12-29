@@ -11,7 +11,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity import EntityCategory
 
 from .const import UPD_OS
-from .entity import DEV_IHN, DEV_OS, DEV_OTHER, DEV_UTILITIES, HamEntity
+from .entity import DEV_HEALTH, DEV_OS, DEV_OTHER, DEV_UTILITIES, HamEntity
 from .manager import Manager
 from .updates import Updater
 
@@ -25,7 +25,7 @@ async def async_setup_entry(
         entities += [RunButton(mgr, upd), StopButton(mgr, upd), ResetRunButton(mgr, upd)]
     if mgr.reboot_module:
         entities.append(RebootNowButton(mgr))
-    entities.append(IhnReportButton(mgr))
+    entities.append(HealthReportButton(mgr))
     async_add_entities(entities)
     mgr_ = entry.runtime_data
     mgr_.platforms_ok.add("button")
@@ -75,21 +75,21 @@ class ResetRunButton(_Button):
         self.upd.reset_month()
 
 
-class IhnReportButton(_Button):
+class HealthReportButton(_Button):
     """Integration Health Notifications: send the report now (always sends,
     even with nothing to report)."""
 
     _attr_icon = "mdi:email-fast-outline"
 
     def __init__(self, mgr: Manager) -> None:
-        super().__init__(mgr, DEV_IHN, "ihn_send_report", "Send report now", "health_send_report_now")
+        super().__init__(mgr, DEV_HEALTH, "health_send_report", "Health – Send report now", "health_send_report_now")
 
     async def async_press(self) -> None:
         if not self.mgr.notifier.configured:
             raise HomeAssistantError(
                 "Send emails and Send app notifications are off, or not set up (Email & Health → Controls)."
             )
-        await self.mgr.ihn.async_report("Manual", manual=True)
+        await self.mgr.health.async_report("Manual", manual=True)
 
 
 class TestEmailButton(_Button):
@@ -97,7 +97,7 @@ class TestEmailButton(_Button):
 
     def __init__(self, mgr: Manager) -> None:
         # next to Send report now (Controls), on the Email & Health device
-        super().__init__(mgr, DEV_IHN, "send_test_email", "Send test email", "email_send_test")
+        super().__init__(mgr, DEV_HEALTH, "send_test_email", "Email – Send test", "email_send_test")
 
     async def async_press(self) -> None:
         if not self.mgr.notifier.set_up:

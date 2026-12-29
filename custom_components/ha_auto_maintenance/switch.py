@@ -10,8 +10,8 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import slugify
 
 from . import HamConfigEntry
-from .const import CONF_IHN_INT_BACK, CONF_IHN_INT_WATCH
-from .entity import DEV_IHN, DEV_OS, DEV_OTHER, DEV_UTILITIES, NAME, HamEntity, OptionEntity, WatchdogOptionEntity
+from .const import CONF_HEALTH_INT_BACK, CONF_HEALTH_INT_WATCH
+from .entity import DEV_HEALTH, DEV_OS, DEV_OTHER, DEV_UTILITIES, HamEntity, watchdog_device_name, OptionEntity, WatchdogOptionEntity
 from .manager import Manager
 from .settings import CONTROL_SWITCHES, SWITCHES, device_enabled, watchdog_switches
 from .watchdog import Watchdog
@@ -34,9 +34,9 @@ async def async_setup_entry(
         )
     entities += [OptionSwitch(mgr, s) for s in SWITCHES if device_enabled(mgr, s)]
     entities += [ControlSwitch(mgr, s) for s in CONTROL_SWITCHES]
-    if mgr.ihn_module and mgr.ihn.pick_mode:  # Health – Watch integrations on, Pick list
-        for domain in mgr.ihn.domains():
-            entities += [IhnIntegrationSwitch(mgr, domain, back=False), IhnIntegrationSwitch(mgr, domain, back=True)]
+    if mgr.health_module and mgr.health.pick_mode:  # Health – Watch integrations on, Pick list
+        for domain in mgr.health.domains():
+            entities += [HealthIntegrationSwitch(mgr, domain, back=False), HealthIntegrationSwitch(mgr, domain, back=True)]
     async_add_entities(entities)
     for sub_id, wd in mgr.watchdogs.items():
         async_add_entities(
@@ -76,10 +76,10 @@ class WatchdogSwitch(HamSwitch):
             mgr,
             f"watchdog_{wd.subentry_id}",
             f"watchdog_{wd.subentry_id}",
-            "Watchdog",
+            "Watching",
             f"watchdog_{slugify(wd.name)}",
             "mdi:dog-service",
-            device_name=f"{NAME} – Watchdog: {wd.name}",
+            device_name=watchdog_device_name(wd.name),
         )
 
 
@@ -97,7 +97,7 @@ class _OptionSwitchBase(SwitchEntity):
         self.save(False)
 
 
-class IhnIntegrationSwitch(HamEntity, SwitchEntity):
+class HealthIntegrationSwitch(HamEntity, SwitchEntity):
     """Integration Health Notifications, Pick list: watch an integration /
     list it under Back to normal. On unless turned off."""
 
@@ -108,15 +108,16 @@ class IhnIntegrationSwitch(HamEntity, SwitchEntity):
 
         name = mgr.integration_name(domain)
         super().__init__(
-            mgr, DEV_IHN,
-            f"ihn_{'back' if back else 'watch'}_{domain}",
-            f"Health – {name}" + (" back to normal" if back else ""),
+            mgr, DEV_HEALTH,
+            f"health_{'back' if back else 'watch'}_{domain}",
+            f"Health – {name}" + (" – Back to normal" if back else ""),
             f"health_{slugify(domain)}" + ("_back_to_normal" if back else ""),
+            id_name=f"Health {domain}" + (" Back to normal" if back else ""),
         )
         self._attr_entity_category = EntityCategory.CONFIG
         self._attr_icon = "mdi:email-check-outline" if back else "mdi:heart-pulse"
         self.int_domain = domain
-        self._key = CONF_IHN_INT_BACK if back else CONF_IHN_INT_WATCH
+        self._key = CONF_HEALTH_INT_BACK if back else CONF_HEALTH_INT_WATCH
 
     @property
     def is_on(self) -> bool:

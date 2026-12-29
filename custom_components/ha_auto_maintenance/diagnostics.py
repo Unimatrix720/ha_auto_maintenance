@@ -86,9 +86,9 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: HamConf
         "repairs": issues,
         "switches": data.get("switches", {}),
         "integration_health": {
-            "module_on": mgr.ihn_module,
-            "problems": data.get("ihn", {}).get("problems", {}),
-            "recovered_pending": data.get("ihn", {}).get("recovered", []),
-            "last_report": data.get("ihn", {}).get("last_report"),
+            "module_on": mgr.health_module,
+            "problems": data.get("health", {}).get("problems", {}),
+            "recovered_pending": data.get("health", {}).get("recovered", []),
+            "last_report": data.get("health", {}).get("last_report"),
         },
     }

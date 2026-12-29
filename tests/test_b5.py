@@ -38,7 +38,7 @@ async def test_reset_button_lets_the_schedule_run_again(hass: HomeAssistant, fre
     assert dt_util.as_local(upd.next_run()).month == 1  # done: next month
 
     await hass.services.async_call(
-        "button", "press", {"entity_id": "button.ha_auto_maintenance_other_reset_run"}, blocking=True
+        "button", "press", {"entity_id": "button.auto_maintenance_other_updates_schedule_reset_this_month_s_run"}, blocking=True
     )
     await hass.async_block_till_done()
     nxt = dt_util.as_local(upd.next_run())
@@ -47,7 +47,7 @@ async def test_reset_button_lets_the_schedule_run_again(hass: HomeAssistant, fre
     assert upd.should_start(nxt)
     assert len(upd.history) == history_before  # history kept
     assert upd.run["kind"] == "reset" and upd.run["reset_from"] == "scheduled"
-    note = hass.states.get("sensor.ha_auto_maintenance_other_next_run").attributes["note"]
+    note = hass.states.get("sensor.auto_maintenance_other_updates_next_run").attributes["note"]
     assert "was reset" in note
 
 

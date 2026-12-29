@@ -678,7 +678,7 @@ def _next_emails(problems: str, reminders: str | None) -> str:
 def _email_health(b: _B) -> dict:
     picks = sorted(
         (e for e in er.async_entries_for_config_entry(b.reg, b.mgr.entry.entry_id)
-         if e.domain == "switch" and e.unique_id.startswith(f"{b.mgr.entry.entry_id}_ihn_watch_") and not e.disabled),
+         if e.domain == "switch" and e.unique_id.startswith(f"{b.mgr.entry.entry_id}_health_watch_") and not e.disabled),
         key=lambda e: (e.name or e.original_name or "").lower(),
     )
     problems = b.eid("sensor", "health_problems") or f"sensor.{P}health_problems"

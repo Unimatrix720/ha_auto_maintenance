@@ -79,8 +79,8 @@ class IntegrationAgeNumber(HamEntity, NumberEntity):
 
     def __init__(self, mgr, domain: str) -> None:
         super().__init__(
-            mgr, DEV_OTHER, f"int_age_{domain}", f"Integrations – {mgr.integration_name(domain)} age",
-            f"other_integration_{slugify(domain)}_age",
+            mgr, DEV_OTHER, f"int_age_{domain}", f"Integrations – {mgr.integration_name(domain)} – Minimum release age",
+            f"other_integration_{slugify(domain)}_age", id_name=f"Integrations {domain} Minimum release age",
         )
         self.int_domain = domain
 
@@ -107,8 +107,8 @@ class IntegrationOrderNumber(HamEntity, NumberEntity):
 
     def __init__(self, mgr, domain: str) -> None:
         super().__init__(
-            mgr, DEV_OTHER, f"int_order_{domain}", f"Integrations – {mgr.integration_name(domain)} order",
-            f"other_integration_{slugify(domain)}_order",
+            mgr, DEV_OTHER, f"int_order_{domain}", f"Integrations – {mgr.integration_name(domain)} – Order",
+            f"other_integration_{slugify(domain)}_order", id_name=f"Integrations {domain} Order",
         )
         self.int_domain = domain
 

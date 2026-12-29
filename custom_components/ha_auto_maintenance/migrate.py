@@ -22,7 +22,7 @@ def needs_migration(options: dict) -> bool:
     return (
         any(k in options for k in OLD_KEYS)
         or any(k in options for k in RENAMED_KEYS)
-        or isinstance(options.get("ihn_reminders"), bool)  # 0.3.0 switch
+        or isinstance(options.get("health_reminders"), bool)  # 0.3.0 switch
     )
 
 
@@ -34,8 +34,8 @@ def rename_keys(options: dict) -> dict:
             value = new.pop(old)
             new.setdefault(key, value)
     # 0.3.1: Reminders switch -> Off / Every report / Weekly
-    if isinstance(new.get("ihn_reminders"), bool):
-        new["ihn_reminders"] = "every" if new["ihn_reminders"] else "off"
+    if isinstance(new.get("health_reminders"), bool):
+        new["health_reminders"] = "every" if new["health_reminders"] else "off"
     return new
 
 
@@ -94,8 +94,11 @@ def migrate_options(old: dict, integration_domains: list[str]) -> dict:
 
 
 def migrate_store(data: dict) -> bool:
-    """Move 0.1.x stored state. Returns True if anything changed."""
+    """Move stored state from older versions. Returns True if anything changed."""
     changed = False
+    if "ihn" in data:  # 0.3.6: the health report's state was kept under its old short name
+        data.setdefault("health", data.pop("ihn"))
+        changed = True
     if "run" in data:
         run = data.pop("run")
         if run and run.get("state") in ("running", "rebooting"):

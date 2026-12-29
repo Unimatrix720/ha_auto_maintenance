@@ -63,34 +63,34 @@ CONF_MOD_OS = "mod_os"
 CONF_MOD_OTHER = "mod_other"
 CONF_MOD_REBOOT = "mod_reboot"
 CONF_MOD_WATCHDOGS = "mod_watchdogs"
-CONF_MOD_IHN = "mod_ihn"  # Integration Health Notifications
+CONF_MOD_HEALTH = "mod_health"  # Integration Health Notifications
 
 # Integration Health Notifications
-CONF_IHN_WATCH = "ihn_watch"  # all / pick
-CONF_IHN_AFTER = "ihn_after"  # minutes a problem must last before it's reported
-CONF_IHN_SCHEDULE = "ihn_schedule"  # hourly / daily
-CONF_IHN_TIME = "ihn_time"  # daily email time
-CONF_IHN_REMINDERS = "ihn_reminders"  # off / every / weekly (was a switch: True/False)
-CONF_IHN_REMINDER_DAY = "ihn_reminder_day"  # mon..sun, weekly reminders
-CONF_IHN_WEEKLY_DAY = "ihn_weekly_day"  # mon..sun, weekly email schedule
-CONF_IHN_BACK = "ihn_back"  # back-to-normal section (Watch = all)
-CONF_IHN_REPAIRS = "ihn_repairs"  # report Settings → Repairs too
-CONF_IHN_INT_WATCH = "ihn_int_watch"  # {domain: bool}, pick list (default on)
-CONF_IHN_INT_BACK = "ihn_int_back"  # {domain: bool}, pick list (default on)
-IHN_ALL = "all"
-IHN_PICK = "pick"
-IHN_WATCH_LABELS = {IHN_ALL: "All integrations", IHN_PICK: "Pick list"}
-IHN_HOURLY = "hourly"
-IHN_DAILY = "daily"
-IHN_WEEKLY = "weekly"
-IHN_SCHEDULE_LABELS = {IHN_HOURLY: "Hourly", IHN_DAILY: "Daily", IHN_WEEKLY: "Weekly"}
+CONF_HEALTH_WATCH = "health_watch"  # all / pick
+CONF_HEALTH_AFTER = "health_after"  # minutes a problem must last before it's reported
+CONF_HEALTH_SCHEDULE = "health_schedule"  # hourly / daily
+CONF_HEALTH_TIME = "health_time"  # daily email time
+CONF_HEALTH_REMINDERS = "health_reminders"  # off / every / weekly (was a switch: True/False)
+CONF_HEALTH_REMINDER_DAY = "health_reminder_day"  # mon..sun, weekly reminders
+CONF_HEALTH_WEEKLY_DAY = "health_weekly_day"  # mon..sun, weekly email schedule
+CONF_HEALTH_BACK = "health_back"  # back-to-normal section (Watch = all)
+CONF_HEALTH_REPAIRS = "health_repairs"  # report Settings → Repairs too
+CONF_HEALTH_INT_WATCH = "health_int_watch"  # {domain: bool}, pick list (default on)
+CONF_HEALTH_INT_BACK = "health_int_back"  # {domain: bool}, pick list (default on)
+HEALTH_ALL = "all"
+HEALTH_PICK = "pick"
+HEALTH_WATCH_LABELS = {HEALTH_ALL: "All integrations", HEALTH_PICK: "Pick list"}
+HEALTH_HOURLY = "hourly"
+HEALTH_DAILY = "daily"
+HEALTH_WEEKLY = "weekly"
+HEALTH_SCHEDULE_LABELS = {HEALTH_HOURLY: "Hourly", HEALTH_DAILY: "Daily", HEALTH_WEEKLY: "Weekly"}
 REMIND_OFF = "off"
 REMIND_EVERY = "every"
 REMIND_WEEKLY = "weekly"
-IHN_REMINDER_LABELS = {REMIND_OFF: "Off", REMIND_EVERY: "Every report", REMIND_WEEKLY: "Weekly"}
+HEALTH_REMINDER_LABELS = {REMIND_OFF: "Off", REMIND_EVERY: "Every report", REMIND_WEEKLY: "Weekly"}
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")  # = datetime.weekday()
 WEEKDAY_LABELS = dict(zip(WEEKDAYS, ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"), strict=True))
-IHN_STARTUP_GRACE = 15 * 60  # seconds after start before anything is judged
+HEALTH_STARTUP_GRACE = 15 * 60  # seconds after start before anything is judged
 
 # both update devices use "<kind>_<key>" (kind = os / other)
 UPD_OS = "os"
@@ -204,20 +204,20 @@ DEFAULT_OPTIONS: dict = {
     CONF_MOD_OTHER: True,
     CONF_MOD_REBOOT: True,
     CONF_MOD_WATCHDOGS: True,
-    CONF_MOD_IHN: True,
+    CONF_MOD_HEALTH: True,
     CONF_EMAIL_ENABLED: False,
     CONF_APP_ENABLED: False,
-    CONF_IHN_WATCH: "all",
-    CONF_IHN_AFTER: 60,
-    CONF_IHN_SCHEDULE: "daily",
-    CONF_IHN_TIME: "07:00:00",
-    CONF_IHN_REMINDERS: "every",
-    CONF_IHN_REMINDER_DAY: "mon",
-    CONF_IHN_WEEKLY_DAY: "mon",
-    CONF_IHN_BACK: True,
-    CONF_IHN_REPAIRS: True,
-    CONF_IHN_INT_WATCH: {},
-    CONF_IHN_INT_BACK: {},
+    CONF_HEALTH_WATCH: "all",
+    CONF_HEALTH_AFTER: 60,
+    CONF_HEALTH_SCHEDULE: "daily",
+    CONF_HEALTH_TIME: "07:00:00",
+    CONF_HEALTH_REMINDERS: "every",
+    CONF_HEALTH_REMINDER_DAY: "mon",
+    CONF_HEALTH_WEEKLY_DAY: "mon",
+    CONF_HEALTH_BACK: True,
+    CONF_HEALTH_REPAIRS: True,
+    CONF_HEALTH_INT_WATCH: {},
+    CONF_HEALTH_INT_BACK: {},
     "os_day": 26,
     "os_start": "01:00:00",
     "os_stop": "03:00:00",
@@ -357,6 +357,7 @@ ISSUE_HEALTH_EMAIL = "health_email_missing"  # Send emails on, no email set up
 ISSUE_APP_MISSING = "app_notify_missing"  # Send app notifications on, no notify service
 ISSUE_SELF_UPDATE_MISSING = "self_update_missing"
 ISSUE_SELF_UPDATE_OUTDATED = "self_update_outdated"
+ISSUE_SELF_UPDATE_LEGACY = "self_update_legacy"  # 0.3.6: still on PlotAV Update Self Update
 
 HISTORY_LENGTH = 12
 # watchdog "back online" notification is removed after this many seconds

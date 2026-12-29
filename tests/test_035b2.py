@@ -13,7 +13,7 @@ from custom_components.ha_auto_maintenance.dashboard import URL, build
 from tests.conftest import _add_device_update, _opts, _setup, _wd_sub
 from tests.test_033 import _int_sub
 
-EMAIL = {"smtp_host": "smtp.example.com", "email_to": "a@example.com", "mod_ihn": True}
+EMAIL = {"smtp_host": "smtp.example.com", "email_to": "a@example.com", "mod_health": True}
 
 
 async def _lovelace(hass):
@@ -40,7 +40,7 @@ async def _box(hass):
     lg = MockConfigEntry(domain="fakecloud", title="LG")
     lg.add_to_hass(hass)
     wd_int = _int_sub(lg)
-    return await _setup(hass, _opts(**EMAIL, ihn_watch="pick"), subentries=[_wd_sub(), wd_int])
+    return await _setup(hass, _opts(**EMAIL, health_watch="pick"), subentries=[_wd_sub(), wd_int])
 
 
 async def test_dashboard_in_sidebar_admin_only(hass: HomeAssistant) -> None:
@@ -56,7 +56,7 @@ async def test_dashboard_every_entity_exists_and_tables_render(hass: HomeAssista
     paths = [v["path"] for v in cfg["views"]]
     assert paths == ["overview", "os", "other", "reboot", "watchdogs", "email-health", "system"]
     text = str(cfg)
-    ids = set(re.findall(r"[a-z_]+\.ha_auto_maintenance_[a-z0-9_]+", text))
+    ids = set(re.findall(r"[a-z_]+\.auto_maintenance_[a-z0-9_]+", text))
     assert ids and not [i for i in ids if hass.states.get(i) is None]
     for card in _cards(cfg):
         if card.get("type") == "markdown" and "{" in card["content"]:
@@ -73,7 +73,7 @@ async def test_dashboard_every_entity_exists_and_tables_render(hass: HomeAssista
 
 async def test_picker_drives_conditional_cards(hass: HomeAssistant) -> None:
     entry = await _box(hass)
-    pick = "select.ha_auto_maintenance_other_dashboard_edit"
+    pick = "select.auto_maintenance_other_updates_dashboard_edit"
     opts = hass.states.get(pick).attributes["options"]
     assert opts[0] == "Add-ons" and "Marketplace" in opts and len(opts) == 4
     await hass.services.async_call("select", "select_option", {"entity_id": pick, "option": "Marketplace"}, blocking=True)
@@ -81,18 +81,18 @@ async def test_picker_drives_conditional_cards(hass: HomeAssistant) -> None:
     other = next(v for v in build(entry.runtime_data)["views"] if v["path"] == "other")
     conds = [c for c in other["sections"][1]["cards"] if c["type"] == "conditional"]
     assert {c["conditions"][0]["state"] for c in conds} == set(opts)
-    wd_pick = hass.states.get("select.ha_auto_maintenance_watchdog_dashboard_edit")
+    wd_pick = hass.states.get("select.auto_maintenance_utilities_watchdogs_dashboard_edit")
     assert wd_pick.attributes["options"] == ["LG", "Shop"]
     wd_view = next(v for v in build(entry.runtime_data)["views"] if v["path"] == "watchdogs")
     lg = next(c for c in wd_view["sections"][1]["cards"]
               if c["type"] == "conditional" and c["conditions"][0]["state"] == "LG")
     names = [r["name"] for r in lg["card"]["entities"]]
-    assert names[:2] == ["Watchdog", "Status"] and any(n.startswith("Reload") for n in names), names
+    assert names[:2] == ["Watching", "Status"] and any(n.startswith("Reload") for n in names), names
 
 
 async def test_dashboard_switch_removes_and_restores(hass: HomeAssistant) -> None:
     await _box(hass)
-    sw = "switch.ha_auto_maintenance_dashboard"
+    sw = "switch.auto_maintenance_dashboard_show_in_sidebar"
     await hass.services.async_call("switch", "turn_off", {"entity_id": sw}, blocking=True)
     await hass.async_block_till_done()
     assert URL not in hass.data[DATA_PANELS]
@@ -103,7 +103,7 @@ async def test_dashboard_switch_removes_and_restores(hass: HomeAssistant) -> Non
 
 async def test_no_lovelace_no_crash(hass: HomeAssistant) -> None:
     await _setup(hass, _opts())  # dashboards not loaded: integration still sets up
-    assert hass.states.get("switch.ha_auto_maintenance_dashboard").state == "on"
+    assert hass.states.get("switch.auto_maintenance_dashboard_show_in_sidebar").state == "on"
 
 
 async def test_new_install_defaults(hass: HomeAssistant) -> None:
@@ -134,6 +134,6 @@ async def test_01x_health_ids_move(hass: HomeAssistant) -> None:
                             suggested_object_id="ha_auto_maintenance_update_health_wait", config_entry=entry)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    assert hass.states.get("switch.ha_auto_maintenance_runs_health_check")
-    assert hass.states.get("number.ha_auto_maintenance_runs_health_wait")
+    assert hass.states.get("switch.auto_maintenance_runs_health_check_after_each_update")
+    assert hass.states.get("number.auto_maintenance_runs_health_wait_time")
     assert reg.async_get("switch.ha_auto_maintenance_update_health_check") is None

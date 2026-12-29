@@ -42,12 +42,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: HamConfigEntry) -> bool:
     """Set up from a config entry."""
     _migrate_options(hass, entry)
     _keep_pre_032_defaults(hass, entry)
-    _rename_entity_ids(hass, entry)
     manager = Manager(hass, entry)
     await manager.async_setup()
     entry.runtime_data = manager
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     _remove_stale(hass, entry, manager)
+    follow_names(hass, manager)
     manager.platforms_ready = True
     from .dashboard import async_sync_dashboard
 
@@ -72,97 +72,50 @@ def _migrate_options(hass: HomeAssistant, entry: ConfigEntry) -> None:
     hass.config_entries.async_update_entry(entry, options=migrate_options(dict(entry.options), domains))
 
 
-# 0.3.1: names start with their topic so they group on the device page; the
-# entity IDs follow. (domain, old object id) -> new object id, after the
-# "ha_auto_maintenance_" prefix. Only IDs still on the old default move.
-ENTITY_ID_RENAMES = {
-    ("select", "email_summary"): "email_run_summary",
-    ("button", "send_test_email"): "email_send_test",
-    ("switch", "email_ups"): "email_ups_on_battery",
-    ("switch", "email_wd_reboot"): "email_watchdog_host_reboot",
-    ("switch", "keep_summary"): "notifications_keep_summary",
-    ("switch", "notify_progress"): "notifications_progress",
-    ("switch", "notify_watchdogs"): "notifications_watchdogs",
-    ("switch", "health_check"): "runs_health_check",
-    ("number", "health_wait"): "runs_health_wait",
-    # 0.1.x names, never moved until 0.3.5b2
-    ("switch", "update_health_check"): "runs_health_check",
-    ("number", "update_health_wait"): "runs_health_wait",
-    ("number", "max_resumes"): "runs_max_resumes",
-    ("switch", "os_core"): "os_core_update",
-    ("switch", "os_os"): "os_os_update",
-    ("number", "os_age"): "os_release_age",
-    ("number", "os_catchup"): "os_release_age_catchup",
-    ("switch", "other_addons"): "other_addons_update",
-    ("switch", "other_marketplace"): "other_marketplace_update",
-    ("number", "other_catchup"): "other_release_age_catchup",
-    ("number", "other_timeout"): "other_run_timeout",
-    ("number", "other_pause"): "other_run_pause",
-    ("number", "other_anytime_days"): "other_run_anytime_days",
-    ("switch", "other_reboot"): "other_run_reboot",
-    ("switch", "maintenance_reboot"): "reboot_monthly",
-    ("sensor", "next_reboot"): "reboot_next",
-    ("sensor", "last_reboot"): "reboot_last",
-    # 0.3.0 names -> 0.3.4 names directly
-    ("select", "ihn_watch"): "health_watch_mode",
-    ("number", "ihn_alert_after"): "health_alert_after",
-    ("time", "ihn_daily_time"): "health_report_time",
-    ("switch", "ihn_back_to_normal"): "health_back_to_normal",
-    ("switch", "ihn_reminders"): "health_reminders",  # 0.3.0 switch (became a select)
-    # 0.3.4: Integration Health Notifications -> Email & Health ("ihn_" -> "health_")
-    ("select", "ihn_watch_mode"): "health_watch_mode",
-    ("number", "ihn_watch_alert_after"): "health_alert_after",
-    ("time", "ihn_email_time"): "health_report_time",
-    ("switch", "ihn_email_back_to_normal"): "health_back_to_normal",
-    ("switch", "ihn_watch_repairs"): "health_watch_repairs",
-    ("select", "ihn_email_schedule"): "health_report_schedule",
-    ("select", "ihn_email_weekly_day"): "health_report_weekly_day",
-    ("select", "ihn_reminders"): "health_reminders",
-    ("select", "ihn_reminders_day"): "health_reminders_day",
-    ("button", "ihn_send_report"): "health_send_report_now",
-    ("sensor", "ihn_problems"): "health_problems",
-}
-# per-integration / per-watchdog: (domain, unique-id piece, old ending, new ending)
-ENTITY_ID_PATTERNS = (
-    ("select", "_int_mode_", "", "_mode"),
-    ("number", "_down_for", "_down_for", "_restart_down_for"),
-    ("number", "_cooldown", "_cooldown", "_restart_cooldown"),
-    ("number", "_max_per_hour", "_max_per_hour", "_restart_max_per_hour"),
-    ("switch", "_escalate", "_escalate", "_restart_reboot_host"),
-)
+# 0.3.6: the health report's settings, unique IDs and device were kept under
+# its old short name "ihn" (Integration Health Notifications).
+_OLD = "ihn"
 
 
-def _rename_entity_ids(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """0.3.1: move entity IDs that are still on the old default."""
+async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """1.1 -> 1.2 (0.3.6): the last clean-up before 0.4.0, which only loads 1.2."""
+    if entry.version > 1:
+        return False
+    if entry.minor_version < 2:
+        _to_036(hass, entry)
+        hass.config_entries.async_update_entry(entry, minor_version=2)
+    return True
+
+
+def _to_036(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    eid = entry.entry_id
+    # settings: ihn_* / mod_ihn -> health_* / mod_health
+    opts = {}
+    for key, value in entry.options.items():
+        if key.startswith(f"{_OLD}_"):
+            key = "health_" + key[len(_OLD) + 1:]
+        elif key == f"mod_{_OLD}":
+            key = "mod_health"
+        opts.setdefault(key, value)
+    hass.config_entries.async_update_entry(entry, options=opts)
+    # unique IDs
     reg = er.async_get(hass)
-    prefix = f"{DOMAIN}_"
-    for ent in er.async_entries_for_config_entry(reg, entry.entry_id):
-        domain, obj = ent.entity_id.split(".", 1)
-        if not obj.startswith(prefix):
-            continue  # renamed by the user: leave it
-        obj = obj[len(prefix):]
-        new = ENTITY_ID_RENAMES.get((domain, obj))
-        if new is None and domain == "switch" and obj.startswith("ihn_") and (
-            f"{entry.entry_id}_ihn_watch_" in ent.unique_id or f"{entry.entry_id}_ihn_back_" in ent.unique_id
-        ):
-            new = "health_" + obj[len("ihn_"):]  # Pick list switches
-        if new is None:
-            for p_domain, piece, old_end, new_end in ENTITY_ID_PATTERNS:
-                if domain != p_domain or piece not in ent.unique_id:
-                    continue
-                if piece == "_int_mode_":
-                    # other_integration_<x> -> other_integration_<x>_mode
-                    if obj.startswith("other_integration_") and not obj.endswith("_mode"):
-                        new = obj + new_end
-                elif ent.unique_id.startswith(f"{entry.entry_id}_watchdog_") and obj.endswith(old_end) \
-                        and not obj.endswith(new_end):
-                    new = obj[: -len(old_end)] + new_end
-                break
-        if not new:
-            continue
-        new_id = f"{domain}.{prefix}{new}"
-        if reg.async_get(new_id) is None:
-            reg.async_update_entity(ent.entity_id, new_entity_id=new_id)
+    for ent in er.async_entries_for_config_entry(reg, eid):
+        uid = ent.unique_id
+        new = uid.replace(f"{eid}_cfg_{_OLD}_", f"{eid}_cfg_health_").replace(
+            f"{eid}_cfg_mod_{_OLD}", f"{eid}_cfg_mod_health").replace(
+            f"{eid}_{_OLD}_", f"{eid}_health_")
+        if new != uid and reg.async_get_entity_id(ent.domain, DOMAIN, new) is None:
+            reg.async_update_entity(ent.entity_id, new_unique_id=new)
+    # the Email & Health device
+    dreg = dr.async_get(hass)
+    dev = dreg.async_get_device({(DOMAIN, f"{eid}_{_OLD}")})
+    if dev is not None and dreg.async_get_device({(DOMAIN, f"{eid}_health")}) is None:
+        dreg.async_update_device(dev.id, new_identifiers={(DOMAIN, f"{eid}_health")})
+    # entities deleted by older versions: HA would bring them back under their old IDs
+    for key in [k for k, d in reg.deleted_entities.items() if d.platform == DOMAIN]:
+        reg.deleted_entities.pop(key, None)
+    reg.async_schedule_save()
 
 
 def _keep_pre_032_defaults(hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -200,19 +153,19 @@ def _keep_pre_032_defaults(hass: HomeAssistant, entry: ConfigEntry) -> None:
         if version >= 2:  # 0.3.2+ boxes ran OS release age 0 (older ones are pinned to 3 below)
             opts.setdefault(CONF_OS_AGE, 0)
     if version < 6:  # set up before 0.3.5: keep its Alert after (the default was 30 min)
-        opts.setdefault("ihn_after", 30)
+        opts.setdefault("health_after", 30)
     if version < 5:  # set up before 0.3.4b2: keep alerts flowing, keep the health report as it was
         from .notifier import recipients
 
         opts.setdefault("email_enabled", bool(opts.get("smtp_host") and recipients(opts.get("email_to"))))
         opts.setdefault("app_enabled", bool(opts.get("notify_service")))
-        opts.setdefault("mod_ihn", False)  # it was off unless turned on
-        opts.setdefault("ihn_repairs", bool(opts.get("mod_ihn")))
+        opts.setdefault("mod_health", False)  # it was off unless turned on
+        opts.setdefault("health_repairs", bool(opts.get("mod_health")))
     if version < 4:  # set up before 0.3.4: health report as it was, heads-up time as it was
-        if opts.get("mod_ihn"):
-            opts.setdefault("ihn_repairs", True)  # 0.3.3: repairs were reported with the module on
+        if opts.get("mod_health"):
+            opts.setdefault("health_repairs", True)  # 0.3.3: repairs were reported with the module on
         else:
-            opts["ihn_repairs"] = False  # ... and never with it off
+            opts["health_repairs"] = False  # ... and never with it off
         opts.setdefault("email_heads_up_time", "07:00:00")
     if version < 2:  # set up before 0.3.2
         opts.setdefault(CONF_OTHER_MARKETPLACE_ORDER, 1)
@@ -268,3 +221,21 @@ async def async_unload_entry(hass: HomeAssistant, entry: HamConfigEntry) -> bool
     if ok:
         await entry.runtime_data.async_unload()
     return ok
+
+
+def follow_names(hass: HomeAssistant, manager: Manager) -> None:
+    """0.3.6: entity IDs follow the device and entity name, e.g.
+    number.auto_maintenance_email_health_alert_after. Moves any ID still in
+    this integration's own namespace (ha_auto_maintenance_… from older
+    versions, or auto_maintenance_… after a watchdog is renamed). IDs you
+    changed to something else are left alone."""
+    reg = er.async_get(hass)
+    for ent in er.async_entries_for_config_entry(reg, manager.entry.entry_id):
+        want = manager.preferred_ids.get((ent.domain, ent.unique_id))
+        if not want or ent.entity_id == want:
+            continue
+        obj = ent.entity_id.split(".", 1)[1]
+        if not obj.startswith(("ha_auto_maintenance_", "auto_maintenance_")):
+            continue  # renamed by the user: leave it
+        if reg.async_get(want) is None and hass.states.get(want) is None:
+            reg.async_update_entity(ent.entity_id, new_entity_id=want)

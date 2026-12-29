@@ -27,30 +27,30 @@ from homeassistant.helpers.event import async_track_time_change
 from homeassistant.util import dt as dt_util
 
 from .const import (
-    CONF_IHN_REPAIRS,
-    CONF_IHN_AFTER,
-    CONF_IHN_BACK,
-    CONF_IHN_INT_BACK,
-    CONF_IHN_INT_WATCH,
-    CONF_IHN_REMINDER_DAY,
-    CONF_IHN_REMINDERS,
-    CONF_IHN_SCHEDULE,
-    CONF_IHN_TIME,
-    CONF_IHN_WATCH,
-    CONF_IHN_WEEKLY_DAY,
+    CONF_HEALTH_REPAIRS,
+    CONF_HEALTH_AFTER,
+    CONF_HEALTH_BACK,
+    CONF_HEALTH_INT_BACK,
+    CONF_HEALTH_INT_WATCH,
+    CONF_HEALTH_REMINDER_DAY,
+    CONF_HEALTH_REMINDERS,
+    CONF_HEALTH_SCHEDULE,
+    CONF_HEALTH_TIME,
+    CONF_HEALTH_WATCH,
+    CONF_HEALTH_WEEKLY_DAY,
     DOMAIN,
-    IHN_HOURLY,
-    IHN_PICK,
-    IHN_WEEKLY,
-    IHN_STARTUP_GRACE,
-    IHN_WATCH_LABELS,
+    HEALTH_HOURLY,
+    HEALTH_PICK,
+    HEALTH_WEEKLY,
+    HEALTH_STARTUP_GRACE,
+    HEALTH_WATCH_LABELS,
     REMIND_EVERY,
     REMIND_OFF,
     REMIND_WEEKLY,
     VERSION,
     WEEKDAY_LABELS,
     WEEKDAYS,
-    IHN_SCHEDULE_LABELS,
+    HEALTH_SCHEDULE_LABELS,
 )
 
 if TYPE_CHECKING:
@@ -59,7 +59,7 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 TITLE = "Email & Health"
-STORE_KEY = "ihn"
+STORE_KEY = "health"
 
 PROBLEM_STATES = {
     ConfigEntryState.SETUP_RETRY: "Failed to set up, retrying",
@@ -106,7 +106,7 @@ class IntegrationHealth:
 
     @property
     def repairs_on(self) -> bool:
-        return bool(self.options.get(CONF_IHN_REPAIRS, True))
+        return bool(self.options.get(CONF_HEALTH_REPAIRS, True))
 
     def repairs(self, now: datetime | None = None, *, qualified: bool = True) -> list[dict]:
         now = now or dt_util.utcnow()
@@ -133,33 +133,33 @@ class IntegrationHealth:
 
     @property
     def pick_mode(self) -> bool:
-        return self.options.get(CONF_IHN_WATCH) == IHN_PICK
+        return self.options.get(CONF_HEALTH_WATCH) == HEALTH_PICK
 
     def watched(self, domain: str) -> bool:
         if domain == DOMAIN:
             return False  # if this integration is broken it can't report itself
         if not self.pick_mode:
             return True
-        return bool((self.options.get(CONF_IHN_INT_WATCH) or {}).get(domain, True))
+        return bool((self.options.get(CONF_HEALTH_INT_WATCH) or {}).get(domain, True))
 
     def back_on(self, domain: str) -> bool:
         if not self.pick_mode:
-            return bool(self.options.get(CONF_IHN_BACK, True))
-        return bool((self.options.get(CONF_IHN_INT_BACK) or {}).get(domain, True))
+            return bool(self.options.get(CONF_HEALTH_BACK, True))
+        return bool((self.options.get(CONF_HEALTH_INT_BACK) or {}).get(domain, True))
 
     @property
     def reminders(self) -> str:
-        value = self.options.get(CONF_IHN_REMINDERS, REMIND_EVERY)
+        value = self.options.get(CONF_HEALTH_REMINDERS, REMIND_EVERY)
         if isinstance(value, bool):  # 0.3.0 switch
             return REMIND_EVERY if value else REMIND_OFF
         return value if value in (REMIND_OFF, REMIND_EVERY, REMIND_WEEKLY) else REMIND_EVERY
 
     @property
     def schedule(self) -> str:
-        return self.options.get(CONF_IHN_SCHEDULE) or "daily"
+        return self.options.get(CONF_HEALTH_SCHEDULE) or "daily"
 
     def _email_time(self):
-        t = dt_util.parse_time(str(self.options.get(CONF_IHN_TIME) or "07:00:00"))
+        t = dt_util.parse_time(str(self.options.get(CONF_HEALTH_TIME) or "07:00:00"))
         return (t.hour, t.minute) if t else (7, 0)
 
     def slots(self, now: datetime) -> tuple[bool, bool]:
@@ -167,20 +167,20 @@ class IntegrationHealth:
         local = dt_util.as_local(now)
         at_time = (local.hour, local.minute) == self._email_time()
         day = WEEKDAYS[local.weekday()]
-        if self.schedule == IHN_HOURLY:
+        if self.schedule == HEALTH_HOURLY:
             report = local.minute == 0
-        elif self.schedule == IHN_WEEKLY:
-            report = at_time and day == (self.options.get(CONF_IHN_WEEKLY_DAY) or "mon")
+        elif self.schedule == HEALTH_WEEKLY:
+            report = at_time and day == (self.options.get(CONF_HEALTH_WEEKLY_DAY) or "mon")
         else:
             report = at_time
         reminder = (
-            self.reminders == REMIND_WEEKLY and at_time and day == (self.options.get(CONF_IHN_REMINDER_DAY) or "mon")
+            self.reminders == REMIND_WEEKLY and at_time and day == (self.options.get(CONF_HEALTH_REMINDER_DAY) or "mon")
         )
         return report, reminder
 
     @property
     def after(self) -> timedelta:
-        return timedelta(minutes=int(self.options.get(CONF_IHN_AFTER) or 0))
+        return timedelta(minutes=int(self.options.get(CONF_HEALTH_AFTER) or 0))
 
     def _since(self, p: dict) -> datetime:
         return dt_util.parse_datetime(p["since"]) or dt_util.utcnow()
@@ -220,16 +220,16 @@ class IntegrationHealth:
     # ------------------------------------------------------------ check
     def _in_startup_grace(self, now: datetime) -> bool:
         started = self.mgr.started_at
-        return started is None or (now - started).total_seconds() < IHN_STARTUP_GRACE
+        return started is None or (now - started).total_seconds() < HEALTH_STARTUP_GRACE
 
     @callback
     def _tick(self, now: datetime) -> None:
         self.poll(now)
-        if not (self.mgr.ihn_module or self.repairs_on):
+        if not (self.mgr.health_module or self.repairs_on):
             return  # both Health watch switches off: no scheduled report
         report, reminder = self.slots(now)
         if report or reminder:
-            kind = {IHN_HOURLY: "Hourly", IHN_WEEKLY: "Weekly"}.get(self.schedule, "Daily")
+            kind = {HEALTH_HOURLY: "Hourly", HEALTH_WEEKLY: "Weekly"}.get(self.schedule, "Daily")
             if not report:
                 kind = "Weekly reminder"
             self.hass.async_create_task(self.async_report(kind, report_slot=report, reminder_slot=reminder))
@@ -243,7 +243,7 @@ class IntegrationHealth:
         problems = self.data["problems"]
         current = {}
         for entry in self.hass.config_entries.async_entries():
-            if not self.mgr.ihn_module:  # Health – Watch integrations off: track nothing
+            if not self.mgr.health_module:  # Health – Watch integrations off: track nothing
                 break
             if entry.disabled_by is not None or not self.watched(entry.domain):
                 continue
@@ -274,7 +274,7 @@ class IntegrationHealth:
             entry = self.hass.config_entries.async_get_entry(eid)
             # removed, disabled, no longer watched or watching off: drop it quietly
             if entry is None or entry.disabled_by is not None or not self.watched(entry.domain) \
-                    or not self.mgr.ihn_module:
+                    or not self.mgr.health_module:
                 problems.pop(eid)
                 changed = True
                 continue
@@ -474,18 +474,18 @@ class IntegrationHealth:
 
     def settings_line(self) -> str:
         o = self.options
-        watching = IHN_WATCH_LABELS.get(o.get(CONF_IHN_WATCH), "All integrations").lower()
-        if not self.mgr.ihn_module:
+        watching = HEALTH_WATCH_LABELS.get(o.get(CONF_HEALTH_WATCH), "All integrations").lower()
+        if not self.mgr.health_module:
             watching = "no integrations"
         hh, mm = self._email_time()
-        if self.schedule == IHN_HOURLY:
+        if self.schedule == HEALTH_HOURLY:
             schedule = "Hourly"
-        elif self.schedule == IHN_WEEKLY:
-            schedule = f"Weekly on {WEEKDAY_LABELS.get(o.get(CONF_IHN_WEEKLY_DAY) or 'mon')} at {hh:02d}:{mm:02d}"
+        elif self.schedule == HEALTH_WEEKLY:
+            schedule = f"Weekly on {WEEKDAY_LABELS.get(o.get(CONF_HEALTH_WEEKLY_DAY) or 'mon')} at {hh:02d}:{mm:02d}"
         else:
             schedule = f"Daily at {hh:02d}:{mm:02d}"
         if self.reminders == REMIND_WEEKLY:
-            day = WEEKDAY_LABELS.get(o.get(CONF_IHN_REMINDER_DAY) or "mon")
+            day = WEEKDAY_LABELS.get(o.get(CONF_HEALTH_REMINDER_DAY) or "mon")
             reminders = f"Reminders weekly on {day} at {hh:02d}:{mm:02d}"
         elif self.reminders == REMIND_EVERY:
             reminders = "Reminders every report"
@@ -493,7 +493,7 @@ class IntegrationHealth:
             reminders = "Reminders off"
         if self.repairs_on:
             watching += " + Repairs"
-        return f"Watching: {watching} · Alert after {int(o.get(CONF_IHN_AFTER) or 0)} min · {schedule} · {reminders}"
+        return f"Watching: {watching} · Alert after {int(o.get(CONF_HEALTH_AFTER) or 0)} min · {schedule} · {reminders}"
 
     def contents(self, now: datetime, *, manual: bool = False, report_slot: bool = True,
                  reminder_slot: bool = False) -> dict[str, list[dict]]:
@@ -515,7 +515,7 @@ class IntegrationHealth:
             open_repairs += [{**r, "fresh": True} for r in self.repairs(now, qualified=False)]
         new_rep = [r for r in open_repairs if not r.get("reported")] if include_main else []
         still_rep = [r for r in open_repairs if r.get("reported")] if repeat else []
-        back_on = bool(self.options.get(CONF_IHN_BACK, True))
+        back_on = bool(self.options.get(CONF_HEALTH_BACK, True))
         resolved = self._merge(list(self.data["repairs_resolved"]), "key") \
             if include_main and back_on and self.repairs_on else []
         return {"new": new, "still": still, "back": back, "new_repairs": new_rep,
@@ -535,7 +535,7 @@ class IntegrationHealth:
             return "Emailed" if item.get("reported") else "New"
 
         rows = []
-        if self.mgr.ihn_module:
+        if self.mgr.health_module:
             for eid, p in self.data["problems"].items():
                 rows.append({
                     "item": p["title"], "integration": self.mgr.integration_name(p["domain"]), "domain": p["domain"],
@@ -569,16 +569,16 @@ class IntegrationHealth:
         what each would carry if it went out with things as they are now."""
         now = now or dt_util.utcnow()
         o = self.options
-        if self.schedule == IHN_HOURLY:
+        if self.schedule == HEALTH_HOURLY:
             local = dt_util.as_local(now)
             report_at = local.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
-        elif self.schedule == IHN_WEEKLY:
-            report_at = self._next_at(now, o.get(CONF_IHN_WEEKLY_DAY) or "mon")
+        elif self.schedule == HEALTH_WEEKLY:
+            report_at = self._next_at(now, o.get(CONF_HEALTH_WEEKLY_DAY) or "mon")
         else:
             report_at = self._next_at(now, None)
-        reminder_at = self._next_at(now, o.get(CONF_IHN_REMINDER_DAY) or "mon") \
+        reminder_at = self._next_at(now, o.get(CONF_HEALTH_REMINDER_DAY) or "mon") \
             if self.reminders == REMIND_WEEKLY else None
-        on = self.mgr.ihn_module or self.repairs_on
+        on = self.mgr.health_module or self.repairs_on
 
         def rows(c: dict) -> dict:
             prob = lambda p: {"name": p["title"], "integration": self.mgr.integration_name(p["domain"]),  # noqa: E731
@@ -599,7 +599,7 @@ class IntegrationHealth:
         report = rows(self.contents(now, report_slot=True,
                                     reminder_slot=bool(reminder_at and reminder_at == report_at)))
         report["at"] = report_at.isoformat()
-        report["schedule"] = IHN_SCHEDULE_LABELS.get(self.schedule, "Daily")
+        report["schedule"] = HEALTH_SCHEDULE_LABELS.get(self.schedule, "Daily")
         reminder = None
         if reminder_at is not None:
             # by then everything open has been reported: the reminder repeats it all

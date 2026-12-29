@@ -101,6 +101,16 @@ async def async_create_or_update(hass: HomeAssistant) -> None:
     _LOGGER.info("Self Update automation written to %s", path)
 
 
+async def async_turn_off_legacy(hass: HomeAssistant) -> list[str]:
+    """0.3.6: once ours exists, turn off the PlotAV installer's Self Update
+    (left in place, so it can be deleted by hand)."""
+    off = [st.entity_id for st in hass.states.async_all("automation")
+           if st.attributes.get("id") in LEGACY_IDS and st.state == "on"]
+    if off:
+        await hass.services.async_call("automation", "turn_off", {"entity_id": off}, blocking=True)
+    return off
+
+
 LABEL_NAME = "Maintenance"
 
 

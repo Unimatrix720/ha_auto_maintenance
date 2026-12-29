@@ -15,7 +15,7 @@ from homeassistant.util import dt as dt_util, slugify
 from . import HamConfigEntry
 from .const import DOMAIN, VERSION
 from .const import UPD_OS
-from .entity import DEV_CORE, DEV_IHN, DEV_OS, DEV_OTHER, DEV_UTILITIES, NAME, HamEntity
+from .entity import DEV_CORE, DEV_HEALTH, DEV_OS, DEV_OTHER, DEV_UTILITIES, HamEntity, watchdog_device_name
 from .manager import Manager
 from .updates import Updater
 from .watchdog import Watchdog
@@ -32,7 +32,7 @@ async def async_setup_entry(
         entities += [UpdateStatusSensor(mgr, upd), NextUpdateSensor(mgr, upd), PendingSensor(mgr, upd)]
     if mgr.reboot_module:
         entities += [NextRebootSensor(mgr), LastRebootSensor(mgr)]
-    entities.append(IhnProblemsSensor(mgr))
+    entities.append(HealthProblemsSensor(mgr))
     async_add_entities(entities)
     for sub_id, wd in mgr.watchdogs.items():
         async_add_entities(
@@ -269,7 +269,7 @@ class _WdSensor(_Sensor):
             f"watchdog_{wd.subentry_id}_{key}",
             name,
             f"watchdog_{slug}_{key}",
-            device_name=f"{NAME} – Watchdog: {wd.name}",
+            device_name=watchdog_device_name(wd.name),
         )
         self.wd = wd
 
@@ -336,7 +336,7 @@ class WatchdogCountSensor(_WdSensor):
         return self.wd.restarts_today
 
 
-class IhnProblemsSensor(_Sensor):
+class HealthProblemsSensor(_Sensor):
     """Integration problems: entries failing for at least Alert after."""
 
     _attr_icon = "mdi:alert-circle-outline"
@@ -344,11 +344,11 @@ class IhnProblemsSensor(_Sensor):
     _attr_native_unit_of_measurement = "entries"
 
     def __init__(self, mgr: Manager) -> None:
-        super().__init__(mgr, DEV_IHN, "ihn_problems", "Health problems", "health_problems")
+        super().__init__(mgr, DEV_HEALTH, "health_problems", "Health – Problems", "health_problems")
 
     @staticmethod
     def _row(mgr: Manager, p: dict) -> dict:
-        from .ihn import STATE_LABELS
+        from .health import STATE_LABELS
 
         return {
             "integration": mgr.integration_name(p["domain"]),
@@ -361,26 +361,26 @@ class IhnProblemsSensor(_Sensor):
 
     @property
     def native_value(self) -> int:
-        return len(self.mgr.ihn.problems())
+        return len(self.mgr.health.problems())
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        ihn = self.mgr.ihn
+        health = self.mgr.health
         return {
-            "problems": [self._row(self.mgr, p) for p in ihn.problems()],
-            "repairs_count": len(ihn.repairs()),
+            "problems": [self._row(self.mgr, p) for p in health.problems()],
+            "repairs_count": len(health.repairs()),
             "repairs": [
                 {"integration": self.mgr.integration_name(r["domain"]), "title": r["title"],
                  "severity": r.get("severity"), "since": r["since"], "reported": bool(r.get("reported"))}
-                for r in ihn.repairs()
+                for r in health.repairs()
             ],
-            "waiting": [self._row(self.mgr, p) for p in ihn.problems(qualified=False)],
+            "waiting": [self._row(self.mgr, p) for p in health.problems(qualified=False)],
             "back_to_normal_next_report": [
                 {"integration": self.mgr.integration_name(r["domain"]), "name": r["title"], "until": r["until"]}
-                for r in ihn.data["recovered"]
+                for r in health.data["recovered"]
             ],
-            "last_report": ihn.data.get("last_report"),
+            "last_report": health.data.get("last_report"),
             # 0.3.5b4: what the next report / weekly reminder would carry right now
-            **{f"next_{k}": v for k, v in ihn.next_emails().items()},
-            "table": ihn.table(),  # 0.3.5b5: dashboard Problems & Repairs
+            **{f"next_{k}": v for k, v in health.next_emails().items()},
+            "table": health.table(),  # 0.3.5b5: dashboard Problems & Repairs
         }
