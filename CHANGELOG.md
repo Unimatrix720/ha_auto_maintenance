@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.6
+
+Full release of 0.3.6b1–b2 (below), no further changes. 0.4.0 will only load boxes that ran 0.3.6.
+
 ## 0.3.6b2
 
 Adds to 0.3.6b1:
