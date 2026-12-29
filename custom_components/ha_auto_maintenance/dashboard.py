@@ -368,7 +368,51 @@ def _overview(b: _B, os_on: bool, other_on: bool) -> dict:
     tables = _grid(_md(_glance(b), grid_options={"columns": 24}),
                    _md(_coming(b), grid_options={"columns": 24}),
                    _md(_problems(b), grid_options={"columns": 24}), span=4)
-    return _view(TITLE, "overview", [status, _grid(areas), actions, tables], 4, icon=ICON)
+    # 0.3.6b2: what's happening right now, as tall as the Status / Actions columns (title + 4 tile rows)
+    running = _grid(_title("Running Now", "mdi:progress-wrench"),
+                    _md(_running(b), grid_options={"columns": 12, "rows": 4}))
+    return _view(TITLE, "overview", [status, _grid(areas), actions, running, tables], 4, icon=ICON)
+
+
+def _running(b: _B) -> str:
+    """Runs in progress (status, lanes, done / to go), a reboot under way and
+    watchdogs that are acting. Kept short so it fits its fixed height."""
+    ups = [(name, b.eid("sensor", f"{k}_status"), b.eid("sensor", f"{k}_pending"))
+           for name, k in (("OS Updates", "os"), ("Other Updates", "other"))
+           if b.eid("sensor", f"{k}_status")]
+    wds = [{"n": wd.name, "s": b.eid("sensor", f"watchdog_{slugify(wd.name)}_status")}
+           for wd in b.mgr.watchdogs.values()] if b.mgr.watchdog_module else []
+    reboot = b.eid("sensor", "reboot_next") or ""
+    return "\n".join([
+        "{% set ups = " + _js([[n, s, p or ""] for n, s, p in ups]) + " %}",
+        "{% set wds = " + _js([w for w in wds if w["s"]]) + " %}",
+        "{% set ns = namespace(any=false) %}",
+        "{% for u in ups %}{% set s = u[1] %}{% set now = state_attr(s, 'now') or {} %}"
+        "{% set st = state_attr(s, 'last_run_state') %}",
+        "{% if now or st in ['running', 'rebooting', 'waiting'] %}{% set ns.any = true %}",
+        "{% set items = state_attr(s, 'last_run_items') or {} %}{% set left = states(u[2]) | int(0) if u[2] else 0 %}",
+        "{% set bad = items.values() | select('in', ['failed', 'timed out']) | list | count %}",
+        "**{{ u[0] }}** – {{ states(s) }}  ",
+        "Started {{ as_timestamp(state_attr(s, 'last_run_started'), 0) | timestamp_custom('%a %H:%M', true, '–') }}"
+        " · {{ items | count }} done{{ ' (' ~ bad ~ ' failed)' if bad else '' }}{{ ' · ' ~ left ~ ' to go' if left else '' }}",
+        "{% for lane, what in now.items() %}",
+        "- {{ lane }}: {{ what }}{% endfor %}",
+        "",
+        "{% endif %}{% endfor %}",
+        "{% set rb = state_attr('" + reboot + "', 'status') if '" + reboot + "' else none %}",
+        "{% if rb and rb not in ['Idle', 'Scheduled'] %}{% set ns.any = true %}**Reboot** – {{ rb }}",
+        "",
+        "{% endif %}",
+        "{% set acting = wds | selectattr('s') | list %}",
+        "{% for w in acting if states(w.s) not in ['OK', 'Off', 'unknown', 'unavailable'] %}"
+        "{% if loop.first %}{% set ns.any = true %}**Watchdogs**{% endif %}",
+        "- {{ w.n }}: {{ states(w.s) }}{% endfor %}",
+        "{% if not ns.any %}Nothing running right now.",
+        "{% for u in ups %}{% set f = state_attr(u[1], 'last_run_finished') %}",
+        "- {{ u[0] }}: {{ states(u[1]) }}{{ ' · last run ' ~ (as_timestamp(f, 0) | timestamp_custom('%b %-d %H:%M', true))"
+        " if f else '' }}{% endfor %}",
+        "{% endif %}",
+    ])
 
 
 def _glance(b: _B) -> str:

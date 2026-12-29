@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.6b2
+
+Adds to 0.3.6b1:
+
+- **Running Now** on the dashboard's overview, next to Actions and always the same height as Status / Areas / Actions: a run in progress (status, when it started, done / failed / to go, what each lane is doing), a maintenance reboot under way and watchdogs that are acting (down, restarting, reloading, cooling down, gave up). Nothing running: each update's status and last run.
+
 ## 0.3.6b1
 
 The last clean-up before 0.4.0 (0.4.0 only loads boxes that ran 0.3.6).

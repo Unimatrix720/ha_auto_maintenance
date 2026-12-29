@@ -67,7 +67,7 @@ async def test_dashboard_every_entity_exists_and_tables_render(hass: HomeAssista
     lines = [ln for ln in table.splitlines() if ln.startswith("| ") and "Integration" not in ln]
     assert [ln.split("|")[1].strip() for ln in lines][0] == "Add-ons"  # order 1 first
     assert any("Fakebee" in ln or "fakebee" in ln.lower() for ln in lines)
-    glance = Template(cfg["views"][0]["sections"][3]["cards"][0]["content"], hass).async_render(parse_result=False)
+    glance = Template(cfg["views"][0]["sections"][4]["cards"][0]["content"], hass).async_render(parse_result=False)
     assert "| OS Updates | On | Day 26, 01:00–03:00 | Core (backup first) + OS | 0 d |" in glance
 
 

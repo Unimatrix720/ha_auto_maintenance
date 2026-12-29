@@ -204,3 +204,24 @@ def test_store_short_name_moves() -> None:
     assert migrate_store(data) is True
     assert data == {"health": {"problems": {"x": {"title": "T"}}}} or data.get("health") == {"problems": {"x": {"title": "T"}}}
     assert OLD not in data
+
+
+async def test_running_now_card(hass: HomeAssistant) -> None:
+    entry = await _box(hass)
+    cfg = build(entry.runtime_data)
+    ov = cfg["views"][0]
+    run = ov["sections"][3]
+    assert run["cards"][0]["content"].startswith("## <ha-icon icon=\"mdi:progress-wrench\"></ha-icon>  Running Now")
+    card = run["cards"][1]
+    assert card["grid_options"] == {"columns": 12, "rows": 4}
+    hass.states.async_set("sensor.auto_maintenance_watchdog_shop_status", "OK")
+    out = Template(card["content"], hass).async_render(parse_result=False)
+    assert "Nothing running right now." in out
+    s = "sensor.auto_maintenance_other_updates_status"
+    hass.states.async_set(s, "Updating", {"now": {"Add-ons": "Demo add-on 1.0.0 → 1.0.1"}, "last_run_state": "running",
+                                          "last_run_started": "2026-12-29T19:40:00+00:00",
+                                          "last_run_items": {"Panel Assistant": "installed", "Bad": "failed"}})
+    hass.states.async_set("sensor.auto_maintenance_watchdog_lg_status", "Restarting")
+    out = Template(card["content"], hass).async_render(parse_result=False)
+    assert "**Other Updates** – Updating" in out and "2 done (1 failed)" in out and "- Add-ons: Demo add-on" in out
+    assert "- LG: Restarting" in out and "Nothing running" not in out
