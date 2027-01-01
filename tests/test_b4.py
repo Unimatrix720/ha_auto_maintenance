@@ -360,33 +360,6 @@ async def test_marketplace_first_addons_later_one_reboot(hass: HomeAssistant, la
     assert upd.run["state"] == "done"
 
 
-async def test_hacs_options_and_results_move_to_marketplace(hass: HomeAssistant) -> None:
-    entry = MockConfigEntry(domain=DOMAIN, title="HA Auto Maintenance", data={},
-                            options={**_opts(), "other_hacs": False, "other_hacs_age": 2})
-    for key in ("other_marketplace", "other_marketplace_age"):
-        entry.options.pop(key, None) if isinstance(entry.options, dict) else None
-    entry.add_to_hass(hass)
-    hass.config_entries.async_update_entry(
-        entry, options={k: v for k, v in entry.options.items() if not k.startswith("other_marketplace")}
-    )
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-    o = entry.options
-    assert o["other_marketplace"] is False and o["other_marketplace_age"] == 2
-    assert "other_hacs" not in o and "other_hacs_age" not in o
-    assert hass.states.get("switch.auto_maintenance_other_updates_marketplace_update").state == "off"
-    assert hass.states.get("switch.ha_auto_maintenance_other_hacs") is None
-
-
-def test_store_hacs_group_renamed() -> None:
-    from custom_components.ha_auto_maintenance.migrate import migrate_store
-
-    data = {"run_other": {"results": {"update.card": {"group": "hacs", "result": "installed"}}}, "switches": {}}
-    assert migrate_store(data)
-    assert data["run_other"]["results"]["update.card"]["group"] == "marketplace"
-
-
-# ------------------------------------------------ 12. pending follows live
 async def test_pending_recounts_when_update_entities_change(hass: HomeAssistant) -> None:
     entry = await _setup(hass)
     assert hass.states.get("sensor.auto_maintenance_other_updates_pending_updates").state == "0"

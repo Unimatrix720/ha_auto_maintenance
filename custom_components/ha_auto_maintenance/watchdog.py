@@ -37,7 +37,6 @@ from .const import (
     WD_INTERNET,
     WD_KIND,
     WD_KIND_INTEGRATION,
-    WD_REQUIRED,
     WD_WINDOW_HOURS,
     WD_DOWN_FOR,
     WD_ENTITY,
@@ -500,9 +499,8 @@ class IntegrationWatchdog(Watchdog):
         entry = self.config_entry
         if entry is not None and entry.state is not ConfigEntryState.LOADED:
             return ST_WAIT_HA  # HA is already retrying / it failed – HEALTH reports that
-        # internet check: the entity picked on this watchdog (0.3.3b1), else the
-        # box's internet check (gear, or the first Ping sensor) – if it's on
-        req = self.cfg.get(WD_REQUIRED) or (self.mgr.internet_entity() if self.cfg.get(WD_INTERNET) else None)
+        # internet check: the box's internet check (gear, or the first Ping sensor) – if it's on
+        req = self.mgr.internet_entity() if self.cfg.get(WD_INTERNET) else None
         if req:
             st = self.hass.states.get(req)
             if st is not None and st.state == STATE_OFF:  # unavailable check = go ahead

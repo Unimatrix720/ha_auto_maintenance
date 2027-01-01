@@ -92,23 +92,6 @@ async def test_any_mode_and_picked_entities(hass: HomeAssistant, freezer) -> Non
         reload.assert_awaited_once()
 
 
-async def test_required_entity_holds_off(hass: HomeAssistant, freezer) -> None:
-    cloud = _cloud(hass)
-    hass.states.async_set("binary_sensor.internet", "off")
-    entry = await _setup(hass, subentries=[_int_sub(cloud, required_entity="binary_sensor.internet")])
-    wd = _wd(entry)
-    with patch.object(hass.config_entries, "async_reload", new=AsyncMock()) as reload:
-        _all(hass, "unavailable")
-        await hass.async_block_till_done()
-        await _tick(hass, freezer, 31)
-        reload.assert_not_awaited()
-        assert wd.status == "Waiting (internet down)"
-        # a broken check (unavailable) doesn't block reloads
-        hass.states.async_set("binary_sensor.internet", "unavailable")
-        await _tick(hass, freezer, 2)
-        reload.assert_awaited_once()
-
-
 async def test_leaves_alone_an_integration_ha_is_retrying(hass: HomeAssistant, freezer) -> None:
     cloud = _cloud(hass, ConfigEntryState.SETUP_RETRY)
     entry = await _setup(hass, subentries=[_int_sub(cloud)])
@@ -314,37 +297,16 @@ async def test_self_update_repair_create_and_update(hass: HomeAssistant, tmp_pat
     assert items[1]["description"].startswith("Version 1.1")
     assert mgr.self_update_status == "current"
     assert _issue(hass, "self_update_missing") is None
-    # 0.3.6: a 1.0 copy uses the old entity IDs -> replaced in place by itself, no Repair
-    text = path.read_text().replace("Version 1.1", "Version 1.0").replace(
-        "sensor.auto_maintenance_status", "sensor.ha_auto_maintenance_status")
+    # an older copy: a fixable Repair, nothing rewritten by itself (0.4.0)
+    text = path.read_text().replace("Version 1.1", "Version 1.0")
     path.write_text(text)
     await mgr.async_check_self_update_automation()
-    items = _yaml(path)
-    assert [a["id"] for a in items] == ["abc", "ha_auto_maintenance_self_update"]
-    assert items[1]["description"].startswith("Version 1.1") and "sensor.auto_maintenance_status" in path.read_text()
-    assert "binary_sensor.auto_maintenance_on_ups_battery" in path.read_text()
-    assert _issue(hass, "self_update_outdated") is None
-
-
-async def test_self_update_legacy_moves_to_ours(hass: HomeAssistant, tmp_path, monkeypatch) -> None:
-    """0.3.6: the PlotAV installer's Self Update gets a Repair; Fix creates ours and turns the old one off."""
-    path = tmp_path / "automations.yaml"
-    path.write_text("- id: plotav_update_self_update\n  alias: PlotAV Update Self Update\n  triggers: []\n  actions: []\n")
-    monkeypatch.setattr(self_update, "automations_path", lambda h: str(path))
-    hass.states.async_set("automation.plotav_update_self_update", "on", {"id": "plotav_update_self_update"})
-    off = []
-    hass.services.async_register("automation", "turn_off", lambda call: off.append(call.data["entity_id"]))
-    entry = await _setup(hass)
-    await entry.runtime_data.async_check_self_update_automation()
-    assert entry.runtime_data.self_update_status == "legacy"
-    assert _issue(hass, "self_update_missing") is None
-    assert _issue(hass, "self_update_legacy").is_fixable
-    flow = rep.SelfUpdateFix()
-    flow.hass = hass
-    assert (await flow.async_step_confirm({}))["type"] is FlowResultType.CREATE_ENTRY
-    assert [a["id"] for a in _yaml(path)] == ["plotav_update_self_update", "ha_auto_maintenance_self_update"]
-    assert off == [["automation.plotav_update_self_update"]]
-    assert _issue(hass, "self_update_legacy") is None
+    assert _issue(hass, "self_update_outdated").is_fixable
+    assert _yaml(path)[1]["description"].startswith("Version 1.0")
+    # unchanged file: not read again
+    from unittest.mock import patch
+    with patch.object(self_update, "_status_sync", side_effect=AssertionError("read again")):
+        await mgr.async_check_self_update_automation()
 
 
 async def test_gear_self_update_step(hass: HomeAssistant, tmp_path, monkeypatch) -> None:
@@ -431,40 +393,6 @@ async def test_maintenance_label_green_and_kept(hass: HomeAssistant, tmp_path, m
     assert reg.async_get(ent.entity_id).labels == {"mine"}
 
 
-async def test_existing_label_reused_and_added_once_after_upgrade(hass: HomeAssistant, tmp_path, monkeypatch) -> None:
-    from homeassistant.helpers import label_registry as lr
-
-    path = tmp_path / "automations.yaml"
-    monkeypatch.setattr(self_update, "automations_path", lambda h: str(path))
-    await hass.async_add_executor_job(self_update._write_sync, str(path))  # made on 0.3.3b2
-    existing = lr.async_get(hass).async_create("Maintenance", color="red")
-    ent = _register_automation(hass)
-    entry = await _setup(hass)
-    await entry.runtime_data.async_check_self_update_automation()
-    assert er.async_get(hass).async_get(ent.entity_id).labels == {existing.label_id}
-    assert lr.async_get(hass).async_get_label(existing.label_id).color == "red"  # left as is
-    assert len(lr.async_get(hass).async_list_labels()) == 1
-    assert entry.runtime_data.store.data["self_update_labelled"] is True
-
-
-# ================================================================ 0.3.3b4
-async def test_box_from_032_keeps_its_orders(hass: HomeAssistant) -> None:
-    """Set up on 0.3.2 (defaults_version 2): Marketplace stayed on the 0.3.2
-    default, a Zigbee domain had no order saved – both keep 0.3.2's values."""
-    from custom_components.ha_auto_maintenance.const import DEFAULT_OPTIONS
-
-    old = {k: v for k, v in DEFAULT_OPTIONS.items() if k != "other_marketplace_order"}
-    old.update(defaults_version=2, other_int_mode={"mqtt": "anytime", "esphome": "night"}, other_int_order={})
-    entry = MockConfigEntry(domain=DOMAIN, title="HA Auto Maintenance", data={}, options=old)
-    entry.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-    o = entry.options
-    assert o["other_marketplace_order"] == 2
-    assert o["other_int_order"] == {"mqtt": 3, "esphome": 1}
-    assert o["defaults_version"] == 7
-
-
 async def test_maintenance_category(hass: HomeAssistant, tmp_path, monkeypatch) -> None:
     from homeassistant.helpers import category_registry as cr
 
@@ -485,27 +413,6 @@ async def test_maintenance_category(hass: HomeAssistant, tmp_path, monkeypatch) 
     assert reg.async_get(ent.entity_id).categories == {"automation": mine.category_id}
 
 
-async def test_category_reused_and_once_after_upgrade(hass: HomeAssistant, tmp_path, monkeypatch) -> None:
-    from homeassistant.helpers import category_registry as cr
-
-    path = tmp_path / "automations.yaml"
-    monkeypatch.setattr(self_update, "automations_path", lambda h: str(path))
-    await hass.async_add_executor_job(self_update._write_sync, str(path))  # made on b2 / b3
-    existing = cr.async_get(hass).async_create(scope="automation", name="maintenance", icon="mdi:hammer")
-    ent = _register_automation(hass)
-    entry = await _setup(hass)
-    mgr = entry.runtime_data
-    await mgr.async_check_self_update_automation()
-    reg = er.async_get(hass)
-    assert reg.async_get(ent.entity_id).categories == {"automation": existing.category_id}
-    assert len(cr.async_get(hass).async_list_categories(scope="automation")) == 1
-    # taken out by hand: the hourly check leaves it ungrouped
-    reg.async_update_entity(ent.entity_id, categories={})
-    await mgr.async_check_self_update_automation()
-    assert reg.async_get(ent.entity_id).categories == {}
-
-
-# ================================================================ 0.3.3b5
 async def test_config_entities_dont_count(hass: HomeAssistant, freezer) -> None:
     """A setting the integration keeps on the box (scan interval) doesn't keep
     the watchdog at OK when everything else is unavailable."""

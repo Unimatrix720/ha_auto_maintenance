@@ -110,13 +110,5 @@ async def test_flapping_repair_is_one_repair(hass: HomeAssistant, freezer) -> No
 
 async def test_alert_after_default_60_new_installs_only(hass: HomeAssistant) -> None:
     from custom_components.ha_auto_maintenance.const import DEFAULT_OPTIONS
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
 
     assert DEFAULT_OPTIONS["health_after"] == 60
-    old = {k: v for k, v in DEFAULT_OPTIONS.items() if k not in ("defaults_version", "health_after")}
-    old["defaults_version"] = 5  # a 0.3.4 box that never changed Alert after
-    box = MockConfigEntry(domain="ha_auto_maintenance", title="HA Auto Maintenance", data={}, options=old)
-    box.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(box.entry_id)
-    await hass.async_block_till_done()
-    assert box.options["health_after"] == 30 and box.options["defaults_version"] == 7

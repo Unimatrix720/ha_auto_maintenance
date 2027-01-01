@@ -32,7 +32,6 @@ from .const import (
     WD_INT_DEFAULTS,
     WD_KIND,
     WD_KIND_INTEGRATION,
-    WD_REQUIRED,
     WD_WINDOW_HOURS,
     CONF_EMAIL_FROM,
     CONF_EMAIL_TO,
@@ -262,8 +261,6 @@ class HamOptionsFlow(OptionsFlow):
         status, have, bundled = await self_update.async_status(self.hass)
         text = {
             self_update.ST_MISSING: "Not set up yet.",
-            self_update.ST_LEGACY: "The PlotAV Self Update automation is on this box. Creating this one adds a "
-                                   "second – delete or turn off the old one afterwards.",
             self_update.ST_OUTDATED: f"Version {self_update.version_text(have)} is set up; this release "
                                      f"carries {self_update.version_text(bundled)}.",
             self_update.ST_CURRENT: f"Version {self_update.version_text(have)} is set up (the latest).",
@@ -592,10 +589,7 @@ class WatchdogSubentryFlow(ConfigSubentryFlow):
                 errors[WD_NAME] = "name_taken"
             elif user_input is not None:
                 data = _clean(user_input)
-                new = {**subentry.data, **data}
-                if not data.get(WD_REQUIRED):
-                    new.pop(WD_REQUIRED, None)
-                self._int_data = new
+                self._int_data = {**subentry.data, **data}
                 return await self.async_step_reconfigure_entities()
             return self.async_show_form(
                 step_id="reconfigure_integration",

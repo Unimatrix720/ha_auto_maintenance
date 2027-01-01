@@ -96,7 +96,6 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: HamConf
         "ups": {"entity": mgr.options.get("ups_entity"), "on_battery": mgr.on_battery()},
         "email": {"configured": mgr.notifier.configured, "last_error": mgr.notifier.last_error, "sent": mgr.notifier.sent},
         "own_update_entity": mgr.own_update_entity,
-        "old_yaml_automations_on": mgr.old_yaml,
         "fail_streaks": data.get("fail_streak", {}),
         "repairs": issues,
         "switches": data.get("switches", {}),

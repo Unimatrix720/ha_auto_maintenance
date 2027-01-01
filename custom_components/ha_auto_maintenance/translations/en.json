@@ -293,10 +293,6 @@
     }
   },
   "issues": {
-    "old_yaml": {
-      "title": "Old PlotAV automations are also running",
-      "description": "These automations are on and do the same job as this integration: {automations}. Turn them off (Settings → Automations) so updates and restarts don't happen twice. The self-update automation stays on."
-    },
     "core_update_failed": {
       "title": "Home Assistant Core update failed",
       "description": "The last update run could not update Core: {error}. If the backup failed, check free space and the backup settings. It will be tried again next month."
@@ -436,24 +432,13 @@
         }
       }
     },
-    "self_update_legacy": {
-      "title": "Move to the HA Auto Maintenance Self Update",
-      "fix_flow": {
-        "step": {
-          "confirm": {
-            "title": "Self Update automation",
-            "description": "This box still uses **PlotAV Update Self Update** from the Plot AV installer. 0.4.0 no longer recognises it.\n\nFix creates **HA Auto Maintenance – Self Update** in Settings → Automations and turns the PlotAV one off (delete it there once you're happy)."
-          }
-        },
-        "abort": {
-          "self_update_failed": "Couldn't create the automation: {error}",
-          "not_loaded": "HA Auto Maintenance isn't loaded."
-        }
-      }
-    },
     "dashboard_failed": {
       "title": "The Auto Maintenance dashboard couldn't be added",
       "description": "Home Assistant didn't accept the built-in **Auto Maintenance** dashboard – usually after a Home Assistant update changed how dashboards work. Everything else keeps running.\n\nMeanwhile use **Download as YAML** (gear → Configure → Dashboard YAML) and paste it into a dashboard of your own. This clears by itself once the dashboard is added again."
+    },
+    "needs_036": {
+      "title": "Install HA Auto Maintenance 0.3.6 first",
+      "description": "This box skipped 0.3.6, the release that moves its settings and entity IDs to what 0.4.0 expects, so 0.4.0 can't load. In the Marketplace open **HA Auto Maintenance** → ⋮ → **Redownload**, pick **0.3.6** and restart Home Assistant. Once it's running on 0.3.6, update to 0.4.0 again."
     }
   },
   "exceptions": {

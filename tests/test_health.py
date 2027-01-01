@@ -322,26 +322,6 @@ async def test_tick_sends_one_email_per_slot(hass: HomeAssistant, freezer) -> No
         assert report.await_count == 1 and report.await_args.args[0] == "Hourly"
 
 
-async def test_reminders_switch_migrates_to_dropdown(hass: HomeAssistant) -> None:
-    from homeassistant.helpers import entity_registry as er
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
-
-    from custom_components.ha_auto_maintenance.const import DOMAIN
-
-    entry = MockConfigEntry(domain=DOMAIN, title="HA Auto Maintenance", data={},
-                            options=_opts(mod_health=True, health_repairs=False, health_reminders=False, **EMAIL))
-    entry.add_to_hass(hass)
-    reg = er.async_get(hass)
-    reg.async_get_or_create("switch", DOMAIN, f"{entry.entry_id}_cfg_health_reminders", config_entry=entry,
-                            suggested_object_id="ha_auto_maintenance_health_reminders")
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-    assert entry.options["health_reminders"] == "off"
-    assert hass.states.get("select.auto_maintenance_email_health_reminders").state == "Off"
-    assert reg.async_get("switch.auto_maintenance_email_health_reminders") is None  # old switch gone
-
-
-# ================================================================ 0.3.3b6: Repairs
 def _repair(hass, domain, issue_id, severity=ir.IssueSeverity.WARNING, key=None, **ph):
     ir.async_create_issue(
         hass, domain, issue_id, is_fixable=False, severity=severity,

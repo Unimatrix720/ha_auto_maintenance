@@ -34,7 +34,7 @@ BACKUP = 8
 
 def _opts(**kw):
     o = dict(DEFAULT_OPTIONS)
-    # older tests were written with release age 0 and Any time 5 days (0.3.5b2 new-install defaults: 1 and 7)
+    # tests install straight away: release age 0 and Any time 5 days (the new-install defaults are 1 and 7)
     o.update({"other_pause": 0, "os_age": 0, "other_addon_age": 0, "other_marketplace_age": 0,
               "other_int_age_default": 0, "other_anytime_days": 5})
     o.update(kw)
@@ -52,6 +52,7 @@ async def _setup(hass: HomeAssistant, options=None, subentries=None) -> MockConf
         title="HA Auto Maintenance",
         data={},
         options=options or _opts(),
+        minor_version=2,
         subentries_data=[s.as_dict() for s in (subentries or [])],
     )
     entry.add_to_hass(hass)

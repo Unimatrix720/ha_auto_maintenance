@@ -107,7 +107,6 @@ _LOGGER = logging.getLogger(__name__)
 
 # Run states
 S_RUNNING = "running"
-S_REBOOTING = "rebooting"  # 0.1.x only
 RUN_RESET = "reset"  # run kind after Schedule – Reset this month's run
 S_DONE = "done"
 S_UNFINISHED = "unfinished"
@@ -129,8 +128,6 @@ LANE_OTHER = "other"
 POLL = 15
 REFRESH_WAIT = 300
 REFRESH_POLL = 30
-
-# Marketplace (HACS) update entities: "marketplace", or "hacs" on older installs
 
 
 # ---------------------------------------------------------------- helpers
@@ -287,7 +284,7 @@ class Updater:
         """A run is in progress but waiting for Home Assistant / the host to
         come back (restart, reboot) before it carries on."""
         run = self.run
-        return bool(run and run.get("state") in (S_RUNNING, S_REBOOTING) and not self.active)
+        return bool(run and run.get("state") == S_RUNNING and not self.active)
 
     @property
     def busy_for_partner(self) -> bool:
@@ -746,10 +743,10 @@ class Updater:
     async def async_on_started(self) -> None:
         """Called a while after Home Assistant has started."""
         run = self.run
-        if not run or run.get("state") not in (S_RUNNING, S_REBOOTING) or self.active:
+        if not run or run.get("state") != S_RUNNING or self.active:
             return
         self._check_interrupted(run)
-        if run.pop("planned_restart", False) or run.get("state") == S_REBOOTING:
+        if run.pop("planned_restart", False):
             run["state"] = S_RUNNING
         else:
             run["resumes"] = run.get("resumes", 0) + 1
@@ -768,8 +765,6 @@ class Updater:
     def _check_interrupted(self, run: dict) -> None:
         """Work out what happened to items that were installing."""
         current = run.get("current") or {}
-        if isinstance(current, str):  # 0.1.x
-            current = {"x": current}
         run["current"] = {}
         switch = run.pop("os_switch", None) or {}
         for eid in current.values():

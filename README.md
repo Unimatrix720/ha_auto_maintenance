@@ -5,13 +5,13 @@
 Hands-off monthly maintenance for Home Assistant boxes:
 
 - **OS Updates**: Home Assistant Core (with a backup first) and Home Assistant OS, once a month.
-- **Other Updates**: add-ons, Marketplace (HACS) items and every integration's update entities (Zigbee2MQTT, ZHA, Z-Wave JS, Shelly, UniFi, ESPHome…), with a choice per integration of *Off*, *Night window* or *Any time*. Zigbee and Z-Wave networks update in parallel, one device at a time per coordinator.
+- **Other Updates**: add-ons, Marketplace items and every integration's update entities (Zigbee2MQTT, ZHA, Z-Wave JS, Shelly, UniFi, ESPHome…), with a choice per integration of *Off*, *Night window* or *Any time*. Zigbee and Z-Wave networks update in parallel, one device at a time per coordinator.
 - **Maintenance Reboot**: a monthly host reboot (or HA restart).
 - **Watchdogs**: restart an add-on (e.g. Zigbee2MQTT) when the thing it serves goes down. As many as you need, e.g. one per Zigbee coordinator.
 - **Email & Health**: every email setting in one place, plus an optional hourly, daily or weekly **health report** listing integrations that failed to set up and open Repairs – new, still open, and back to normal / resolved.
 - **Alerts**: in-place progress notifications, logbook entries for every action, and optional **email** (your own SMTP server) and/or any **notify service**.
 
-Everything is set up in the UI. Nothing goes in `configuration.yaml`. The integration never contacts any outside server: the Marketplace (HACS) checks GitHub for new versions, and alerts go only to the mail server / notify service you configure.
+Everything is set up in the UI. Nothing goes in `configuration.yaml`. The integration never contacts any outside server: the Marketplace checks GitHub for new versions, and alerts go only to the mail server / notify service you configure.
 
 > **Version:** 0.3.1. Screenshots will be added in a later release.
 
@@ -36,6 +36,7 @@ Everything is set up in the UI. Nothing goes in `configuration.yaml`. The integr
 15. [Recommended setup](#recommended-setup)
 16. [Keeping this integration updated](#keeping-this-integration-updated)
 17. [Troubleshooting](#troubleshooting)
+18. [Upgrading to 0.4.0](#upgrading-to-040)
 
 ---
 
@@ -45,7 +46,8 @@ Everything is set up in the UI. Nothing goes in `configuration.yaml`. The integr
 |---|---|
 | Home Assistant | 2026.11 or newer (the release that brought the Marketplace) |
 | Install type | Home Assistant OS recommended. Supervised works. On Container/Core installs, add-on updates, watchdogs and host reboots are not available (HA restarts are used instead). |
-| Marketplace (HACS) | Needed to install the integration and to update Marketplace items |
+| Marketplace | Needed to install the integration and to update Marketplace items |
+| Upgrading | From **0.3.6** only – see [Upgrading to 0.4.0](#upgrading-to-040) |
 
 ## Installation
 
@@ -80,7 +82,7 @@ Setup is one click. Defaults (change any time on the device pages):
 | **Auto Maintenance Watchdog *name*** | One per watchdog |
 | **Auto Maintenance Email & Health** | Always – email settings, the health report, *Email – Send test* and *Health – Send report now* |
 
-Entity IDs follow the device and the entity name – `auto_maintenance_<device>_<name>`, e.g. `number.auto_maintenance_email_health_alert_after` – so they're easy to filter. Renaming a watchdog moves its IDs. (Before 0.3.6 they were `ha_auto_maintenance_…` – see [Entity IDs](#entity-ids-from-036).)
+Entity IDs follow the device and the entity name – `auto_maintenance_<device>_<name>`, e.g. `number.auto_maintenance_email_health_alert_after` – so they're easy to filter. Renaming a watchdog moves its IDs. (Before 0.3.6 they were `ha_auto_maintenance_…` – see [Entity IDs](#entity-ids-from-036); 0.4.0 leaves any ID still named like that alone.)
 
 ### Dashboard
 
@@ -135,7 +137,7 @@ The Supervisor is never touched – it updates itself.
 | **Schedule – Hours after OS Updates** | 2 h | 0–12 |
 | Add-ons – Update / Back up first / Minimum release age | On / On / 1 day | |
 | **Add-ons – Order** | 1 | Stage 1–10 for all add-ons (see *How updates run*) |
-| Marketplace – Update / Minimum release age | On / 1 day | Marketplace (HACS) items; they show as `marketplace` or `hacs` – both work. This integration itself is always skipped |
+| Marketplace – Update / Minimum release age | On / 1 day | Marketplace items. This integration itself is always skipped |
 | **Marketplace – Order** | 3 | Stage 1–10 for all Marketplace items |
 | **Integrations – *name* mode** (one per integration) | *Any time* for Zigbee2MQTT (MQTT), ZHA, Z-Wave JS and Matter; *Night window* for the rest | **Off** never updated · **Night window** only between start and stop-by (and retry nights) · **Any time** keeps going around the clock after stop-by |
 | **Integrations – *name* age** (one per integration) | 1 day | Minimum release age for that integration |
@@ -228,15 +230,15 @@ Each lane installs **one item at a time**; lanes run **in parallel**. Example: a
 
 **Progress** – one notification per device, one line per lane; a finished lane shows *✓ done – 3 installed, 1 failed*.
 
-**Preview** – `sensor.ha_auto_maintenance_os_pending` / `…_other_pending` count what the next run will install; the `preview` attribute shows every pending update with its plan, lane and order. Both follow the update entities live (e.g. MQTT devices that load late after a reboot).
-**History** – `sensor.ha_auto_maintenance_os_status` / `…_other_status` keep the last 12 runs in `history`.
+**Preview** – `sensor.auto_maintenance_os_updates_pending_updates` / `…_other_updates_pending_updates` count what the next run will install; the `preview` attribute shows every pending update with its plan, lane and order. Both follow the update entities live (e.g. MQTT devices that load late after a reboot).
+**History** – `sensor.auto_maintenance_os_updates_status` / `…_other_updates_status` keep the last 12 runs in `history`.
 **Run now** ignores the schedule and stop-by; everything else applies. **Stop** (and a failed health check or UPS on battery) lets **every lane finish the item it's on**, then stops – nothing is cut off mid-install.
 
 ---
 
 ## Release age and catch-up
 
-- **Per version, per integration** – the first time a version is seen waiting on any device of an integration, that date is stored. Every device waiting on the same version shares it, so a device added later doesn't restart the clock. (Core, OS, add-ons and HACS items: per entity.) Survives restarts.
+- **Per version, per integration** – the first time a version is seen waiting on any device of an integration, that date is stored. Every device waiting on the same version shares it, so a device added later doesn't restart the clock. (Core, OS, add-ons and Marketplace items: per entity.) Survives restarts.
 - **Catch-up** – if an item has been waiting continuously for *Catch-up × its age* (default 2×), the next run installs the newest version even if it's too new, so a vendor that releases faster than your age setting can't block it forever. 0 = never.
 
 | Age | Catch-up after (2×) |
@@ -429,26 +431,27 @@ Where to look: Settings → Devices & services, and Settings → Repairs.
 
 | Entity | Notes |
 |---|---|
-| `sensor.ha_auto_maintenance_status` | OK / Watchdog: … down / Updating / Attention needed / Integration update available. Attributes: version, integration update entity, Repairs, email status, modules |
-| `binary_sensor.ha_auto_maintenance_updating` | On while anything installs or a run is active |
-| `binary_sensor.ha_auto_maintenance_on_battery` | From the UPS picked in the gear |
-| `sensor.ha_auto_maintenance_watchdogs` | All OK / name: status / N down |
-| `switch.ha_auto_maintenance_os_auto_update` / `…_other_auto_update` | Pause / resume each schedule |
-| `sensor.ha_auto_maintenance_os_status` / `…_other_status` | Idle / Installing / Waiting… / Finished / Stopped / Unfinished. Attributes: `now` (per lane), last run, `history` |
-| `sensor.ha_auto_maintenance_os_next_run` / `…_other_next_run` | Next start; attribute `note` explains it |
-| `sensor.ha_auto_maintenance_os_pending` / `…_other_pending` | Will install; attribute `preview` |
-| `button.ha_auto_maintenance_os_run_now` / `…_other_run_now`, `…_os_stop` / `…_other_stop` | |
-| `button.ha_auto_maintenance_os_reset_run` / `…_other_reset_run` | Schedule – Reset this month's run |
-| `select.ha_auto_maintenance_other_integration_<domain>_mode` | Off / Night window / Any time |
-| `number.ha_auto_maintenance_other_integration_<domain>_age` | Days |
-| `number.ha_auto_maintenance_other_integration_<domain>_order` | 1–10 |
-| `number.ha_auto_maintenance_other_addon_order` / `…_other_marketplace_order` | 1–10 |
-| `switch.ha_auto_maintenance_other_marketplace_update`, `number.…_other_marketplace_age` | Marketplace update on/off, age |
-| `switch.ha_auto_maintenance_reboot_monthly`, `sensor.ha_auto_maintenance_reboot_next` / `reboot_last`, `button.ha_auto_maintenance_reboot_now` | Utilities |
-| `switch.ha_auto_maintenance_watchdog_<name>` + its sensors and timings | Per watchdog |
-| `sensor.ha_auto_maintenance_health_problems` | Health problems (entries failing past *Health – Alert after*). Attributes: `problems`, `waiting`, `repairs_count`, `repairs`, `back_to_normal_next_report`, `last_report` |
-| `button.ha_auto_maintenance_health_send_report_now` / `button.ha_auto_maintenance_email_send_test` | Send report now / Send test email |
-| `switch.ha_auto_maintenance_health_<domain>` / `…_back_to_normal` | Pick list switches |
+| `sensor.auto_maintenance_status` | OK / Watchdog: … down / Updating / Attention needed / Integration update available. Attributes: version, integration update entity, Repairs, email status, modules |
+| `binary_sensor.auto_maintenance_updating` | On while anything installs or a run is active |
+| `binary_sensor.auto_maintenance_on_ups_battery` | From the UPS picked in the gear |
+| `sensor.auto_maintenance_watchdogs` | All OK / name: status / N down |
+| `button.auto_maintenance_run_all_now` / `…_run_all_now_ignore_release_ages` | OS Updates, then Other Updates (following / ignoring release ages) |
+| `switch.auto_maintenance_os_updates_auto_update` / `…_other_updates_auto_update` | Pause / resume each schedule |
+| `sensor.auto_maintenance_os_updates_status` / `…_other_updates_status` | Idle / Installing / Waiting… / Finished / Stopped / Unfinished. Attributes: `now` (per lane), last run, `history` |
+| `sensor.auto_maintenance_os_updates_next_run` / `…_other_updates_next_run` | Next start; attribute `note` explains it |
+| `sensor.auto_maintenance_os_updates_pending_updates` / `…_other_updates_pending_updates` | Will install; attribute `preview` |
+| `button.auto_maintenance_os_updates_run_now` / `…_other_updates_run_now`, `…_os_updates_stop` / `…_other_updates_stop` | |
+| `button.auto_maintenance_os_updates_schedule_reset_this_month_s_run` / `…_other_updates_…` | Schedule – Reset this month's run |
+| `select.auto_maintenance_other_updates_integrations_<domain>_mode` | Off / Night window / Any time |
+| `number.auto_maintenance_other_updates_integrations_<domain>_minimum_release_age` | Days |
+| `number.auto_maintenance_other_updates_integrations_<domain>_order` | 1–10 |
+| `number.auto_maintenance_other_updates_add_ons_order` / `…_marketplace_order` | 1–10 |
+| `switch.auto_maintenance_other_updates_marketplace_update`, `number.…_marketplace_minimum_release_age` | Marketplace update on/off, age |
+| `switch.auto_maintenance_utilities_reboot_monthly`, `sensor.auto_maintenance_utilities_reboot_next` / `…_reboot_last`, `button.auto_maintenance_utilities_reboot_now` | Utilities |
+| `switch.auto_maintenance_watchdog_<name>_watching` + its sensors and timings | Per watchdog |
+| `sensor.auto_maintenance_email_health_problems` | Health problems (entries failing past *Health – Alert after*). Attributes: `problems`, `waiting`, `repairs_count`, `repairs`, `back_to_normal_next_report`, `last_report` |
+| `button.auto_maintenance_email_health_send_report_now` / `button.auto_maintenance_email_health_send_test` | Send report now / Send test email |
+| `switch.auto_maintenance_email_health_<domain>` / `…_back_to_normal` | Pick list switches |
 
 ## Actions
 
@@ -483,6 +486,7 @@ Where to look: Settings → Devices & services, and Settings → Repairs.
 | Update run health check failed | Before starting / after an update / after a restart | After the next check passes |
 | Maintenance reboot is close to update night | Within 24 h of an update window | When moved |
 | Alerts are not being sent | Email / notify failed | After the next alert is sent |
+| Install HA Auto Maintenance 0.3.6 first | 0.4.0 on a box that never ran 0.3.6 (it doesn't load) | When it loads |
 
 ---
 
@@ -504,13 +508,13 @@ Update HA Auto Maintenance from **Settings → Marketplace** like anything else,
 
 **Self Update automation** – the integration can create an automation that does this for you: **gear → Self Update automation**, or **Fix** on the *Keep HA Auto Maintenance up to date* Repair. It's a normal automation (**HA Auto Maintenance – Self Update** in Settings → Automations, with a green **Maintenance** label, in the **Maintenance** category) you can view, edit or turn off. Nightly at 12:15am, if the Marketplace shows a new release, it takes a partial backup, installs it and restarts Home Assistant – only when something was installed, and never while updates are installing or on UPS battery. After every start it checks the integration loaded. Its version is the first thing in its description; when a release carries a newer one, a Repair offers to replace it (your edits to it are replaced). It's written to `automations.yaml`, the file the automation editor uses.
 
-If you'd rather write your own, use `update.ha_auto_maintenance` (or the entity in the `integration_update_entity` attribute of `sensor.ha_auto_maintenance_status`), and only install while `binary_sensor.ha_auto_maintenance_updating` is **off** – it stays on while a run is going, including *Any time* firmware. If a new version waits more than 3 days, a Repair says so.
+If you'd rather write your own, use `update.ha_auto_maintenance` (or the entity in the `integration_update_entity` attribute of `sensor.auto_maintenance_status`), and only install while `binary_sensor.auto_maintenance_updating` is **off** – it stays on while a run is going, including *Any time* firmware. If a new version waits more than 3 days, a Repair says so.
 
 ## Troubleshooting
 
 - **Diagnostics**: *Settings → Devices & services → HA Auto Maintenance → ⋮ → Download diagnostics* gives one file with run state and history, preview, every integration's mode / age / order / lane, release-age clocks, watchdogs, UPS and email status, and open Repairs. Passwords, the SMTP login and server, email addresses and the location name are removed. Attach it when reporting a problem.
 - **Logbook**: filter by *HA Auto Maintenance*.
-- **Last run / lanes**: attributes of `sensor.ha_auto_maintenance_other_status` (`now`, `last_run_items`, `history`).
+- **Last run / lanes**: attributes of `sensor.auto_maintenance_other_updates_status` (`now`, `last_run_items`, `history`).
 - **Debug logs**:
   ```yaml
   logger:
@@ -519,6 +523,18 @@ If you'd rather write your own, use `update.ha_auto_maintenance` (or the entity 
   ```
 - **A run seems stuck**: press **Stop** on that device. "Updating" is always worked out live.
 - **No emails**: check the *alerts are not being sent* Repair and the `last_email_error` attribute of the status sensor; use **Send test email**.
+
+## Upgrading to 0.4.0
+
+0.4.0 no longer carries the code that moved settings and entity IDs from older versions, so it only loads on a box that ran **0.3.6**. Going from 0.3.6 to 0.4.0 changes nothing you set up.
+
+A box that skipped 0.3.6 doesn't load and shows the Repair *Install HA Auto Maintenance 0.3.6 first*. In **Settings → Marketplace** open **HA Auto Maintenance** → **⋮** → **Redownload**, pick **0.3.6**, restart Home Assistant, let it start once, then update to 0.4.0 again.
+
+Before updating a box:
+1. Check it's on 0.3.6 (Settings → Devices & services → HA Auto Maintenance).
+2. If the old `plotav_*` update / utility automations are still there, delete them. 0.4.0 no longer warns about them, and it no longer looks for the old PlotAV Self Update.
+3. Dashboards, automations and scripts of your own that still use `ha_auto_maintenance_…` entity IDs need the new ones ([Entity IDs](#entity-ids-from-036)).
+4. **Download diagnostics**: `rename_check` should list only IDs you renamed on purpose.
 
 ## Changelog
 

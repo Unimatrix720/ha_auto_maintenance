@@ -4,10 +4,8 @@ from __future__ import annotations
 
 import asyncio
 from homeassistant.core import HomeAssistant, ServiceCall
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.ha_auto_maintenance import const, updates as upd_mod
-from custom_components.ha_auto_maintenance.const import DEFAULT_OPTIONS, DOMAIN
 
 from .conftest import _add_device_update, _opts, _setup
 
@@ -166,42 +164,15 @@ async def test_follow_off_leaves_other_alone(hass: HomeAssistant) -> None:
 
 
 # ------------------------------------------------------------------ 6. existing boxes
-async def test_existing_box_keeps_its_settings(hass: HomeAssistant) -> None:
-    """A box set up on 0.3.1 (no defaults_version, nothing saved for the
-    keys 0.3.2 changed) runs exactly as before."""
-    old = {k: v for k, v in DEFAULT_OPTIONS.items()
-           if k not in ("defaults_version", "other_follow_os", "other_follow_hours", "other_marketplace_order",
-                        "os_age", "other_start", "other_stop")}
-    old["other_int_mode"] = {"mqtt": "night"}
-    old["other_int_age"] = {"mqtt": 0}
-    entry = MockConfigEntry(domain=DOMAIN, title="HA Auto Maintenance", data={}, options=old)
-    entry.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-    o = entry.options
-    assert o["other_marketplace_order"] == 1
-    assert o["os_age"] == 3
-    assert (o["other_start"], o["other_stop"]) == ("02:00:00", "06:00:00")
-    assert o["other_follow_os"] is False
-    assert o["other_int_mode"]["mqtt"] == "night"
-    assert o["other_int_order"]["mqtt"] == 1
-    assert o["defaults_version"] == 7
-    # and changing the OS start doesn't drag Other along
-    entry.runtime_data.async_set_option("os_start", "00:00:00")
-    await hass.async_block_till_done()
-    assert entry.options["other_start"] == "02:00:00"
-
-
-# ------------------------------------------------------------------ heads-up email
-EMAIL = {"email_to": "t@example.com; u@example.com", "smtp_host": "smtp.example.com", "email_enabled": True}
-
-
 def _at(y, mo, d, h, mi):
     from datetime import datetime
 
     from homeassistant.util import dt as dt_util
 
     return datetime(y, mo, d, h, mi, tzinfo=dt_util.get_default_time_zone())
+
+
+EMAIL = {"email_to": "t@example.com; u@example.com", "smtp_host": "smtp.example.com", "email_enabled": True}
 
 
 async def test_heads_up_day_before_one_email(hass: HomeAssistant) -> None:

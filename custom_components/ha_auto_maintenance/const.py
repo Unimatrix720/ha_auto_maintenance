@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "ha_auto_maintenance"
 NAME = "HA Auto Maintenance"
-VERSION = "0.3.6"
+VERSION = "0.4.0b1"
 
 SIGNAL_UPDATE = f"{DOMAIN}_update"
 STORAGE_VERSION = 1
@@ -150,9 +150,6 @@ SMTP_NONE = "none"
 # 0.3.2: Other Updates follows OS Updates (start = OS start + hours)
 CONF_OTHER_FOLLOW_OS = "other_follow_os"
 CONF_OTHER_FOLLOW_HOURS = "other_follow_hours"
-# 0.3.2 changed defaults; boxes set up before keep what they had (see __init__)
-CONF_DEFAULTS_VERSION = "defaults_version"
-DEFAULTS_VERSION = 7
 # Zigbee / Z-Wave / Matter networks: slow OTAs – any time, after everything else
 SLOW_NETWORK_DOMAINS = ("mqtt", "zha", "zwave_js", "matter")
 
@@ -240,7 +237,6 @@ DEFAULT_OPTIONS: dict = {
     CONF_OTHER_MARKETPLACE_ORDER: 3,
     CONF_OTHER_FOLLOW_OS: True,
     CONF_OTHER_FOLLOW_HOURS: 2,
-    CONF_DEFAULTS_VERSION: DEFAULTS_VERSION,
     CONF_OTHER_INT_MODE: {},
     CONF_OTHER_INT_AGE: {},
     CONF_OTHER_INT_AGE_DEFAULT: 1,
@@ -275,7 +271,6 @@ WD_ENTITIES = "entities"
 WD_DOWN_MODE = "down_mode"
 WD_DOWN_ALL = "all"
 WD_DOWN_ANY = "any"
-WD_REQUIRED = "required_entity"
 WD_WINDOW_HOURS = "window_hours"
 WD_INTERNET = "internet_check"
 
@@ -311,8 +306,8 @@ SYSTEM_GROUPS = {GROUP_CORE, GROUP_OS}
 # add-ons and Marketplace items: one at a time with nothing else running,
 # and a host reboot after the last of them
 PHASE1_GROUPS = {GROUP_ADDON, GROUP_MARKETPLACE}
-# update entities of the Marketplace (HACS); older installs still use "hacs"
-MARKETPLACE_PLATFORMS = ("marketplace", "hacs")
+# update entities of the Marketplace (built into Home Assistant since 2026.11)
+MARKETPLACE_PLATFORMS = ("marketplace",)
 # integrations whose devices form their own network (one OTA at a time each)
 NETWORK_PLATFORMS = ("mqtt", "zha", "zwave_js")
 # integrations whose update entities are Zigbee / Thread coordinators: while
@@ -339,7 +334,6 @@ R_STAGED = "staged"  # OS installed but not started yet (no reboot)
 DONE_RESULTS = {R_INSTALLED, R_EXCLUDED, R_NOT_INSTALLABLE, R_UP_TO_DATE}
 
 # ---- repair issue ids --------------------------------------------------
-ISSUE_OLD_YAML = "old_yaml"
 ISSUE_CORE_FAILED = "core_update_failed"
 ISSUE_ITEM_FAILING = "item_failing"
 ISSUE_WATCHDOG_LIMIT = "watchdog_limit"
@@ -354,11 +348,9 @@ ISSUE_HEALTH_EMAIL = "health_email_missing"  # Send emails on, no email set up
 ISSUE_APP_MISSING = "app_notify_missing"  # Send app notifications on, no notify service
 ISSUE_SELF_UPDATE_MISSING = "self_update_missing"
 ISSUE_SELF_UPDATE_OUTDATED = "self_update_outdated"
-ISSUE_SELF_UPDATE_LEGACY = "self_update_legacy"  # 0.3.6: still on PlotAV Update Self Update
+ISSUE_NEEDS_036 = "needs_036"  # 0.4.0: a box that never ran 0.3.6
 
 HISTORY_LENGTH = 12
 # watchdog "back online" notification is removed after this many seconds
 WATCHDOG_NOTICE_CLEAR = 600
 
-OLD_YAML_PREFIXES = ("automation.plotav_update_", "automation.plotav_utility_")
-OLD_YAML_KEEP = ("automation.plotav_update_self_update",)

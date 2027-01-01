@@ -18,12 +18,9 @@ from homeassistant.util.yaml import dump, load_yaml
 _LOGGER = logging.getLogger(__name__)
 
 AUTOMATION_ID = "ha_auto_maintenance_self_update"
-# made by the Plot AV installer before 0.3.3 – if present, don't add a second one
-LEGACY_IDS = ("plotav_update_self_update",)
 TEMPLATE = os.path.join(os.path.dirname(__file__), "self_update.yaml")
 
 ST_MISSING = "missing"
-ST_LEGACY = "legacy"
 ST_OUTDATED = "outdated"
 ST_CURRENT = "current"
 
@@ -61,20 +58,34 @@ def _status_sync(path: str) -> tuple[str, tuple[int, ...], tuple[int, ...]]:
     if ours is not None:
         have = _ver(ours.get("description"))
         return (ST_OUTDATED if have < bundled else ST_CURRENT), have, bundled
-    if any(isinstance(a, dict) and a.get("id") in LEGACY_IDS for a in items):
-        return ST_LEGACY, (), bundled
     return ST_MISSING, (), bundled
+
+
+def _mtime(path: str) -> int | None:
+    try:
+        return os.stat(path).st_mtime_ns
+    except OSError:
+        return None
+
+
+# 0.4.0: automations.yaml is only read again when it changed (the hourly check
+# parsed the whole file every hour – ~90 ms on a box with 1,500 automations)
+_CACHE: dict[str, tuple[int | None, tuple[str, tuple[int, ...], tuple[int, ...]]]] = {}
+
+
+def _cached_status_sync(path: str) -> tuple[str, tuple[int, ...], tuple[int, ...]]:
+    stamp = _mtime(path)
+    hit = _CACHE.get(path)
+    if hit is not None and hit[0] == stamp:
+        return hit[1]
+    status = _status_sync(path)
+    _CACHE[path] = (stamp, status)
+    return status
 
 
 async def async_status(hass: HomeAssistant) -> tuple[str, tuple[int, ...], tuple[int, ...]]:
     """(status, installed version, bundled version)."""
-    status = await hass.async_add_executor_job(_status_sync, automations_path(hass))
-    if status[0] == ST_MISSING:
-        # the old one may live outside automations.yaml (e.g. a package)
-        for st in hass.states.async_all("automation"):
-            if st.attributes.get("id") in LEGACY_IDS:
-                return ST_LEGACY, (), status[2]
-    return status
+    return await hass.async_add_executor_job(_cached_status_sync, automations_path(hass))
 
 
 def _write_sync(path: str) -> None:
@@ -87,6 +98,7 @@ def _write_sync(path: str) -> None:
     else:
         items.append(new)
     write_utf8_file_atomic(path, dump(items))
+    _CACHE.pop(path, None)
 
 
 async def async_create_or_update(hass: HomeAssistant) -> None:
@@ -99,16 +111,6 @@ async def async_create_or_update(hass: HomeAssistant) -> None:
     if hass.services.has_service("automation", "reload"):
         await hass.services.async_call("automation", "reload", blocking=True)
     _LOGGER.info("Self Update automation written to %s", path)
-
-
-async def async_turn_off_legacy(hass: HomeAssistant) -> list[str]:
-    """0.3.6: once ours exists, turn off the PlotAV installer's Self Update
-    (left in place, so it can be deleted by hand)."""
-    off = [st.entity_id for st in hass.states.async_all("automation")
-           if st.attributes.get("id") in LEGACY_IDS and st.state == "on"]
-    if off:
-        await hass.services.async_call("automation", "turn_off", {"entity_id": off}, blocking=True)
-    return off
 
 
 LABEL_NAME = "Maintenance"

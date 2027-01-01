@@ -19,7 +19,6 @@ from .const import (
     ISSUE_HEALTH_EMAIL,
     ISSUE_INTERNET_MISSING,
     ISSUE_SELF_UPDATE_MISSING,
-    ISSUE_SELF_UPDATE_LEGACY,
     ISSUE_SELF_UPDATE_OUTDATED,
 )
 
@@ -151,7 +150,7 @@ async def async_create_fix_flow(
         return AppNotifyFix()
     if issue_id == ISSUE_INTERNET_MISSING:
         return InternetCheckFix()
-    if issue_id in (ISSUE_SELF_UPDATE_MISSING, ISSUE_SELF_UPDATE_OUTDATED, ISSUE_SELF_UPDATE_LEGACY):
+    if issue_id in (ISSUE_SELF_UPDATE_MISSING, ISSUE_SELF_UPDATE_OUTDATED):
         return SelfUpdateFix()
     raise ValueError(f"No fix for {issue_id}")
 

@@ -6,7 +6,6 @@ from datetime import timedelta
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.ha_auto_maintenance.const import DEFAULT_OPTIONS, DOMAIN
@@ -29,46 +28,9 @@ OLD = {  # (platform, unique-id key, old object id) -> new object id
 def _old_entry(hass, **opts) -> MockConfigEntry:
     old = {k: v for k, v in DEFAULT_OPTIONS.items() if k not in ("defaults_version", "email_heads_up_time", "health_repairs")}
     old.update(defaults_version=3, **opts)
-    entry = MockConfigEntry(domain=DOMAIN, title="HA Auto Maintenance", data={}, options=old)
+    entry = MockConfigEntry(domain=DOMAIN, minor_version=2, title="HA Auto Maintenance", data={}, options=old)
     entry.add_to_hass(hass)
     return entry
-
-
-async def test_health_ids_move_to_health(hass: HomeAssistant) -> None:
-    _entry(hass, "fakebot", "Lock", ConfigEntryState.LOADED)
-    entry = _old_entry(hass, mod_health=True, health_watch="pick", health_repairs=True)
-    reg = er.async_get(hass)
-    for (platform, key, obj), _new in OLD.items():
-        reg.async_get_or_create(platform, DOMAIN, f"{entry.entry_id}_{key}",
-                                suggested_object_id=f"{DOMAIN}_{obj}", config_entry=entry)
-    reg.async_get_or_create("switch", DOMAIN, f"{entry.entry_id}_cfg_health_repairs",
-                            suggested_object_id="my_own_id", config_entry=entry)  # renamed by hand
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-    want = entry.runtime_data.preferred_ids
-    for (platform, key, _obj), _new in OLD.items():
-        uid = f"{entry.entry_id}_{key}"
-        assert reg.async_get_entity_id(platform, DOMAIN, uid) == want[(platform, uid)]  # 0.3.6: device + name
-    assert reg.async_get_entity_id("switch", DOMAIN, f"{entry.entry_id}_cfg_health_repairs") == "switch.my_own_id"
-
-
-async def test_upgrade_keeps_what_the_box_had(hass: HomeAssistant) -> None:
-    on = _old_entry(hass, mod_health=True, other_int_order={}, other_int_mode={"esphome": "night"})
-    assert await hass.config_entries.async_setup(on.entry_id)
-    await hass.async_block_till_done()
-    o = on.options
-    assert o["health_repairs"] is True  # repairs were reported with the module on
-    assert o["email_heads_up_time"] == "07:00:00"  # its old default, not 07:30
-    assert o["other_int_order"] == {}  # 0.3.3 box: nothing pinned to 0.3.2 values (esphome stays on 2)
-    assert o["defaults_version"] == 7
-
-
-async def test_upgrade_module_off_means_repairs_off(hass: HomeAssistant) -> None:
-    off = _old_entry(hass, mod_health=False, health_repairs=True)  # 0.3.3 saved True, but it never reported
-    assert await hass.config_entries.async_setup(off.entry_id)
-    await hass.async_block_till_done()
-    assert off.options["health_repairs"] is False
-    assert hass.states.get("switch.auto_maintenance_email_health_watch_repairs").state == "off"
 
 
 async def test_send_report_now_shows_everything_open(hass: HomeAssistant, freezer) -> None:
@@ -106,27 +68,6 @@ async def test_no_scheduled_report_with_both_watches_off(hass: HomeAssistant, fr
 
 
 # ================================================================ 0.3.4b2
-async def test_upgrade_turns_main_switches_on_where_set_up(hass: HomeAssistant) -> None:
-    on = _old_entry(hass, mod_health=False, smtp_host="smtp.example.com", email_to="t@example.com",
-                    notify_service="notify.mobile_app_phone")
-    opts = {k: v for k, v in on.options.items() if k not in ("email_enabled", "app_enabled", "mod_health")}
-    hass.config_entries.async_update_entry(on, options=opts)
-    assert await hass.config_entries.async_setup(on.entry_id)
-    await hass.async_block_till_done()
-    o = on.options
-    assert o["email_enabled"] is True and o["app_enabled"] is True
-    assert o["mod_health"] is False and o["health_repairs"] is False  # health report stays as it was (off)
-
-
-async def test_upgrade_nothing_set_up_stays_off(hass: HomeAssistant) -> None:
-    box = _old_entry(hass)
-    opts = {k: v for k, v in box.options.items() if k not in ("email_enabled", "app_enabled")}
-    hass.config_entries.async_update_entry(box, options=opts)
-    assert await hass.config_entries.async_setup(box.entry_id)
-    await hass.async_block_till_done()
-    assert box.options["email_enabled"] is False and box.options["app_enabled"] is False
-
-
 async def test_send_emails_off_sends_nothing_test_still_does(hass: HomeAssistant) -> None:
     from unittest.mock import patch
 

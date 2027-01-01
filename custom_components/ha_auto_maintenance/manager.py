@@ -30,10 +30,8 @@ from .const import (
     CONF_APP_ENABLED,
     ISSUE_INTERNET_MISSING,
     ISSUE_SELF_UPDATE_MISSING,
-    ISSUE_SELF_UPDATE_LEGACY,
     ISSUE_SELF_UPDATE_OUTDATED,
     WD_INTERNET,
-    WD_REQUIRED,
     CONF_HEALTH_ENTITIES,
     CONF_EMAIL_PROBLEMS,
     CONF_EMAIL_SUMMARY,
@@ -68,12 +66,9 @@ from .const import (
     DEFAULT_OPTIONS,
     DOMAIN,
     ISSUE_BACKUPS_NOT_SET_UP,
-    ISSUE_OLD_YAML,
     ISSUE_REBOOT_NEAR_UPDATES,
     ISSUE_SELF_UPDATE,
     NAME,
-    OLD_YAML_KEEP,
-    OLD_YAML_PREFIXES,
     SELF_UPDATE_WAIT_DAYS,
     SIGNAL_UPDATE,
     STARTUP_DELAY,
@@ -148,7 +143,6 @@ class Manager:
         self.self_update_status: str | None = None
         self.watchdogs: dict[str, Watchdog] = {}
         self.started_at = None
-        self.old_yaml: list[str] = []
         self.own_update_entity: str | None = None
         self.own_update_available = False
         self._unsubs: list = []
@@ -368,10 +362,6 @@ class Manager:
 
     async def async_setup(self) -> None:
         await self.store.async_load()
-        from .migrate import migrate_store
-
-        if migrate_store(self.store.data):
-            await self.store.flush()
         for upd in self.active_updaters:
             upd.async_start()
         await self._async_load_integration_names()
@@ -822,12 +812,14 @@ class Manager:
             upd.record_seen()
         self._check_new_integrations()
         self._check_new_health_integrations()
-        self._check_old_yaml()
         self._check_self_update()
         self._check_backups()
         self._check_internet()
         self._check_health_email()
-        self.hass.async_create_task(self.async_check_self_update_automation())
+        # 0.4.0: a background task, so a restart during the check doesn't hold up the shutdown
+        self.entry.async_create_background_task(
+            self.hass, self.async_check_self_update_automation(), f"{DOMAIN}_self_update_check"
+        )
         if _now is not None and self.started_at is not None and self.seconds_since_start_needed(STARTUP_DELAY) <= 0:
             self._catch_up_missed()
         self.async_notify_entities()
@@ -869,7 +861,7 @@ class Manager:
         need = sorted(
             wd.name
             for wd in self.watchdogs.values()
-            if wd.kind == "integration" and wd.cfg.get(WD_INTERNET) and not wd.cfg.get(WD_REQUIRED)
+            if wd.kind == "integration" and wd.cfg.get(WD_INTERNET)
         )
         if need and self.internet_entity() is None:
             ir.async_create_issue(
@@ -894,10 +886,6 @@ class Manager:
             _LOGGER.debug("Couldn't read automations.yaml: %s", err)
             return
         self.self_update_status = status
-        # boxes that created it before 0.3.3b3: add the label once (never again
-        # if it's removed later)
-        if status in (self_update.ST_CURRENT, self_update.ST_OUTDATED):
-            self._tidy_self_update_automation(force=False)
         if status == self_update.ST_MISSING:
             ir.async_create_issue(
                 self.hass, DOMAIN, ISSUE_SELF_UPDATE_MISSING, is_fixable=True,
@@ -905,21 +893,6 @@ class Manager:
             )
         else:
             ir.async_delete_issue(self.hass, DOMAIN, ISSUE_SELF_UPDATE_MISSING)
-        if status == self_update.ST_OUTDATED and have < (1, 1):
-            # 1.1 uses the 0.3.6 entity IDs – the old one would think the integration failed to load
-            try:
-                await self_update.async_create_or_update(self.hass)
-                self.tracker.log("Self Update automation updated to the new entity IDs")
-                status, have, bundled = await self_update.async_status(self.hass)
-            except Exception as err:  # noqa: BLE001
-                _LOGGER.warning("Couldn't update the Self Update automation: %s", err)
-        if status == self_update.ST_LEGACY:
-            ir.async_create_issue(
-                self.hass, DOMAIN, ISSUE_SELF_UPDATE_LEGACY, is_fixable=True,
-                severity=ir.IssueSeverity.WARNING, translation_key=ISSUE_SELF_UPDATE_LEGACY,
-            )
-        else:
-            ir.async_delete_issue(self.hass, DOMAIN, ISSUE_SELF_UPDATE_LEGACY)
         if status == self_update.ST_OUTDATED:
             ir.async_create_issue(
                 self.hass, DOMAIN, ISSUE_SELF_UPDATE_OUTDATED, is_fixable=True,
@@ -933,9 +906,8 @@ class Manager:
 
     @callback
     def _tidy_self_update_automation(self, force: bool) -> None:
-        """Maintenance label + Maintenance category: on every write, and once
-        for an automation made by an earlier version (never again after that,
-        so removing either sticks)."""
+        """Maintenance label + Maintenance category, on every write (removing
+        either afterwards sticks until the automation is written again)."""
         changed = False
         for key, apply in (
             ("self_update_labelled", self_update.async_add_label),
@@ -949,7 +921,6 @@ class Manager:
 
     async def async_write_self_update_automation(self) -> None:
         await self_update.async_create_or_update(self.hass)
-        await self_update.async_turn_off_legacy(self.hass)
         self._tidy_self_update_automation(force=True)
         self.tracker.log("Self Update automation created / updated in Settings → Automations")
         await self.async_check_self_update_automation()
@@ -978,29 +949,6 @@ class Manager:
                 severity=ir.IssueSeverity.WARNING,
                 translation_key=ISSUE_BACKUPS_NOT_SET_UP,
             )
-
-    @callback
-    def _check_old_yaml(self) -> None:
-        active = sorted(
-            s.entity_id
-            for s in self.hass.states.async_all("automation")
-            if s.entity_id.startswith(OLD_YAML_PREFIXES)
-            and s.entity_id not in OLD_YAML_KEEP
-            and s.state == STATE_ON
-        )
-        self.old_yaml = active
-        if active:
-            ir.async_create_issue(
-                self.hass,
-                DOMAIN,
-                ISSUE_OLD_YAML,
-                is_fixable=False,
-                severity=ir.IssueSeverity.WARNING,
-                translation_key=ISSUE_OLD_YAML,
-                translation_placeholders={"automations": ", ".join(active)},
-            )
-        else:
-            ir.async_delete_issue(self.hass, DOMAIN, ISSUE_OLD_YAML)
 
     @callback
     def _check_self_update(self) -> None:

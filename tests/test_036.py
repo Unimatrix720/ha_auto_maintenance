@@ -5,99 +5,15 @@ from zoneinfo import ZoneInfo
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er, issue_registry as ir
-from homeassistant.helpers.entity_registry import DeletedRegistryEntry
 from homeassistant.helpers.template import Template
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.ha_auto_maintenance.const import DEFAULT_OPTIONS, DOMAIN
+from custom_components.ha_auto_maintenance.const import DOMAIN
 from custom_components.ha_auto_maintenance.dashboard import build
 from tests.conftest import _add_device_update, _opts, _setup, _wd_sub
-from tests.test_033 import _int_sub
 from tests.test_035b2 import _box, _cards
 
-OLD = "ih" + "n"
-
-
-def _old_box(hass: HomeAssistant, hass_storage: dict):
-    """A 0.3.5 box: old short-name keys, old entity IDs, one watchdog of each kind."""
-    opts = {k.replace("health_", f"{OLD}_") if k.startswith("health_") and k not in ("health_check", "health_wait",
-            "health_entities") else k: v for k, v in DEFAULT_OPTIONS.items()}
-    opts[f"mod_{OLD}"] = opts.pop("mod_health")
-    opts[f"{OLD}_watch"] = "pick"
-    lg = MockConfigEntry(domain="fakecloud", title="LG")
-    lg.add_to_hass(hass)
-    wd_int = _int_sub(lg, name="LG", required_entity="binary_sensor.wan")
-    wd_add = _wd_sub(escalate_hours=12)
-    entry = MockConfigEntry(domain=DOMAIN, title="HA Auto Maintenance", data={}, options=opts, version=1,
-                            minor_version=1, subentries_data=[wd_int.as_dict(), wd_add.as_dict()])
-    entry.add_to_hass(hass)
-    eid = entry.entry_id
-    subs = {s.title: s.subentry_id for s in entry.subentries.values()}
-    reg = er.async_get(hass)
-
-    def make(domain, uid, obj):
-        reg.async_get_or_create(domain, DOMAIN, f"{eid}_{uid}", config_entry=entry,
-                                suggested_object_id=f"ha_auto_maintenance_{obj}")
-
-    make("number", f"cfg_{OLD}_after", "health_alert_after")
-    make("sensor", f"{OLD}_problems", "health_problems")
-    make("switch", f"{OLD}_watch_fakebee", "health_fakebee")
-    make("number", f"watchdog_{subs['LG']}_down_for", "watchdog_lg_reload_restart_down_for")
-    make("switch", f"watchdog_{subs['Shop']}", "watchdog_shop")
-    make("sensor", "status", "status")
-    dreg = dr.async_get(hass)
-    dreg.async_get_or_create(config_entry_id=eid, identifiers={(DOMAIN, f"{eid}_{OLD}")},
-                             name="HA Auto Maintenance – Email & Health")
-    reg.deleted_entities[("switch", DOMAIN, f"{eid}_{OLD}_watch_gone")] = DeletedRegistryEntry(
-        entity_id="switch.ha_auto_maintenance_ihn_gone", unique_id=f"{eid}_{OLD}_watch_gone",
-        platform=DOMAIN, config_entry_id=eid, config_subentry_id=None, id="x", orphaned_timestamp=None, aliases=set(),
-        created_at=dt_util.utcnow(), modified_at=dt_util.utcnow(), area_id=None, categories={}, device_class=None,
-        disabled_by=None, hidden_by=None, icon=None, labels=set(), name=None, options={},
-    )
-    hass_storage[DOMAIN] = {"version": 1, "minor_version": 1, "key": DOMAIN, "data": {
-        OLD: {"problems": {"x1": {"domain": "fakebee", "title": "Old one", "state": "setup_retry", "reason": "",
-                                  "since": "2026-12-20T10:00:00+00:00", "reported": True}},
-              "repairs": {}, "recovered": [], "repairs_resolved": []},
-        "watchdogs": {"deleted_sub": {"restarts": []}}, "switches": {"watchdog_deleted_sub": False},
-    }}
-    ir.async_create_issue(hass, DOMAIN, "watchdog_limit_deletedsub", is_fixable=False,
-                          severity=ir.IssueSeverity.WARNING, translation_key="watchdog_limit")
-    return entry
-
-
-async def test_upgrade_from_035_is_clean(hass: HomeAssistant, hass_storage) -> None:
-    await _add_device_update(hass, "update.bee", "fakebee", "b1", device_ident="b1")
-    entry = _old_box(hass, hass_storage)
-    eid = entry.entry_id
-    assert await hass.config_entries.async_setup(eid)
-    await hass.async_block_till_done()
-    assert (entry.version, entry.minor_version) == (1, 2)
-    assert not [k for k in entry.options if OLD in k]
-    assert entry.options["health_watch"] == "pick" and "mod_health" in entry.options
-    reg = er.async_get(hass)
-    ents = er.async_entries_for_config_entry(reg, eid)
-    assert not [e for e in ents if OLD in e.unique_id]
-    assert not [e.entity_id for e in ents if ".ha_auto_maintenance_" in e.entity_id]
-    ids = {e.entity_id for e in ents}
-    assert {"number.auto_maintenance_email_health_alert_after", "sensor.auto_maintenance_email_health_problems",
-            "switch.auto_maintenance_email_health_fakebee", "number.auto_maintenance_watchdog_lg_reload_down_for",
-            "switch.auto_maintenance_watchdog_shop_watching", "sensor.auto_maintenance_status"} <= ids
-    dev = dr.async_get(hass).async_get_device({(DOMAIN, f"{eid}_health")})
-    assert dev is not None and dev.name == "Auto Maintenance Email & Health"
-    assert not [k for k, d in reg.deleted_entities.items() if d.platform == DOMAIN]
-    data = entry.runtime_data.store.data
-    assert OLD not in data and "health" in data
-    assert hass_storage[DOMAIN]["data"].get(OLD) is None or entry.runtime_data.store.data.get(OLD) is None
-    assert "deleted_sub" not in data["watchdogs"] and "watchdog_deleted_sub" not in data["switches"]
-    assert ir.async_get(hass).async_get_issue(DOMAIN, "watchdog_limit_deletedsub") is None
-    subs = {s.title: dict(s.data) for s in entry.subentries.values()}
-    assert "escalate_hours" not in subs["Shop"] and "required_entity" not in subs["LG"]
-    assert entry.options["internet_entity"] == "binary_sensor.wan"
-    # a second start changes nothing
-    await hass.config_entries.async_reload(eid)
-    await hass.async_block_till_done()
-    assert {e.entity_id for e in er.async_entries_for_config_entry(reg, eid)} == ids
 
 
 async def test_renamed_watchdog_moves_its_ids(hass: HomeAssistant) -> None:
@@ -197,15 +113,6 @@ async def test_setting_change_does_not_reload_open_dashboards(hass: HomeAssistan
     assert events == []
 
 
-def test_store_short_name_moves() -> None:
-    from custom_components.ha_auto_maintenance.migrate import migrate_store
-
-    data = {OLD: {"problems": {"x": {"title": "T"}}}}
-    assert migrate_store(data) is True
-    assert data == {"health": {"problems": {"x": {"title": "T"}}}} or data.get("health") == {"problems": {"x": {"title": "T"}}}
-    assert OLD not in data
-
-
 async def test_running_now_card(hass: HomeAssistant) -> None:
     entry = await _box(hass)
     cfg = build(entry.runtime_data)
@@ -272,3 +179,44 @@ async def test_run_updates_action_release_ages(hass: HomeAssistant) -> None:
     with patch("custom_components.ha_auto_maintenance.updates.Updater._run", AsyncMock()):
         await hass.services.async_call(DOMAIN, "run_updates", {"include": "apps", "release_ages": "ignore"}, blocking=True)
     assert entry.runtime_data.updaters["other"].run["ignore_age"] is True
+
+
+# ================================================================ 0.4.0
+async def test_040_refuses_a_box_that_skipped_036(hass: HomeAssistant) -> None:
+    from homeassistant.config_entries import ConfigEntryState
+
+    entry = MockConfigEntry(domain=DOMAIN, title="HA Auto Maintenance", data={}, options=_opts(), minor_version=1)
+    entry.add_to_hass(hass)
+    assert not await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.MIGRATION_ERROR
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, "needs_036")
+    assert issue is not None and not issue.is_fixable and issue.severity is ir.IssueSeverity.ERROR
+
+
+async def test_040_repair_clears_once_it_loads(hass: HomeAssistant) -> None:
+    ir.async_create_issue(hass, DOMAIN, "needs_036", is_fixable=False, severity=ir.IssueSeverity.ERROR,
+                          translation_key="needs_036")
+    await _setup(hass)
+    assert ir.async_get(hass).async_get_issue(DOMAIN, "needs_036") is None
+
+
+async def test_040_neutral_manufacturer_and_no_hacs_platform(hass: HomeAssistant) -> None:
+    from custom_components.ha_auto_maintenance.const import MARKETPLACE_PLATFORMS
+
+    entry = await _setup(hass)
+    devs = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
+    assert devs and {d.manufacturer for d in devs} == {"HA Auto Maintenance"}
+    assert MARKETPLACE_PLATFORMS == ("marketplace",)
+
+
+async def test_040_old_prefix_is_left_alone(hass: HomeAssistant) -> None:
+    """ha_auto_maintenance_… IDs were moved by 0.3.6; one still there was set by hand."""
+    entry = MockConfigEntry(domain=DOMAIN, title="HA Auto Maintenance", data={}, options=_opts(), minor_version=2)
+    entry.add_to_hass(hass)
+    reg = er.async_get(hass)
+    reg.async_get_or_create("number", DOMAIN, f"{entry.entry_id}_cfg_os_age", config_entry=entry,
+                            suggested_object_id="ha_auto_maintenance_my_age")
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert reg.async_get_entity_id("number", DOMAIN, f"{entry.entry_id}_cfg_os_age") == "number.ha_auto_maintenance_my_age"

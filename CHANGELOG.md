@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.4.0b1
+
+A fresh start: the upgrade code for older versions is gone. **0.4.0 only loads on a box that ran 0.3.6** – see README → *Upgrading to 0.4.0*.
+
+**Breaking**
+- A box that skipped 0.3.6 doesn't load and gets the Repair *Install HA Auto Maintenance 0.3.6 first* (Marketplace → HA Auto Maintenance → ⋮ → Redownload → 0.3.6).
+- The *Old PlotAV automations are on* Repair and the move from *PlotAV Update Self Update* are gone – delete the old `plotav_*` automations by hand.
+- An older Self Update automation is no longer rewritten by itself; the *Self Update automation is out of date* Repair offers it (as for every newer version).
+- Only `marketplace` update entities count as Marketplace items (the old `hacs` name went with Home Assistant 2026.11, the minimum version).
+- Entity IDs still named `ha_auto_maintenance_…` are treated as your own names and left alone.
+- Devices show the manufacturer *HA Auto Maintenance* instead of *Plot AV*.
+
+**Faster**
+- The hourly Self Update check only reads `automations.yaml` again when the file changed.
+- That check runs as a background task, so a restart during it no longer logs a shutdown warning.
+
+**Removed**
+- Moving settings and stored state from 0.1.x–0.3.5, the kept-old-defaults steps for boxes set up before 0.3.5, the 0.3.0 Reminders switch conversion, the watchdog *required entity* setting (0.3.6 moved it to the internet check) and the status sensor's `old_yaml_automations_on` attribute.
+
 ## 0.3.6
 
 Full release of 0.3.6b1–b2 (below), no further changes. 0.4.0 will only load boxes that ran 0.3.6.

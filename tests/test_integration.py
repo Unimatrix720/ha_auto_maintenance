@@ -151,18 +151,6 @@ async def test_not_haos_falls_back(hass: HomeAssistant) -> None:
     assert ir.async_get(hass).async_get_issue(DOMAIN, "not_haos") is not None
 
 
-async def test_old_yaml_repair(hass: HomeAssistant) -> None:
-    hass.states.async_set("automation.plotav_update_os_trigger", "on")
-    hass.states.async_set("automation.plotav_update_self_update", "on")
-    entry = await _setup(hass)
-    issue = ir.async_get(hass).async_get_issue(DOMAIN, "old_yaml")
-    assert issue is not None
-    assert "self_update" not in issue.translation_placeholders["automations"]
-    hass.states.async_set("automation.plotav_update_os_trigger", "off")
-    entry.runtime_data._hourly(None)
-    assert ir.async_get(hass).async_get_issue(DOMAIN, "old_yaml") is None
-
-
 async def test_progress_action(hass: HomeAssistant) -> None:
     await _setup(hass)
     with patch("homeassistant.components.persistent_notification.async_create") as create:
@@ -353,7 +341,6 @@ async def test_ups_custom_states(hass: HomeAssistant) -> None:
     await _set_ups(hass, entry, None, [])
     assert mgr.options["ups_entity"] == ""
     assert not mgr.on_battery()
-
 
 
 # ------------------------------------------------------------------ 0.2.0b1
@@ -549,55 +536,6 @@ async def test_reboot_near_updates_both_devices() -> None:
     assert reboot_near_updates({**DEFAULT_OPTIONS, "rb_day": 28, "other_int_mode": {"mqtt": "anytime"}})
 
 
-async def test_migrate_from_0_1(hass: HomeAssistant) -> None:
-    await _add_device_update(hass, "update.kitchen_fw", "mqtt", "k1")
-    old = {
-        "mod_updates": True, "mod_reboot": True, "mod_watchdogs": True,
-        "upd_day": 20, "upd_start": "01:30:00", "upd_stop": "05:00:00", "upd_retry_nights": 2,
-        "upd_core": True, "upd_core_backup": False, "upd_os": True, "upd_min_age_system": 7,
-        "upd_addons": True, "upd_hacs": False, "upd_firmware": True, "upd_min_age_apps": 1,
-        "upd_min_age_firmware": 4, "upd_exclude": ["update.x"], "upd_timeout": 45, "upd_pause": 10,
-        "upd_reboot": True, "upd_max_resumes": 2, "upd_addon_backup": True, "health_check": True,
-        "rb_day": 13, "rb_time": "02:00:00",
-    }
-    entry = MockConfigEntry(domain=DOMAIN, title="HA Auto Maintenance", data={}, options=old)
-    entry.add_to_hass(hass)
-    reg = er.async_get(hass)
-    reg.async_get_or_create("switch", DOMAIN, f"{entry.entry_id}_auto_update", config_entry=entry,
-                            suggested_object_id="ha_auto_maintenance_auto_update")
-    from homeassistant.helpers import device_registry as dr
-    dr.async_get(hass).async_get_or_create(config_entry_id=entry.entry_id, identifiers={(DOMAIN, f"{entry.entry_id}_updates")}, name="HA Auto Maintenance – Updates")
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-    o = entry.options
-    assert "upd_day" not in o
-    assert (o["os_day"], o["other_day"], o["os_retry_nights"]) == (20, 20, 2)
-    assert (o["os_start"], o["os_stop"], o["other_start"], o["other_stop"]) == ("01:30:00", "03:30:00", "02:30:00", "05:00:00")
-    assert o["os_core_backup"] is False and o["os_age"] == 7
-    assert o["other_marketplace"] is False and o["other_addon_age"] == 1 and o["other_marketplace_age"] == 1
-    assert "other_hacs" not in o and "other_hacs_age" not in o
-    assert o["other_int_mode"] == {"mqtt": "night"} and o["other_int_age"] == {"mqtt": 4}
-    assert o["exclude"] == ["update.x"] and o["other_timeout"] == 45 and o["max_resumes"] == 2
-    assert reg.async_get_entity_id("switch", DOMAIN, f"{entry.entry_id}_auto_update") is None
-    names = {d.name for d in dr.async_get(hass).devices.values()}
-    assert "HA Auto Maintenance – Updates" not in names
-    assert hass.states.get("switch.auto_maintenance_os_updates_auto_update") is not None
-
-
-async def test_migrate_store() -> None:
-    from custom_components.ha_auto_maintenance.migrate import migrate_store
-
-    data = {"run": {"state": "running", "results": {}}, "history": [{"x": 1}],
-            "seen": {"update.a": {"version": "2", "first": "2026-01-01T00:00:00+00:00"}},
-            "switches": {"auto_update": False}}
-    assert migrate_store(data)
-    assert data["run_other"]["state"] == "unfinished"
-    assert data["history_other"] == [{"x": 1}]
-    assert data["seen_v"]["e:update.a:2"] == "2026-01-01T00:00:00+00:00"
-    assert data["switches"] == {"auto_os": False, "auto_other": False}
-
-
-# ------------------------------------------------------------------ 0.2.0b2
 async def test_diagnostics_redacts(hass: HomeAssistant) -> None:
     from custom_components.ha_auto_maintenance.diagnostics import async_get_config_entry_diagnostics
 
@@ -612,7 +550,7 @@ async def test_diagnostics_redacts(hass: HomeAssistant) -> None:
 
 
 async def test_cleanup_keeps_entities_of_unknown_platforms(hass: HomeAssistant) -> None:
-    entry = MockConfigEntry(domain=DOMAIN, title="HA Auto Maintenance", data={}, options=_opts())
+    entry = MockConfigEntry(domain=DOMAIN, minor_version=2, title="HA Auto Maintenance", data={}, options=_opts())
     entry.add_to_hass(hass)
     reg = er.async_get(hass)
     reg.async_get_or_create("light", DOMAIN, f"{entry.entry_id}_some_light", config_entry=entry)
@@ -637,14 +575,14 @@ async def test_diagnostics_redacts_location_and_smtp_host(hass: HomeAssistant) -
 # ------------------------------------------------------------------ 0.3.1
 async def test_entity_ids_follow_the_new_names(hass: HomeAssistant) -> None:
     """IDs still on the old default move; an ID the user changed stays."""
-    entry = MockConfigEntry(domain=DOMAIN, title="HA Auto Maintenance", data={}, options=_opts())
+    entry = MockConfigEntry(domain=DOMAIN, minor_version=2, title="HA Auto Maintenance", data={}, options=_opts())
     entry.add_to_hass(hass)
     reg = er.async_get(hass)
     eid = entry.entry_id
 
     def old(domain, key, obj):
         return reg.async_get_or_create(domain, DOMAIN, f"{eid}_{key}", config_entry=entry,
-                                       suggested_object_id=f"ha_auto_maintenance_{obj}").entity_id
+                                       suggested_object_id=f"auto_maintenance_old_{obj}").entity_id
 
     old("switch", "cfg_os_core", "os_core")
     old("number", "cfg_other_timeout", "other_timeout")
@@ -664,7 +602,7 @@ async def test_entity_ids_follow_the_new_names(hass: HomeAssistant) -> None:
 
 
 async def test_entity_ids_follow_device_and_name(hass: HomeAssistant) -> None:
-    """0.3.6: every ID in the old ha_auto_maintenance_ namespace moves to device + name."""
+    """Every ID in the integration's auto_maintenance_ namespace moves to device + name."""
     from tests.conftest import _wd_sub
 
     entry = MockConfigEntry(domain=DOMAIN, title="HA Auto Maintenance", data={}, options=_opts(), minor_version=2,
@@ -676,7 +614,7 @@ async def test_entity_ids_follow_device_and_name(hass: HomeAssistant) -> None:
 
     def make(domain, uid, obj):
         return reg.async_get_or_create(domain, DOMAIN, f"{eid}_{uid}", config_entry=entry,
-                                       suggested_object_id=f"ha_auto_maintenance_{obj}").entity_id
+                                       suggested_object_id=f"auto_maintenance_old_{obj}").entity_id
 
     make("select", "int_mode_shelly", "other_integration_shelly")
     make("number", f"watchdog_{sub}_down_for", "watchdog_shop_down_for")
@@ -692,4 +630,4 @@ async def test_entity_ids_follow_device_and_name(hass: HomeAssistant) -> None:
             "number.auto_maintenance_watchdog_shop_restart_down_for",
             "switch.auto_maintenance_watchdog_shop_restart_reboot_host_if_they_keep_failing",
             "number.auto_maintenance_os_updates_release_age_minimum", "switch.my_own_name"} <= ids
-    assert not [i for i in ids if ".ha_auto_maintenance_" in i]
+    assert not [i for i in ids if ".auto_maintenance_old_" in i]

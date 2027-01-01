@@ -3,12 +3,11 @@ import re
 
 from homeassistant.components.frontend import DATA_PANELS
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.template import Template
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.ha_auto_maintenance.const import DEFAULT_OPTIONS, DOMAIN
+from custom_components.ha_auto_maintenance.const import DEFAULT_OPTIONS
 from custom_components.ha_auto_maintenance.dashboard import URL, build
 from tests.conftest import _add_device_update, _opts, _setup, _wd_sub
 from tests.test_033 import _int_sub
@@ -113,27 +112,3 @@ async def test_new_install_defaults(hass: HomeAssistant) -> None:
     assert o["other_anytime_days"] == 7
 
 
-async def test_existing_box_keeps_age_0_and_anytime_5(hass: HomeAssistant) -> None:
-    old = {k: v for k, v in DEFAULT_OPTIONS.items()
-           if k not in ("os_age", "other_addon_age", "other_marketplace_age", "other_int_age_default",
-                        "other_anytime_days")}
-    old["defaults_version"] = 6
-    entry = await _setup(hass, old)
-    o = entry.options
-    assert (o["os_age"], o["other_addon_age"], o["other_marketplace_age"], o["other_int_age_default"]) == (0, 0, 0, 0)
-    assert o["other_anytime_days"] == 5 and o["defaults_version"] == 7
-
-
-async def test_01x_health_ids_move(hass: HomeAssistant) -> None:
-    entry = MockConfigEntry(domain=DOMAIN, title="HA Auto Maintenance", data={}, options=_opts())
-    entry.add_to_hass(hass)
-    reg = er.async_get(hass)
-    reg.async_get_or_create("switch", DOMAIN, f"{entry.entry_id}_cfg_health_check",
-                            suggested_object_id="ha_auto_maintenance_update_health_check", config_entry=entry)
-    reg.async_get_or_create("number", DOMAIN, f"{entry.entry_id}_cfg_health_wait",
-                            suggested_object_id="ha_auto_maintenance_update_health_wait", config_entry=entry)
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-    assert hass.states.get("switch.auto_maintenance_runs_health_check_after_each_update")
-    assert hass.states.get("number.auto_maintenance_runs_health_wait_time")
-    assert reg.async_get("switch.ha_auto_maintenance_update_health_check") is None

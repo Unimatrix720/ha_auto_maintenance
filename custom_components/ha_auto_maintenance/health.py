@@ -150,8 +150,6 @@ class IntegrationHealth:
     @property
     def reminders(self) -> str:
         value = self.options.get(CONF_HEALTH_REMINDERS, REMIND_EVERY)
-        if isinstance(value, bool):  # 0.3.0 switch
-            return REMIND_EVERY if value else REMIND_OFF
         return value if value in (REMIND_OFF, REMIND_EVERY, REMIND_WEEKLY) else REMIND_EVERY
 
     @property
